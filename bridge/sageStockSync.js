@@ -1,7 +1,9 @@
 // Read-only Sage stock cache synchronizer. Sage remains the inventory authority.
 
-const { sdkJson } = require('./lib/sdkHttp');
+const http = require('http');
+const https = require('https');
 const { supabase } = require('./lib/db');
+const { ALLOWED_UAT_DATABASES, PRODUCTION_DATABASE, isProductionNativeAllowed } = require('./lib/manufacturingEndpoint');
 
 const SDK_BASE_URL = (process.env.SAGE_SDK_API_BASE_URL || 'http://127.0.0.1:5088').replace(/\/+$/, '');
 const SDK_API_KEY = process.env.SAGE_SDK_API_KEY || process.env.HYPER_SAGE_API_KEY;
@@ -15,7 +17,7 @@ const FINISHED_GOODS_WAREHOUSES = [
   { code: 'DSP', id: 20 }, // retained for historical receipts only
 ];
 // These active MES records do not currently have usable Sage RM/PD warehouse
-// balances. Keep them available in MES, but omit them from broad cache refreshes.
+// balances. Keep them operational in MES, but omit them from broad cache refreshes.
 const BROAD_STOCK_SYNC_EXCLUSIONS = new Set([
   '77', '79', 'CLE0001', 'ETB0001', 'PAS00025', 'PAS00050', 'PAS0025',
   'PHB 15', 'PIPBSM001', 'TRA', 'WIB15', 'WIB-REC01',
@@ -24,10 +26,32 @@ const FULL_SYNC_BATCH_SIZE = Math.max(1, Number(process.env.SAGE_STOCK_SYNC_BATC
 let nextFullSyncOffset = 0;
 
 function getJson(urlString) {
-  return sdkJson(urlString, { apiKey: SDK_API_KEY, timeoutMs: 15000 });
+  return new Promise((resolve, reject) => {
+    const url = new URL(urlString);
+    const transport = url.protocol === 'https:' ? https : http;
+    const request = transport.request({
+      method: 'GET',
+      hostname: url.hostname,
+      port: url.port || (url.protocol === 'https:' ? 443 : 80),
+      path: `${url.pathname}${url.search}`,
+      headers: { 'X-Hyper-Api-Key': SDK_API_KEY },
+    }, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { body += chunk; });
+      response.on('end', () => {
+        let parsed = {};
+        try { parsed = body ? JSON.parse(body) : {}; } catch (_) { parsed = { message: body }; }
+        if (response.statusCode >= 200 && response.statusCode < 300) return resolve(parsed);
+        reject(new Error(parsed.message || parsed.Message || `HTTP ${response.statusCode}`));
+      });
+    });
+    request.on('error', (error) => reject(error));
+    request.end();
+  });
 }
 
-async function loadMaterials(itemCodes, { fullSync = false, warehouseCodes, materialIds } = {}) {
+async function loadMaterials(itemCodes, { fullSync = false } = {}) {
   let query = supabase
     .from('raw_materials')
     .select('id, code, sage_code')
@@ -36,20 +60,7 @@ async function loadMaterials(itemCodes, { fullSync = false, warehouseCodes, mate
   if (!itemCodes?.length && !fullSync) {
     query = query.range(nextFullSyncOffset, nextFullSyncOffset + FULL_SYNC_BATCH_SIZE - 1);
   }
-  // Targeted preflights must not be limited to the first API page of the catalogue.
-  let data, error;
-  if (materialIds?.length) {
-    ({ data, error } = await query.in('id', materialIds));
-  } else if (itemCodes?.length) {
-    const codes = [...new Set(itemCodes.map(code => String(code).trim().toUpperCase()))];
-    const bySage = await query.in('sage_code', codes);
-    const byCode = await supabase.from('raw_materials').select('id, code, sage_code')
-      .eq('is_active', true).in('code', codes);
-    error = bySage.error || byCode.error;
-    data = [...new Map([...(bySage.data || []), ...(byCode.data || [])].map(row => [row.id, row])).values()];
-  } else {
-    ({ data, error } = await query);
-  }
+  const { data, error } = await query;
   if (error) throw new Error(`Could not load MES raw materials: ${error.message}`);
   if (!itemCodes?.length && !fullSync) {
     nextFullSyncOffset = (data || []).length < FULL_SYNC_BATCH_SIZE
@@ -64,14 +75,19 @@ async function loadMaterials(itemCodes, { fullSync = false, warehouseCodes, mate
     if (!itemCode || (requestedCodes && !requestedCodes.has(itemCode))) return false;
     return requestedCodes !== null || !BROAD_STOCK_SYNC_EXCLUSIONS.has(itemCode);
   });
-  if (!materials.length) return materials;
-
-  // RM ingredients may also have formulations (for example Full Fat Soya Meal).
-  // An explicit RM-only check must read their Sage RM balance. Keep excluding
-  // formulation overlaps from rolling/mixed/PD refreshes to protect FG ownership.
-  if (itemCodes?.length && warehouseCodes?.length === 1 && warehouseCodes[0] === 'RM') {
-    return materials;
+  if (requestedCodes) {
+    const missing = [...requestedCodes].filter(code => !materials.some(material => (material.sage_code || material.code).trim().toUpperCase() === code));
+    if (missing.length) {
+      const { data: packaging, error: packagingError } = await supabase.from('packaging_skus')
+        .select('sage_stock_code').eq('is_active', true).in('sage_stock_code', missing);
+      if (packagingError) throw new Error('Could not load packaging Sage mappings: ' + packagingError.message);
+      for (const sku of packaging || []) {
+        const code = String(sku.sage_stock_code || '').trim().toUpperCase();
+        if (code && !materials.some(material => material.sage_code === code)) materials.push({ id: null, code, sage_code: code });
+      }
+    }
   }
+  if (!materials.length) return materials;
 
   // Finished goods can exist in the legacy raw_materials catalogue as well as
   // formulations. Their PD/DEB balance belongs to the formulation record; do
@@ -88,8 +104,41 @@ async function loadMaterials(itemCodes, { fullSync = false, warehouseCodes, mate
   return materials.filter((material) => !finishedGoodCodes.has((material.sage_code || material.code).trim().toUpperCase()));
 }
 
-async function syncSageStock(itemCodes, { fullSync = false, warehouseCodes, materialIds } = {}) {
+async function publishVerifiedPdStock(stock, itemCode, warehouse) {
+  if (process.env.SAGE_PD_WAREHOUSE_ISSUE_ENABLED !== 'true' || warehouse.code !== 'PD') return;
+  const { data: policy, error: policyError } = await supabase.from('pd_warehouse_item_policy')
+    .select('unit, review_note').eq('sage_code', itemCode).eq('warehouse_mode_allowed', true).maybeSingle();
+  if (policyError) throw new Error(policyError.message);
+  if (!policy) return;
+
+  // This candidate can publish only for the verified UAT native SDK. The
+  // item policy records an explicit manual review of lot requirements and UOM.
+  const observedAt = Date.parse(stock.readAtUtc);
+  const age = Date.now() - observedAt;
+  let hostname = '';
+  try { hostname = new URL(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL).hostname; } catch { hostname = ''; }
+  const isProd = isProductionNativeAllowed(hostname);
+  const expectedEnv = isProd ? 'Production' : 'UAT';
+  const expectedDatabase = process.env.SAGE_EXPECTED_COMPANY_DATABASE || (isProd ? PRODUCTION_DATABASE : 'Hyperfeeds 2026 UAT');
+  const dbAllowed = isProd ? stock.companyDatabase === PRODUCTION_DATABASE : ALLOWED_UAT_DATABASES.has(stock.companyDatabase);
+  if (stock.status !== 'ok' || stock.itemCode !== itemCode || stock.warehouse !== 'PD'
+      || stock.warehouseId !== 19 || stock.environment !== expectedEnv
+      || !dbAllowed
+      || stock.companyDatabase !== expectedDatabase || stock.manufacturingWipVerified !== true
+      || !Number.isFinite(stock.availableQuantity) || !Number.isFinite(age) || age < 0 || age > 600000) {
+    throw new Error('Verified Sage PD availability is missing for ' + itemCode);
+  }
+  const { error } = await supabase.rpc('publish_verified_pd_stock', {
+    p_sage_code: itemCode,
+    p_available_quantity: Math.max(0, stock.availableQuantity),
+    p_observed_at: new Date(observedAt).toISOString(),
+  });
+  if (error) throw new Error(error.message);
+}
+
+async function syncSageStock(itemCodes, { fullSync = false, warehouseCodes } = {}) {
   if (!SDK_API_KEY) throw new Error('Missing SAGE_SDK_API_KEY or HYPER_SAGE_API_KEY for Sage stock sync');
+  const materials = await loadMaterials(itemCodes, { fullSync });
   const requestedWarehouses = (warehouseCodes || []).map((code) => String(code).trim().toUpperCase()).filter(Boolean);
   const warehouses = requestedWarehouses.length
     ? WAREHOUSES.filter((warehouse) => requestedWarehouses.includes(warehouse.code))
@@ -97,38 +146,40 @@ async function syncSageStock(itemCodes, { fullSync = false, warehouseCodes, mate
   if (requestedWarehouses.length && warehouses.length !== requestedWarehouses.length) {
     throw new Error(`Unknown Sage warehouse requested: ${requestedWarehouses.filter((code) => !warehouses.some((warehouse) => warehouse.code === code)).join(', ')}`);
   }
-  const materials = await loadMaterials(itemCodes, { fullSync, warehouseCodes: warehouses.map(warehouse => warehouse.code), materialIds });
   let synced = 0;
   const failures = [];
-  const syncedMaterialIds = new Set();
-  const syncedItemCodes = new Set();
 
   for (const material of materials) {
     const itemCode = (material.sage_code || material.code).trim().toUpperCase();
     for (const warehouse of warehouses) {
       try {
         const stock = await getJson(`${SDK_BASE_URL}/api/v1/stock?itemCode=${encodeURIComponent(itemCode)}&warehouse=${encodeURIComponent(warehouse.code)}`);
+        const nativeManufacturing = process.env.SAGE_NATIVE_MANUFACTURING_ENABLED === 'true';
+        if (nativeManufacturing && (typeof stock.availableQuantity !== 'number' || !Number.isFinite(stock.availableQuantity))) {
+          throw new Error(`Sage available quantity is missing or invalid for ${itemCode}/${warehouse.code}`);
+        }
         const { error } = await supabase.from('sage_stock_balances').upsert({
           raw_material_id: material.id,
           sage_code: itemCode,
           warehouse_id: warehouse.id,
-          quantity: validatedStockQuantity(stock.quantity),
+          quantity: nativeManufacturing ? stock.availableQuantity : Number(stock.quantity || 0),
+          average_unit_cost: stock.averageUnitCost != null && Number.isFinite(Number(stock.averageUnitCost)) && Number(stock.averageUnitCost) >= 0
+            ? Number(stock.averageUnitCost) : null,
+          cost_synced_at: stock.averageUnitCost != null && Number.isFinite(Number(stock.averageUnitCost)) && Number(stock.averageUnitCost) >= 0
+            ? new Date().toISOString() : null,
           last_synced_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
-        }, { onConflict: 'raw_material_id,warehouse_id' });
+        }, { onConflict: 'sage_code,warehouse_id' });
         if (error) throw new Error(error.message);
+        await publishVerifiedPdStock(stock, itemCode, warehouse);
         synced += 1;
-        syncedMaterialIds.add(material.id);
-        syncedItemCodes.add(itemCode);
       } catch (error) {
         failures.push(`${itemCode}/${warehouse.code}: ${error.message}`);
       }
     }
   }
 
-  return { materialCount: materials.length, warehouseCount: warehouses.length, synced, failures,
-    syncedMaterialIds: [...syncedMaterialIds], syncedItemCodes: [...syncedItemCodes],
-    fullSyncBatch: !itemCodes?.length && !fullSync, fullSync };
+  return { materialCount: materials.length, warehouseCount: warehouses.length, synced, failures, fullSyncBatch: !itemCodes?.length && !fullSync, fullSync };
 }
 
 async function syncFinishedGoodsStock(itemCodes, warehouseCodes) {
@@ -204,13 +255,6 @@ async function syncFinishedGoodsStock(itemCodes, warehouseCodes) {
   }
 
   return { formulationCount: (formulations || []).length, synced, failures };
-}
-
-function validatedStockQuantity(value) {
-  if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) {
-    throw new Error('Sage did not return a valid numeric stock quantity.');
-  }
-  return Number(value);
 }
 
 module.exports = { syncSageStock, syncFinishedGoodsStock };

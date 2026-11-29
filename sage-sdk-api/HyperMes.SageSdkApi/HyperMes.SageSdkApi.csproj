@@ -85,6 +85,8 @@
     <Compile Include="MaterialIssueRequest.cs" />
     <Compile Include="ManufacturingProcessController.cs" />
     <Compile Include="ManufacturingProcessRequest.cs" />
+    <Compile Include="NativeManufacturingController.cs" />
+    <Compile Include="NativeManufacturingService.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="ReturnToSupplierController.cs" />

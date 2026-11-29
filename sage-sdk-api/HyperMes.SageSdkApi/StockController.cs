@@ -1,5 +1,6 @@
 using Pastel.Evolution;
 using System;
+using System.Data.SqlClient;
 using System.Net;
 using System.Web.Http;
 
@@ -65,29 +66,51 @@ namespace SDK_Test
             var context = item.WarehouseContexts[sageWarehouse];
             // Evolution has no WhseStk row until an item has been established in
             // that warehouse. Its on-hand balance is therefore zero, not unknown.
+            var currency = NativeManufacturingService.ReadCompanyCurrency(DatabaseContext.DBConnection, DatabaseContext.DBTransaction);
             if (context == null)
             {
                 return new
                 {
                     status = "ok",
                     environment = SageRuntime.EnvironmentName,
+                    companyDatabase = SageRuntime.CompanyDatabase,
                     itemCode = item.Code,
                     warehouse = sageWarehouse.Code,
+                    warehouseId = sageWarehouse.ID,
                     quantity = 0d,
+                    availableQuantity = 0d,
+                    manufacturingWipQuantity = 0d,
+                    manufacturingWipVerified = true,
                     averageUnitCost = 0d,
+                    currency,
                     warehouseContext = "not-created",
                     readAtUtc = DateTime.UtcNow
                 };
             }
 
+            double manufacturingWip = 0d;
+            using (var cmd = new SqlCommand("SELECT COALESCE(SUM(QtyMFPWIP), 0) FROM dbo._etblStockQtys WHERE StockID = @Stock AND WhseID = @Warehouse"))
+            {
+                cmd.Parameters.AddWithValue("@Stock", item.ID);
+                cmd.Parameters.AddWithValue("@Warehouse", sageWarehouse.ID);
+                manufacturingWip = Convert.ToDouble(DatabaseContext.ExecuteCommandScalar(cmd));
+            }
+            var availableQuantity = Math.Max(0d, context.QtyFree - manufacturingWip);
+
             return new
             {
                 status = "ok",
                 environment = SageRuntime.EnvironmentName,
+                companyDatabase = SageRuntime.CompanyDatabase,
                 itemCode = item.Code,
                 warehouse = sageWarehouse.Code,
+                warehouseId = sageWarehouse.ID,
                 quantity = context.QtyOnHand,
+                availableQuantity,
+                manufacturingWipQuantity = manufacturingWip,
+                manufacturingWipVerified = true,
                 averageUnitCost = context.AverageUnitCost,
+                currency,
                 readAtUtc = DateTime.UtcNow
             };
         }

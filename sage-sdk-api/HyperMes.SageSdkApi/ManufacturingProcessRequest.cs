@@ -12,6 +12,9 @@ namespace SDK_Test
         public decimal UnitCost { get; set; }
         public DateTime TransactionDate { get; set; }
         public string Description { get; set; }
+        public string InventoryReference { get; set; }
+        public string InventoryReference2 { get; set; }
+        public string UatValidationFault { get; set; }
         public ManufacturingProcessComponent[] Components { get; set; }
         public bool ConfirmPost { get; set; }
     }
