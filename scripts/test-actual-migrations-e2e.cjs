@@ -21,29 +21,25 @@ const MIGRATIONS = [
   'supabase/migrations/20260316214903_create_production_tables.sql',
   'supabase/migrations/20260316214906_create_warehouse_dispatch_tables.sql',
   'supabase/migrations/20260317015447_create_material_reconciliation_tables.sql',
-  'supabase/migrations/20260324000000_create_maintenance_tables.sql',
-  'supabase/migrations/20260324100000_create_approval_workflows.sql',
   'supabase/migrations/20260328000000_add_sage_integration_fields.sql',
   'supabase/migrations/20260328000001_create_sync_and_purchase_tables.sql',
-  'supabase/migrations/20260416_phase1_new_tables.sql',
-  'supabase/migrations/20260417_batch_packaging_used.sql',
-  'supabase/migrations/20260421_sync_log_expand_checks.sql',
-  'supabase/migrations/20260422_rm_lot_tracking.sql',
-  'supabase/migrations/20260428_production_orders_updated_at.sql',
+  'supabase/migrations/20260416_macropack_tables.sql',
   'supabase/migrations/20260511_create_rm_daily_tables.sql',
   'supabase/migrations/20260515_create_material_transfers.sql',
-  'supabase/migrations/20260625_two_step_material_transfer.sql',
-  'supabase/migrations/20260722_sync_log_pending_finance_review.sql',
-  'supabase/migrations/20260722_materials_issued_order_level.sql',
+  'supabase/migrations/20260709_sage_stock_tracking.sql',
+  'supabase/migrations/20260715_sage_posting_reviews.sql',
   'supabase/migrations/20260811_quality_holds_no_triggers.sql',
-  'supabase/migrations/20260825_store_sage_mfp_references.sql',
   'supabase/migrations/20260831010000_track_sage_retry_resolution.sql',
-  'supabase/migrations/20261022150000_finance_validate_bom_before_issue.sql',
-  'supabase/migrations/20261102120000_production_packaging_cost.sql',
-  'supabase/migrations/20261115_manufacturing_idempotency.sql',
+  'supabase/migrations/20260901100000_add_material_transfer_buffer_schema.sql',
+  'supabase/migrations/20260901113000_repair_production_page_schema.sql',
+  'supabase/migrations/20260901122000_add_production_packaging_schema.sql',
+  'supabase/migrations/20260901123000_add_production_order_reporting_fields.sql',
+  'supabase/migrations/20260901133000_add_reporting_integration_rm_support.sql',
+  'supabase/migrations/20261028170000_cost_production_order_bom_lines.sql',
   'outputs/pd-stock-mode-candidate/setup.sql',
   'supabase/migrations/20261124213000_guard_manufacturing_attempts.sql',
   'supabase/migrations/20261127222000_finalize_sage_manufacturing_completion.sql',
+  'supabase/migrations/20261129174500_add_sage_stock_cost_columns.sql',
 ];
 
 const INGREDIENTS = [
@@ -64,6 +60,9 @@ async function main() {
       CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, raw_user_meta_data jsonb DEFAULT '{}'::jsonb);
       CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.uid',true),'')::uuid $$;
       CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql AS $$ SELECT coalesce(nullif(current_setting('role',true),''),'authenticated') $$;
+      CREATE SCHEMA IF NOT EXISTS storage;
+      CREATE TABLE IF NOT EXISTS storage.buckets (id text PRIMARY KEY, name text, public boolean DEFAULT false, file_size_limit bigint, allowed_mime_types text[]);
+      CREATE TABLE IF NOT EXISTS storage.objects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text, name text, owner uuid, created_at timestamptz DEFAULT now());
       CREATE FUNCTION public.has_mes_role(roles text[]) RETURNS boolean LANGUAGE plpgsql AS $$
       BEGIN
         RETURN EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = ANY(roles));

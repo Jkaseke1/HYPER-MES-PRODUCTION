@@ -1,6 +1,20 @@
 -- Candidate only: not deployed. Opt-in orders plus service-owned verified snapshots.
 -- No existing lot functions, GRN/transfer functions or balances are replaced.
 BEGIN;
+CREATE TABLE IF NOT EXISTS public.production_order_packaging (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  production_order_id uuid NOT NULL REFERENCES public.production_orders(id) ON DELETE CASCADE,
+  packaging_sku_id uuid NOT NULL REFERENCES public.packaging_skus(id),
+  item_code text NOT NULL,
+  description text NOT NULL,
+  unit text NOT NULL DEFAULT 'bags',
+  planned_qty numeric NOT NULL DEFAULT 0 CHECK (planned_qty >= 0),
+  actual_qty numeric NOT NULL DEFAULT 0 CHECK (actual_qty >= 0),
+  unit_cost numeric NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (production_order_id, packaging_sku_id)
+);
+CREATE INDEX IF NOT EXISTS idx_production_order_packaging_order ON public.production_order_packaging(production_order_id);
 CREATE TABLE public.pd_warehouse_issue_orders (
   order_id uuid PRIMARY KEY REFERENCES public.production_orders(id),
   enabled boolean NOT NULL DEFAULT false,
