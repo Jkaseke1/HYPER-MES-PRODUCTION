@@ -14,7 +14,14 @@ import './production-orders.css';
 import { generateBatchNumber, generateProductionBatchNumber, peekProductionBatchNumber } from '../lib/batchNumberGenerator';
 import { bagSizeKg, bagsFromKg, kgFromBags, formatBags } from '../lib/bagUnits';
 import { isCountedBomLine, normalizeFormulaBom } from '../lib/formulaUnits';
-import { resolveProductionUnitCost } from '../lib/productionOrderCosts';
+import {
+  extractPostedSageComponents,
+  extractPostedSageReceipt,
+  formatVerifiedCurrency,
+  normalizeVerifiedCurrency,
+  resolveProductionUnitCost,
+  SagePdCostEntry,
+} from '../lib/productionOrderCosts';
 
 interface OrderMaterial {
   id: string; 
@@ -153,6 +160,8 @@ export default function ProductionOrdersPage() {
   const [productionFloorStock, setProductionFloorStock] = useState<Record<string, number>>({});
   const [sageStockBalances, setSageStockBalances] = useState<Record<string, number>>({});
   const [sageStockSyncedAt, setSageStockSyncedAt] = useState<Record<string, string | null>>({});
+  const [detailBomPackaging, setDetailBomPackaging] = useState<any[]>([]);
+  const [sagePdCosts, setSagePdCosts] = useState<Record<string, SagePdCostEntry>>({});
   const [logs, setLogs] = useState<ProductionLog[]>([]);
   const [detailTab, setDetailTab] = useState<'materials' | 'costing' | 'output' | 'variance' | 'downtime' | 'logs' | 'operations'>('materials');
   const [operations, setOperations] = useState<any[]>([]);
@@ -1076,6 +1085,42 @@ export default function ProductionOrdersPage() {
     setSageStockSyncedAt(syncedMap);
   };
 
+  const loadSagePdCosts = async (mats: OrderMaterial[], pkgRows: any[]) => {
+    const codes = Array.from(new Set([
+      ...mats.map((m) => String(m.raw_materials?.sage_code || m.raw_materials?.code || '').trim().toUpperCase()),
+      ...pkgRows.map((p) => String(p.item_code || '').trim().toUpperCase()),
+    ].filter(Boolean)));
+    if (!codes.length) {
+      setSagePdCosts({});
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('sage_stock_balances')
+      .select('sage_code, average_unit_cost, cost_synced_at, cost_currency')
+      .eq('warehouse_id', 19)
+      .in('sage_code', codes);
+
+    if (error) {
+      console.error('Error loading Sage PD cost estimates:', error);
+      setSagePdCosts({});
+      return;
+    }
+
+    const costMap: Record<string, SagePdCostEntry> = {};
+    for (const row of data || []) {
+      const code = String((row as any).sage_code || '').trim().toUpperCase();
+      if (!code) continue;
+      const avg = (row as any).average_unit_cost;
+      costMap[code] = {
+        averageUnitCost: avg != null && Number.isFinite(Number(avg)) && Number(avg) >= 0 ? Number(avg) : null,
+        costSyncedAt: (row as any).cost_synced_at || null,
+        costCurrency: normalizeVerifiedCurrency((row as any).cost_currency),
+      };
+    }
+    setSagePdCosts(costMap);
+  };
+
   const isSageRowFresh = (syncedAt?: string | null) => {
     if (!syncedAt) return true; // Graceful default
     const syncedMs = new Date(syncedAt).getTime();
@@ -1204,6 +1249,7 @@ export default function ProductionOrdersPage() {
       { data: rateRows },
       { data: ohRow },
       { data: fxRow },
+      { data: pkgBomRows },
     ] = await Promise.all([
       supabase
         .from('production_operations')
@@ -1212,7 +1258,7 @@ export default function ProductionOrdersPage() {
         .order('seq_no', { ascending: true }),
       supabase
         .from('production_order_materials')
-        .select('id, production_order_id, raw_material_id, planned_qty, actual_qty, wastage_qty, unit, unit_cost, total_cost, issued, issued_at, issued_by, created_at, raw_materials(id, name, code, cost_per_unit, current_stock)')
+        .select('id, production_order_id, raw_material_id, planned_qty, actual_qty, wastage_qty, unit, unit_cost, total_cost, issued, issued_at, issued_by, created_at, raw_materials(id, name, code, sage_code, cost_per_unit, current_stock)')
         .eq('production_order_id', order.id),
       supabase.from('production_logs').select('*').eq('production_order_id', order.id).order('started_at', { ascending: true }),
       supabase.from('production_order_downtime').select('*').eq('production_order_id', order.id).order('created_at', { ascending: true }),
@@ -1226,9 +1272,14 @@ export default function ProductionOrdersPage() {
         : Promise.resolve({ data: null } as any),
       supabase.from('cost_settings').select('value').eq('key', 'overhead_rate_percent').maybeSingle(),
       supabase.from('usd_zig_rate_history').select('rate').order('effective_date', { ascending: false }).limit(1).maybeSingle(),
+      order.formulation_id
+        ? supabase.from('production_bom_packaging').select('*').eq('formulation_id', order.formulation_id)
+        : Promise.resolve({ data: [] } as any),
     ]);
 
     setOperations(opsData || []);
+    const pkgRows = (pkgBomRows as any[]) || [];
+    setDetailBomPackaging(pkgRows);
 
     const mats = normalizeRawMaterials((data as any[]) || []);
     setDetailMaterials(mats);
@@ -1255,6 +1306,7 @@ export default function ProductionOrdersPage() {
     await Promise.all([
       loadProductionFloorStock(mats.map((m) => m.raw_material_id).filter(Boolean)),
       loadSageStockBalances(mats.map((m) => m.raw_material_id).filter(Boolean)),
+      order.status === 'pending' ? loadSagePdCosts(mats, pkgRows) : Promise.resolve(setSagePdCosts({})),
       order.status === 'completed' ? loadBomVariances(order.id) : Promise.resolve(),
     ]);
 
@@ -1431,12 +1483,66 @@ export default function ProductionOrdersPage() {
     );
   };
 
+  const computePreIssueSagePdEstimate = () => {
+    if (!selected) {
+      return { lines: [] as any[], total: 0, currency: null as string | null, syncedAt: null as string | null, complete: false };
+    }
+    const ingredientLines = detailMaterials.map((m) => {
+      const code = String(m.raw_materials?.sage_code || m.raw_materials?.code || '').trim().toUpperCase();
+      const pd = sagePdCosts[code];
+      const qty = Number(m.planned_qty || 0);
+      const unitCost = pd?.averageUnitCost ?? null;
+      return {
+        key: `ing-${m.id}`,
+        code,
+        name: m.raw_materials?.name || code || 'Ingredient',
+        kind: 'Ingredient' as const,
+        qty,
+        unit: m.unit || 'kg',
+        unitCost,
+        lineTotal: unitCost != null ? qty * unitCost : null,
+        currency: pd?.costCurrency || null,
+        syncedAt: pd?.costSyncedAt || null,
+      };
+    });
+    const packagingLines = detailBomPackaging.map((p: any) => {
+      const code = String(p.item_code || '').trim().toUpperCase();
+      const pd = sagePdCosts[code];
+      const qty = (Number(p.expected_qty_per_tonne || 0) / 1000) * Number(selected.planned_qty || 0);
+      const unitCost = pd?.averageUnitCost ?? null;
+      return {
+        key: `pkg-${p.id || code}`,
+        code,
+        name: p.description || code || 'Packaging',
+        kind: 'Packaging' as const,
+        qty,
+        unit: p.unit || 'ea',
+        unitCost,
+        lineTotal: unitCost != null ? qty * unitCost : null,
+        currency: pd?.costCurrency || null,
+        syncedAt: pd?.costSyncedAt || null,
+      };
+    });
+    const lines = [...ingredientLines, ...packagingLines];
+    const currencies = Array.from(new Set(lines.map((l) => l.currency).filter(Boolean))) as string[];
+    const currency = currencies.length === 1 ? currencies[0] : null;
+    const syncedDates = lines.map((l) => l.syncedAt).filter(Boolean).sort();
+    const syncedAt = syncedDates.length ? syncedDates[syncedDates.length - 1] : null;
+    const complete = lines.length > 0 && lines.every((l) => l.unitCost != null && l.currency != null) && currency !== null;
+    const total = lines.reduce((sum, l) => sum + (l.lineTotal || 0), 0);
+    return { lines, total, currency, syncedAt, complete };
+  };
+
   // Bulk issue all materials at once
   const bulkIssueMaterials = async () => {
     if (!selected) return;
+    const est = computePreIssueSagePdEstimate();
+    const estSummary = est.complete
+      ? ` Estimated (Sage PD) BOM value: ${formatVerifiedCurrency(est.total, est.currency)}${est.syncedAt ? ` (synced ${format(new Date(est.syncedAt), 'dd MMM yyyy HH:mm')})` : ''}.`
+      : ' (Estimated Sage PD cost incomplete — verify Sage PD sync before relying on estimate.)';
     openConfirmDialog({
       title: 'Issue All Materials',
-      message: `Issue all ${detailMaterials.length} materials for this production order? This cannot be undone.`,
+      message: `Issue all ${detailMaterials.length} materials for this production order? This cannot be undone.${estSummary}`,
       confirmLabel: 'Issue Materials',
       destructive: false,
       onConfirm: async () => {
@@ -2692,8 +2798,37 @@ export default function ProductionOrdersPage() {
                   <div className="text-lg font-extrabold text-amber-700 font-mono mt-0.5">{detailMaterials.filter(m => m.issued).length}/{detailMaterials.length}</div>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-900 text-white p-3 text-center col-span-2 sm:col-span-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Cost</div>
-                  <div className="text-lg font-extrabold text-teal-400 font-mono mt-0.5">${(costing.raw_material_cost + costing.labour_cost + costing.overhead_cost).toFixed(2)}</div>
+                  {(() => {
+                    const postedReceipt = extractPostedSageReceipt(sageCompletionStatus);
+                    const postedComp = extractPostedSageComponents(sageIssueStatus, sageCompletionStatus);
+                    const preEst = computePreIssueSagePdEstimate();
+                    if (selected.status === 'pending' && sageIssueStatus?.status !== 'success') {
+                      return (
+                        <>
+                          <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Est. BOM (Sage PD)</div>
+                          <div className="text-sm font-extrabold text-amber-300 font-mono mt-1">
+                            {preEst.lines.length > 0 && preEst.currency
+                              ? formatVerifiedCurrency(preEst.total, preEst.currency)
+                              : preEst.lines.some((l) => l.unitCost != null)
+                                ? formatVerifiedCurrency(preEst.total, null)
+                                : 'Pending sync'}
+                          </div>
+                        </>
+                      );
+                    }
+                    const postedRm = postedReceipt?.componentCostDrawn
+                      ?? (postedComp.components.length ? postedComp.components.reduce((s, c) => s + c.totalCost, 0) : null)
+                      ?? costing.raw_material_cost;
+                    const verifiedCurrency = postedReceipt?.companyCurrency || postedComp.currency;
+                    return (
+                      <>
+                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Cost</div>
+                        <div className="text-base font-extrabold text-teal-400 font-mono mt-0.5">
+                          {formatVerifiedCurrency(postedRm + costing.labour_cost + costing.overhead_cost, verifiedCurrency)}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -3010,49 +3145,218 @@ export default function ProductionOrdersPage() {
             {detailTab === 'costing' && (
               <div className="space-y-6">
                 <h3 className="text-lg font-semibold text-slate-800">Cost Breakdown</h3>
-                
+
                 {(() => {
-                  // Calculate all costs. Production Line card is deprecated (double-counted labour); Labour card is authoritative.
-                  const rawMaterialCost = costing.raw_material_cost;
+                  const isPreIssue = selected.status === 'pending' && sageIssueStatus?.status !== 'success';
+                  const preEst = isPreIssue ? computePreIssueSagePdEstimate() : null;
+                  const postedComp = extractPostedSageComponents(sageIssueStatus, sageCompletionStatus);
+                  const postedReceipt = extractPostedSageReceipt(sageCompletionStatus);
+                  const postedCompTotal = postedComp.components.length > 0
+                    ? postedComp.components.reduce((sum, c) => sum + c.totalCost, 0)
+                    : null;
+
+                  // Preserve historical order costs tied to their posting:
+                  // - Pre-issue: use verified Sage PD estimate (ingredients + packaging).
+                  // - Post-issue / completed: use posted Sage MFDR/MFMF values, falling back to frozen order snapshot.
+                  const rawMaterialCost = isPreIssue
+                    ? (preEst?.total ?? 0)
+                    : (postedReceipt?.componentCostDrawn ?? postedCompTotal ?? costing.raw_material_cost);
+                  const displayCurrency = isPreIssue
+                    ? (preEst?.currency ?? null)
+                    : (postedReceipt?.companyCurrency ?? postedComp.currency ?? null);
+
                   const actualTonnes = output.actual_qty > 0 ? output.actual_qty / 1000 : 0;
                   const totalCost = rawMaterialCost + costing.labour_cost + costing.overhead_cost;
                   const costPerKg = output.actual_qty > 0 ? totalCost / output.actual_qty : 0;
 
-                  // Planned cost calculation
-                  const plannedBomCost = calculatePlannedMaterialCost(detailMaterials);
+                  const plannedBomCost = isPreIssue
+                    ? (preEst?.total ?? 0)
+                    : (postedCompTotal ?? calculatePlannedMaterialCost(detailMaterials));
                   const plannedTotalCost = plannedBomCost + costing.labour_cost + costing.overhead_cost;
                   const plannedCostPerKg = selected.planned_qty > 0 ? plannedTotalCost / selected.planned_qty : 0;
-                  
                   const varianceCostPerKg = costPerKg - plannedCostPerKg;
-                  
+
                   return (
                     <>
+                      {/* Pre-issue Verified Sage PD Estimate Banner & Breakdown */}
+                      {isPreIssue && preEst && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
+                                Estimated (Sage PD) — Pre-Issue Cost Review
+                              </div>
+                              <div className="text-xs text-amber-800 mt-0.5">
+                                {preEst.complete
+                                  ? `Verified Sage PD (Warehouse 19) average unit costs · Currency: ${preEst.currency}${preEst.syncedAt ? ` · Synced ${format(new Date(preEst.syncedAt), 'dd MMM yyyy HH:mm')}` : ''}`
+                                  : 'Estimate incomplete: one or more ingredients or packaging items are missing a verified Sage PD cost or currency.'}
+                              </div>
+                            </div>
+                            <span className="rounded-full border border-amber-300 bg-white px-3 py-1 text-xs font-bold text-amber-900">
+                              Estimate · {formatVerifiedCurrency(preEst.total, preEst.currency)}
+                            </span>
+                          </div>
+                          <div className="overflow-x-auto rounded-lg border border-amber-200 bg-white">
+                            <table className="w-full text-xs">
+                              <thead className="bg-amber-50/80 text-slate-600">
+                                <tr>
+                                  <th className="text-left px-3 py-2 font-semibold">Code</th>
+                                  <th className="text-left px-3 py-2 font-semibold">Item</th>
+                                  <th className="text-left px-3 py-2 font-semibold">Type</th>
+                                  <th className="text-right px-3 py-2 font-semibold">Planned Qty</th>
+                                  <th className="text-right px-3 py-2 font-semibold">Sage PD Unit Cost</th>
+                                  <th className="text-right px-3 py-2 font-semibold">Est. Total</th>
+                                  <th className="text-right px-3 py-2 font-semibold">Cost Synced</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {preEst.lines.map((line) => (
+                                  <tr key={line.key}>
+                                    <td className="px-3 py-2 font-mono text-slate-700">{line.code || '—'}</td>
+                                    <td className="px-3 py-2 text-slate-800 font-medium">{line.name}</td>
+                                    <td className="px-3 py-2">
+                                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${line.kind === 'Packaging' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}`}>
+                                        {line.kind}
+                                      </span>
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono">{line.qty.toLocaleString(undefined, { maximumFractionDigits: 3 })} {line.unit}</td>
+                                    <td className="px-3 py-2 text-right font-mono">{formatVerifiedCurrency(line.unitCost, line.currency, 4)}</td>
+                                    <td className="px-3 py-2 text-right font-mono font-semibold">{formatVerifiedCurrency(line.lineTotal, line.currency, 2)}</td>
+                                    <td className="px-3 py-2 text-right text-slate-500">{line.syncedAt ? format(new Date(line.syncedAt), 'dd MMM HH:mm') : '—'}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Post-Completion Sage MFMF Finished-Goods Receipt */}
+                      {!isPreIssue && postedReceipt && (
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+                                Posted Sage Finished-Goods Receipt (MFMF)
+                              </div>
+                              <div className="text-xs text-emerald-800 mt-0.5">
+                                {postedReceipt.finishedGoodCode || selected.formulations?.sage_code || 'Finished Good'}
+                                {postedReceipt.quantity != null ? ` · ${postedReceipt.quantity.toLocaleString()} Sage units` : ''}
+                                {postedReceipt.documentNumber ? ` · Doc ${postedReceipt.documentNumber}` : ''}
+                                {postedReceipt.documentId ? ` (#${postedReceipt.documentId})` : ''}
+                                {postedReceipt.postedAt ? ` · Posted ${format(new Date(postedReceipt.postedAt), 'dd MMM yyyy HH:mm')}` : ''}
+                              </div>
+                            </div>
+                            <span className="rounded-full border border-emerald-300 bg-white px-3 py-1 text-xs font-bold text-emerald-900">
+                              Receipt: {formatVerifiedCurrency(postedReceipt.finishedGoodsReceiptValue, postedReceipt.companyCurrency)}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                            <div className="rounded-lg border border-emerald-200 bg-white p-2.5">
+                              <div className="text-[10px] font-bold uppercase text-emerald-700">Component Cost Drawn</div>
+                              <div className="text-sm font-bold text-slate-900 font-mono mt-0.5">
+                                {formatVerifiedCurrency(postedReceipt.componentCostDrawn, postedReceipt.companyCurrency)}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-emerald-200 bg-white p-2.5">
+                              <div className="text-[10px] font-bold uppercase text-emerald-700">FG Receipt Value</div>
+                              <div className="text-sm font-bold text-slate-900 font-mono mt-0.5">
+                                {formatVerifiedCurrency(postedReceipt.finishedGoodsReceiptValue, postedReceipt.companyCurrency)}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-emerald-200 bg-white p-2.5">
+                              <div className="text-[10px] font-bold uppercase text-emerald-700">FG Unit Receipt Cost</div>
+                              <div className="text-sm font-bold text-slate-900 font-mono mt-0.5">
+                                {formatVerifiedCurrency(postedReceipt.unitCost, postedReceipt.companyCurrency, 5)}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Posted MFDR Component Costs (Historical costs locked to posting) */}
+                      {!isPreIssue && postedComp.components.length > 0 && (
+                        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+                            <div>
+                              <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                                Actual Component Costs (Posted Sage MFDR)
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                Tied to this order&apos;s Sage posting — unaffected by later stock syncs.
+                              </div>
+                            </div>
+                            <span className="text-xs font-bold font-mono text-slate-800">
+                              {formatVerifiedCurrency(postedCompTotal, postedComp.currency)}
+                            </span>
+                          </div>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-xs">
+                              <thead className="bg-slate-50 text-slate-600">
+                                <tr>
+                                  <th className="text-left px-3 py-2 font-semibold">Sage Code</th>
+                                  <th className="text-left px-3 py-2 font-semibold">Description</th>
+                                  <th className="text-right px-3 py-2 font-semibold">Posted Qty</th>
+                                  <th className="text-right px-3 py-2 font-semibold">Posted Unit Cost</th>
+                                  <th className="text-right px-3 py-2 font-semibold">Posted Total</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {postedComp.components.map((c, idx) => (
+                                  <tr key={`${c.sageCode}-${idx}`}>
+                                    <td className="px-3 py-2 font-mono text-slate-700">{c.sageCode}</td>
+                                    <td className="px-3 py-2 text-slate-800">{c.description}</td>
+                                    <td className="px-3 py-2 text-right font-mono">{c.quantity.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
+                                    <td className="px-3 py-2 text-right font-mono">{formatVerifiedCurrency(c.unitCost, postedComp.currency, 4)}</td>
+                                    <td className="px-3 py-2 text-right font-mono font-semibold">{formatVerifiedCurrency(c.totalCost, postedComp.currency, 2)}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
                       {/* Cost Summary Cards */}
                       <div className="grid grid-cols-4 gap-3">
                         <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                          <div className="text-xs font-medium text-slate-500 mb-1">Raw Material</div>
-                          <div className="text-xl font-bold text-slate-800">${rawMaterialCost.toFixed(2)}</div>
-                          <div className="text-xs text-slate-400 mt-1">Issued ingredients</div>
+                          <div className="text-xs font-medium text-slate-500 mb-1">
+                            {isPreIssue ? 'Est. Material & Pkg (Sage PD)' : 'Actual Material & Pkg'}
+                          </div>
+                          <div className="text-lg font-bold text-slate-800 font-mono">
+                            {formatVerifiedCurrency(rawMaterialCost, displayCurrency)}
+                          </div>
+                          <div className="text-xs text-slate-400 mt-1">
+                            {isPreIssue ? 'Estimated from Sage PD' : postedComp.components.length ? 'From posted Sage MFDR' : 'Historical MES snapshot'}
+                          </div>
                         </div>
                         <div className="bg-purple-50 border border-purple-200 rounded-lg p-3">
                           <div className="text-xs font-medium text-purple-600 mb-1">Labour</div>
-                          <div className="text-xl font-bold text-purple-700">${costing.labour_cost.toFixed(2)}</div>
+                          <div className="text-lg font-bold text-purple-700 font-mono">
+                            {formatVerifiedCurrency(costing.labour_cost, displayCurrency)}
+                          </div>
                           <div className="text-xs text-purple-600 mt-1">
-                            {actualTonnes.toFixed(2)}t × ${labourRatePerTonne.toFixed(2)}/t
-                            {usdZigRate !== null && <span className="block text-purple-500">≈ ZiG {(costing.labour_cost * usdZigRate).toFixed(2)}</span>}
+                            {actualTonnes.toFixed(2)}t × {labourRatePerTonne.toFixed(2)}/t
+                            {usdZigRate !== null && displayCurrency === 'USD' && <span className="block text-purple-500">≈ ZiG {(costing.labour_cost * usdZigRate).toFixed(2)}</span>}
                           </div>
                         </div>
                         <div className="bg-orange-50 border border-orange-200 rounded-lg p-3">
                           <div className="text-xs font-medium text-orange-600 mb-1">Overhead</div>
-                          <div className="text-xl font-bold text-orange-700">${costing.overhead_cost.toFixed(2)}</div>
+                          <div className="text-lg font-bold text-orange-700 font-mono">
+                            {formatVerifiedCurrency(costing.overhead_cost, displayCurrency)}
+                          </div>
                           <div className="text-xs text-orange-600 mt-1">{overheadPct}% of RM cost</div>
                         </div>
                         <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-                          <div className="text-xs font-medium text-emerald-600 mb-1">Total Cost</div>
-                          <div className="text-xl font-bold text-emerald-700">${totalCost.toFixed(2)}</div>
+                          <div className="text-xs font-medium text-emerald-600 mb-1">
+                            {isPreIssue ? 'Estimated Total' : 'Total Cost'}
+                          </div>
+                          <div className="text-lg font-bold text-emerald-700 font-mono">
+                            {formatVerifiedCurrency(totalCost, displayCurrency)}
+                          </div>
                           <div className="text-xs text-emerald-600 mt-1">
                             All costs
-                            {usdZigRate !== null && <span className="block text-emerald-500">≈ ZiG {(totalCost * usdZigRate).toFixed(2)}</span>}
+                            {usdZigRate !== null && displayCurrency === 'USD' && <span className="block text-emerald-500">≈ ZiG {(totalCost * usdZigRate).toFixed(2)}</span>}
                           </div>
                         </div>
                       </div>
@@ -3061,20 +3365,24 @@ export default function ProductionOrdersPage() {
                       <div className="grid grid-cols-3 gap-4 border-t border-slate-200 pt-4">
                         <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
                           <div className="text-xs font-medium text-amber-600 mb-1">Actual Cost per kg</div>
-                          <div className="text-2xl font-bold text-amber-700">${costPerKg.toFixed(4)}</div>
+                          <div className="text-xl font-bold text-amber-700 font-mono">
+                            {formatVerifiedCurrency(costPerKg, displayCurrency, 4)}
+                          </div>
                           <div className="text-xs text-amber-600 mt-1">Based on {output.actual_qty} kg output</div>
                         </div>
                         <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
                           <div className="text-xs font-medium text-slate-600 mb-1">Expected Cost per kg</div>
-                          <div className="text-2xl font-bold text-slate-700">${plannedCostPerKg.toFixed(4)}</div>
+                          <div className="text-xl font-bold text-slate-700 font-mono">
+                            {formatVerifiedCurrency(plannedCostPerKg, displayCurrency, 4)}
+                          </div>
                           <div className="text-xs text-slate-600 mt-1">Based on {selected.planned_qty} kg expected</div>
                         </div>
                         <div className={`rounded-lg p-4 border ${varianceCostPerKg > 0 ? 'bg-red-50 border-red-200' : varianceCostPerKg < 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
                           <div className={`text-xs font-medium mb-1 ${varianceCostPerKg > 0 ? 'text-red-600' : varianceCostPerKg < 0 ? 'text-emerald-600' : 'text-slate-600'}`}>
                             Variance per kg
                           </div>
-                          <div className={`text-2xl font-bold ${varianceCostPerKg > 0 ? 'text-red-700' : varianceCostPerKg < 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
-                            ${(varianceCostPerKg > 0 ? '+' : '') + varianceCostPerKg.toFixed(4)}
+                          <div className={`text-xl font-bold font-mono ${varianceCostPerKg > 0 ? 'text-red-700' : varianceCostPerKg < 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
+                            {(varianceCostPerKg > 0 ? '+' : '') + formatVerifiedCurrency(varianceCostPerKg, displayCurrency, 4)}
                           </div>
                           <div className={`text-xs mt-1 ${varianceCostPerKg > 0 ? 'text-red-600' : varianceCostPerKg < 0 ? 'text-emerald-600' : 'text-slate-600'}`}>
                             {varianceCostPerKg > 0 ? 'Over budget' : varianceCostPerKg < 0 ? 'Under budget' : 'On budget'}

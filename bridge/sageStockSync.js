@@ -62,6 +62,7 @@ async function loadMaterials(itemCodes, { fullSync = false } = {}) {
   }
   const { data, error } = await query;
   if (error) throw new Error(`Could not load MES raw materials: ${error.message}`);
+  const includeAllPackaging = Boolean(fullSync) || (!itemCodes?.length && nextFullSyncOffset === 0);
   if (!itemCodes?.length && !fullSync) {
     nextFullSyncOffset = (data || []).length < FULL_SYNC_BATCH_SIZE
       ? 0
@@ -75,15 +76,20 @@ async function loadMaterials(itemCodes, { fullSync = false } = {}) {
     if (!itemCode || (requestedCodes && !requestedCodes.has(itemCode))) return false;
     return requestedCodes !== null || !BROAD_STOCK_SYNC_EXCLUSIONS.has(itemCode);
   });
-  if (requestedCodes) {
-    const missing = [...requestedCodes].filter(code => !materials.some(material => (material.sage_code || material.code).trim().toUpperCase() === code));
-    if (missing.length) {
-      const { data: packaging, error: packagingError } = await supabase.from('packaging_skus')
-        .select('sage_stock_code').eq('is_active', true).in('sage_stock_code', missing);
+  if (requestedCodes || includeAllPackaging) {
+    let pkgQuery = supabase.from('packaging_skus').select('sage_stock_code').eq('is_active', true);
+    if (requestedCodes) {
+      const missing = [...requestedCodes].filter(code => !materials.some(material => (material.sage_code || material.code).trim().toUpperCase() === code));
+      pkgQuery = missing.length ? pkgQuery.in('sage_stock_code', missing) : null;
+    }
+    if (pkgQuery) {
+      const { data: packaging, error: packagingError } = await pkgQuery;
       if (packagingError) throw new Error('Could not load packaging Sage mappings: ' + packagingError.message);
       for (const sku of packaging || []) {
         const code = String(sku.sage_stock_code || '').trim().toUpperCase();
-        if (code && !materials.some(material => material.sage_code === code)) materials.push({ id: null, code, sage_code: code });
+        if (code && !materials.some(material => (material.sage_code || material.code || '').trim().toUpperCase() === code)) {
+          materials.push({ id: null, code, sage_code: code });
+        }
       }
     }
   }
@@ -166,7 +172,9 @@ async function syncSageStock(itemCodes, { fullSync = false, warehouseCodes } = {
           average_unit_cost: stock.averageUnitCost != null && Number.isFinite(Number(stock.averageUnitCost)) && Number(stock.averageUnitCost) >= 0
             ? Number(stock.averageUnitCost) : null,
           cost_synced_at: stock.averageUnitCost != null && Number.isFinite(Number(stock.averageUnitCost)) && Number(stock.averageUnitCost) >= 0
-            ? new Date().toISOString() : null,
+            ? (stock.readAtUtc || new Date().toISOString()) : null,
+          cost_currency: stock.averageUnitCost != null && Number.isFinite(Number(stock.averageUnitCost)) && Number(stock.averageUnitCost) >= 0 && stock.currency && String(stock.currency).trim()
+            ? String(stock.currency).trim().toUpperCase() : null,
           last_synced_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         }, { onConflict: 'sage_code,warehouse_id' });

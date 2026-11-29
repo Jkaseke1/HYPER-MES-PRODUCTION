@@ -471,7 +471,13 @@ namespace SDK_Test
             try
             {
                 using (var cmd = new SqlCommand(@"
-                    IF OBJECT_ID('dbo.Currency', 'U') IS NOT NULL
+                    IF OBJECT_ID('dbo.Entities', 'U') IS NOT NULL AND COL_LENGTH('dbo.Entities', 'cHomeCurrency') IS NOT NULL
+                    BEGIN
+                        SELECT TOP 1 LTRIM(RTRIM(cHomeCurrency))
+                        FROM dbo.Entities
+                        WHERE cHomeCurrency IS NOT NULL AND LTRIM(RTRIM(cHomeCurrency)) <> '';
+                    END
+                    ELSE IF OBJECT_ID('dbo.Currency', 'U') IS NOT NULL
                     BEGIN
                         IF COL_LENGTH('dbo.Currency', 'cCurrencyCode') IS NOT NULL AND COL_LENGTH('dbo.Currency', 'bHomeCurrency') IS NOT NULL
                             SELECT TOP 1 LTRIM(RTRIM(cCurrencyCode)) FROM dbo.Currency WHERE bHomeCurrency = 1;
