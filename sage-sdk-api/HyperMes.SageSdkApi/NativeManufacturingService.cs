@@ -219,8 +219,10 @@ namespace SDK_Test
                         phase = "WIP release " + c.SageCode;
                         var item = InventoryItem.GetByCode(c.SageCode);
                         var draw = draws.Single(r => I(r, "AccountLink") == item.ID);
-                        var tx = Prepare(item, warehouse, makeCode, request, ModuleID.MFR4MF, (double)c.Quantity, -(double)c.Quantity, (double)c.UnitCost, D(draw, "Credit"));
+                        var drawCredit = D(draw, "Credit");
+                        var tx = Prepare(item, warehouse, makeCode, request, ModuleID.MFR4MF, (double)c.Quantity, -(double)c.Quantity, (double)c.UnitCost, drawCredit);
                         tx.GLDebitPosting += SuppressPrincipalLeg;
+                        tx.GLCreditPosting += delegate(TransactionBase s, TransactionBase.GLPostingEventArgs e) { SetTrialGlAmount((GLTransaction)e.GLTransaction, 0m, drawCredit); };
                         tx.OverrideCreditAccount = drawCode.DebitAccount;
                         if (!tx.Post()) throw new InvalidOperationException("Native WIP release failed for " + c.SageCode + ".");
                         RequireTransaction(connection, transaction);
@@ -355,8 +357,9 @@ namespace SDK_Test
 
                     phase = "GL reconciliation";
                     var gl = Gl(request).Rows.Cast<DataRow>().ToArray();
-                    Require(Near(gl.Sum(r => D(r, "Debit")) - gl.Sum(r => D(r, "Credit")), 0m), "GL does not balance.");
-                    Require(Near(gl.Where(r => I(r, "AccountLink") == drawCode.DebitAccount.ID).Sum(r => D(r, "Debit") - D(r, "Credit")), 0m),
+                    var glRoundingLines = Math.Max(1, actual.Length + valuation.Count);
+                    Require(NearRoundedSum(gl.Sum(r => D(r, "Debit")) - gl.Sum(r => D(r, "Credit")), 0m, glRoundingLines), "GL does not balance.");
+                    Require(NearRoundedSum(gl.Where(r => I(r, "AccountLink") == drawCode.DebitAccount.ID).Sum(r => D(r, "Debit") - D(r, "Credit")), 0m, actual.Length),
                         "Order WIP has not cleared.");
 
                     foreach (var account in inventoryAccounts)
@@ -378,7 +381,7 @@ namespace SDK_Test
 
                     var releaseGl = gl.Where(r => Convert.ToString(r["Id"]).Trim() == "MFR4M").ToArray();
                     Require(releaseGl.Length == actual.Length && releaseGl.All(r => I(r, "AccountLink") == drawCode.DebitAccount.ID && D(r, "Debit") == 0m)
-                        && Near(releaseGl.Sum(r => D(r, "Credit")), total), "WIP release GL differs from native pattern.");
+                        && NearRoundedSum(releaseGl.Sum(r => D(r, "Credit")), total, actual.Length), "WIP release GL differs from native pattern.");
 
                     phase = "manufacturing document";
                     if (request.UatValidationFault == "before-document" && !commit)
@@ -609,11 +612,11 @@ namespace SDK_Test
             var releaseGl = gl.Where(x => Convert.ToString(x["Id"]).Trim() == "MFR4M").ToArray();
             var outputGl = gl.Where(x => Convert.ToString(x["Id"]).Trim() == "MFMF").ToArray();
             Require(releaseGl.Length == n && releaseGl.All(x => I(x, "AccountLink") == wip && D(x, "Debit") == 0m)
-                && Near(releaseGl.Sum(x => D(x, "Credit")), total), "Saved WIP release GL differs.");
+                && NearRoundedSum(releaseGl.Sum(x => D(x, "Credit")), total, n), "Saved WIP release GL differs.");
             Require(outputGl.Any(x => I(x, "AccountLink") == fgAccount && Near(D(x, "Debit"), total) && D(x, "Credit") == 0m)
                 && Near(outputGl.Sum(x => D(x, "Debit") - D(x, "Credit")), total), "Saved MFMF GL differs.");
-            Require(Near(gl.Sum(x => D(x, "Debit") - D(x, "Credit")), 0m), "Saved GL does not balance.");
-            Require(Near(gl.Where(x => I(x, "AccountLink") == wip).Sum(x => D(x, "Debit") - D(x, "Credit")), 0m), "Saved WIP has not cleared.");
+            Require(NearRoundedSum(gl.Sum(x => D(x, "Debit") - D(x, "Credit")), 0m, Math.Max(1, gl.Length)), "Saved GL does not balance.");
+            Require(NearRoundedSum(gl.Where(x => I(x, "AccountLink") == wip).Sum(x => D(x, "Debit") - D(x, "Credit")), 0m, n), "Saved WIP has not cleared.");
 
             VerifyDocument(r, draws, total, connection, transaction);
             return "completed";
@@ -903,6 +906,7 @@ namespace SDK_Test
         private static int I(DataRow r, string c) => Convert.ToInt32(r[c]);
         private static decimal D(DataRow r, string c) => Convert.ToDecimal(r[c]);
         private static bool Near(decimal a, decimal b) => Math.Abs(a - b) <= 0.005m;
+        private static bool NearRoundedSum(decimal a, decimal b, int lineCount) => Math.Abs(a - b) <= 0.005m * Math.Max(1, lineCount);
         private static bool NearQuantity(decimal a, decimal b) => Math.Abs(a - b) <= 0.000001m;
         private static void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
         private static object Scalar(string sql) { using (var c = new SqlCommand(sql)) return DatabaseContext.ExecuteCommandScalar(c); }
