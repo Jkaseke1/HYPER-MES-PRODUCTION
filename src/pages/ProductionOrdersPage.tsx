@@ -989,7 +989,7 @@ export default function ProductionOrdersPage() {
         status: 'pending'
       });
       
-      const { error } = await supabase.from('production_orders').insert({
+      const { data: createdOrder, error } = await supabase.from('production_orders').insert({
         batch_number: officialBatchNumber,
         plan_id: form.plan_id || null,
         formulation_id: form.formulation_id || null,
@@ -1009,9 +1009,56 @@ export default function ProductionOrdersPage() {
         week_number: form.week_number === '' ? null : Number(form.week_number),
         notes: form.notes, 
         status: 'pending',
-      });
+      }).select('id').single();
 
       if (error) throw error;
+
+      if (createdOrder?.id && bomPackaging.length > 0) {
+        const codes = [...new Set(bomPackaging.map((p: any) => String(p.item_code || '').trim().toUpperCase()).filter(Boolean))];
+        const [{ data: skuRows, error: skuError }, { data: costRows }] = await Promise.all([
+          supabase.from('packaging_skus').select('id, sku_code, sage_stock_code').eq('is_active', true),
+          supabase.from('sage_stock_balances').select('sage_code, average_unit_cost').eq('warehouse_id', 19).in('sage_code', codes),
+        ]);
+        if (skuError) throw skuError;
+        const skuByCode = new Map<string, string>();
+        for (const s of skuRows || []) {
+          const sage = String((s as any).sage_stock_code || '').trim().toUpperCase();
+          const sku = String((s as any).sku_code || '').trim().toUpperCase();
+          if (sage) skuByCode.set(sage, (s as any).id);
+          if (sku && !skuByCode.has(sku)) skuByCode.set(sku, (s as any).id);
+        }
+        const costByCode = new Map<string, number>();
+        for (const c of costRows || []) {
+          const code = String((c as any).sage_code || '').trim().toUpperCase();
+          if (code && (c as any).average_unit_cost != null) {
+            costByCode.set(code, Number((c as any).average_unit_cost));
+          }
+        }
+        const orderPkgRows = bomPackaging
+          .map((p: any) => {
+            const code = String(p.item_code || '').trim().toUpperCase();
+            const packagingSkuId = skuByCode.get(code);
+            if (!packagingSkuId) return null;
+            const plannedPkgQty = Math.round(((plannedQty / 1000) * Number(p.expected_qty_per_tonne || 0)) * 1000) / 1000;
+            return {
+              production_order_id: createdOrder.id,
+              packaging_sku_id: packagingSkuId,
+              item_code: p.item_code,
+              description: p.description || p.item_code,
+              unit: p.unit || 'bags',
+              planned_qty: plannedPkgQty,
+              actual_qty: 0,
+              unit_cost: costByCode.get(code) ?? 0,
+            };
+          })
+          .filter(Boolean);
+        if (orderPkgRows.length > 0) {
+          const { error: pkgInsertError } = await supabase
+            .from('production_order_packaging')
+            .insert(orderPkgRows);
+          if (pkgInsertError) throw pkgInsertError;
+        }
+      }
 
       // BOM ingredients will be auto-loaded by the database trigger
       setSaving(false); 
