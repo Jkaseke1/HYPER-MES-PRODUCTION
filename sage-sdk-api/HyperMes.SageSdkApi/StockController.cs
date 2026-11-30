@@ -66,7 +66,7 @@ namespace SDK_Test
             var context = item.WarehouseContexts[sageWarehouse];
             // Evolution has no WhseStk row until an item has been established in
             // that warehouse. Its on-hand balance is therefore zero, not unknown.
-            var currency = NativeManufacturingService.ReadCompanyCurrency(DatabaseContext.DBConnection, DatabaseContext.DBTransaction);
+            var currency = NativeManufacturingService.ReadCompanyCurrency();
             if (context == null)
             {
                 return new

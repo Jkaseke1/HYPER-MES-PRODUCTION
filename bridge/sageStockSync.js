@@ -243,6 +243,7 @@ async function syncFinishedGoodsStock(itemCodes, warehouseCodes) {
       try {
         const stock = await getJson(`${SDK_BASE_URL}/api/v1/stock?itemCode=${encodeURIComponent(itemCode)}&warehouse=${warehouse.code}`);
         const now = new Date().toISOString();
+        const hasAvgCost = stock.averageUnitCost != null && Number.isFinite(Number(stock.averageUnitCost)) && Number(stock.averageUnitCost) >= 0;
         const { error } = await supabase.from('sage_stock_balances').upsert({
           raw_material_id: null,
           formulation_id: formulation.id,
@@ -251,6 +252,10 @@ async function syncFinishedGoodsStock(itemCodes, warehouseCodes) {
           warehouse_id: warehouse.id,
           // Sage reports the stocked finished-good unit; MES records operational kg.
           quantity: Number(stock.quantity || 0) * kgPerSageUnit,
+          average_unit_cost: hasAvgCost ? Number(stock.averageUnitCost) / kgPerSageUnit : null,
+          cost_synced_at: hasAvgCost ? (stock.readAtUtc || now) : null,
+          cost_currency: hasAvgCost && stock.currency && String(stock.currency).trim()
+            ? String(stock.currency).trim().toUpperCase() : null,
           last_synced_at: now,
           updated_at: now,
         }, { onConflict: 'sage_code,warehouse_id' });

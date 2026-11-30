@@ -466,18 +466,43 @@ namespace SDK_Test
             }
         }
 
-        internal static string ReadCompanyCurrency(SqlConnection connection, SqlTransaction transaction)
+        private static string RunScalarString(string sql, SqlConnection connection, SqlTransaction transaction)
+        {
+            object val;
+            if (connection != null && connection.State == System.Data.ConnectionState.Open)
+            {
+                using (var cmd = new SqlCommand(sql, connection, transaction))
+                {
+                    val = cmd.ExecuteScalar();
+                }
+            }
+            else
+            {
+                using (var cmd = new SqlCommand(sql))
+                {
+                    val = DatabaseContext.ExecuteCommandScalar(cmd);
+                }
+            }
+            var code = val == null || val == DBNull.Value ? null : Convert.ToString(val).Trim();
+            return string.IsNullOrWhiteSpace(code) ? null : code;
+        }
+
+        internal static string ReadCompanyCurrency(SqlConnection connection = null, SqlTransaction transaction = null)
         {
             try
             {
-                using (var cmd = new SqlCommand(@"
-                    IF OBJECT_ID('dbo.Entities', 'U') IS NOT NULL AND COL_LENGTH('dbo.Entities', 'cHomeCurrency') IS NOT NULL
-                    BEGIN
-                        SELECT TOP 1 LTRIM(RTRIM(cHomeCurrency))
-                        FROM dbo.Entities
-                        WHERE cHomeCurrency IS NOT NULL AND LTRIM(RTRIM(cHomeCurrency)) <> '';
-                    END
-                    ELSE IF OBJECT_ID('dbo.Currency', 'U') IS NOT NULL
+                var home = RunScalarString(
+                    "SELECT TOP 1 LTRIM(RTRIM(cHomeCurrency)) FROM dbo.Entities WHERE cHomeCurrency IS NOT NULL AND LTRIM(RTRIM(cHomeCurrency)) <> ''",
+                    connection, transaction);
+                if (!string.IsNullOrWhiteSpace(home))
+                    return home;
+            }
+            catch { }
+
+            try
+            {
+                return RunScalarString(@"
+                    IF OBJECT_ID('dbo.Currency') IS NOT NULL
                     BEGIN
                         IF COL_LENGTH('dbo.Currency', 'cCurrencyCode') IS NOT NULL AND COL_LENGTH('dbo.Currency', 'bHomeCurrency') IS NOT NULL
                             SELECT TOP 1 LTRIM(RTRIM(cCurrencyCode)) FROM dbo.Currency WHERE bHomeCurrency = 1;
@@ -487,12 +512,7 @@ namespace SDK_Test
                             SELECT TOP 1 LTRIM(RTRIM(CurrencyCode)) FROM dbo.Currency ORDER BY CurrencyLink;
                         ELSE IF COL_LENGTH('dbo.Currency', 'cCurrencyCode') IS NOT NULL
                             SELECT TOP 1 LTRIM(RTRIM(cCurrencyCode)) FROM dbo.Currency ORDER BY 1;
-                    END", connection, transaction))
-                {
-                    var val = cmd.ExecuteScalar();
-                    var code = val == null || val == DBNull.Value ? null : Convert.ToString(val).Trim();
-                    return string.IsNullOrWhiteSpace(code) ? null : code;
-                }
+                    END", connection, transaction);
             }
             catch
             {
