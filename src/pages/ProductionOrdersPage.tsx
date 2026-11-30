@@ -48,7 +48,9 @@ interface OrderMaterial {
 interface ConfirmDialogState {
   open: boolean;
   title: string;
+  subtitle?: string;
   message: string;
+  details?: { label: string; value: string }[];
   confirmLabel: string;
   destructive?: boolean;
   onConfirm: (() => Promise<void> | void) | null;
@@ -1659,12 +1661,25 @@ export default function ProductionOrdersPage() {
   const bulkIssueMaterials = async () => {
     if (!selected) return;
     const est = computePreIssueSagePdEstimate();
-    const estSummary = est.complete
-      ? ` Estimated (Sage PD) BOM value: ${formatVerifiedCurrency(est.total, est.currency)}${est.syncedAt ? ` (synced ${format(new Date(est.syncedAt), 'dd MMM yyyy HH:mm')})` : ''}.`
-      : ' (Estimated Sage PD cost incomplete — verify Sage PD sync before relying on estimate.)';
+    const details: { label: string; value: string }[] = [
+      { label: 'Order Batch', value: selected.batch_number },
+      { label: 'BOM Items', value: `${detailMaterials.length} materials` },
+      {
+        label: 'Est. BOM (Sage PD)',
+        value: est.complete ? formatVerifiedCurrency(est.total, est.currency) : 'Incomplete — verify Sage PD sync',
+      },
+    ];
+    if (est.syncedAt) {
+      details.push({
+        label: 'PD Stock Synced',
+        value: format(new Date(est.syncedAt), 'dd MMM yyyy HH:mm'),
+      });
+    }
     openConfirmDialog({
       title: 'Issue All Materials',
-      message: `Issue all ${detailMaterials.length} materials for this production order? This cannot be undone.${estSummary}`,
+      subtitle: `${selected.batch_number}${selected.formulation?.code ? ` • ${selected.formulation.code}` : ''}`,
+      message: `Issue all ${detailMaterials.length} BOM materials from Sage PD (19)? This locks reserved requirements and queues the Sage MFDR issue.`,
+      details,
       confirmLabel: 'Issue Materials',
       destructive: false,
       onConfirm: async () => {
@@ -4170,30 +4185,76 @@ export default function ProductionOrdersPage() {
       </Dialog>
 
       <Dialog open={confirmDialog.open} onOpenChange={(open) => { if (!open) closeConfirmDialog(); }}>
-        <DialogContent className="max-w-md p-0">
-          <div className="p-5 border-b border-slate-200 bg-gradient-to-r from-slate-50 to-white rounded-t-lg">
-            <h3 className="text-lg font-semibold text-slate-800">{confirmDialog.title}</h3>
-            <p className="text-sm text-slate-600 mt-1">{confirmDialog.message}</p>
-          </div>
-          <div className="p-4 flex justify-end gap-2">
-            <button
-              onClick={closeConfirmDialog}
-              disabled={confirmingAction}
-              className="px-3 py-2 text-sm font-medium border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleConfirmDialog}
-              disabled={confirmingAction}
-              className={`px-3 py-2 text-sm font-semibold text-white rounded-lg disabled:opacity-50 ${
+        <DialogContent className="max-w-md p-0 overflow-hidden rounded-2xl border-0 shadow-2xl">
+          <div
+            className={`px-6 py-5 text-white flex items-start gap-3.5 ${
+              confirmDialog.destructive
+                ? 'bg-gradient-to-r from-slate-900 via-red-950 to-rose-900'
+                : 'bg-gradient-to-r from-slate-900 via-emerald-950 to-teal-900'
+            }`}
+          >
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
                 confirmDialog.destructive
-                  ? 'bg-red-600 hover:bg-red-700'
-                  : 'bg-teal-600 hover:bg-teal-700'
+                  ? 'bg-red-500/20 border-red-400/30 text-red-300'
+                  : 'bg-emerald-500/20 border-emerald-400/30 text-emerald-300'
               }`}
             >
-              {confirmingAction ? 'Processing...' : confirmDialog.confirmLabel}
-            </button>
+              {confirmDialog.destructive ? (
+                <AlertTriangle className="w-5 h-5" />
+              ) : (
+                <CheckCircle2 className="w-5 h-5" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold tracking-tight text-white">{confirmDialog.title}</h3>
+              {confirmDialog.subtitle && (
+                <p className="text-xs font-medium text-emerald-200/80 mt-0.5 truncate">
+                  {confirmDialog.subtitle}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="p-6 bg-white space-y-4">
+            <p className="text-sm leading-relaxed text-slate-600">{confirmDialog.message}</p>
+
+            {confirmDialog.details && confirmDialog.details.length > 0 && (
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5">
+                {confirmDialog.details.map((item) => (
+                  <div key={item.label} className="min-w-0">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      {item.label}
+                    </div>
+                    <div className="text-sm font-semibold text-slate-800 mt-0.5 truncate">
+                      {item.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
+              <button
+                onClick={closeConfirmDialog}
+                disabled={confirmingAction}
+                className="px-4 py-2 text-sm font-medium border border-slate-200 text-slate-700 rounded-xl hover:bg-slate-50 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDialog}
+                disabled={confirmingAction}
+                className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white rounded-xl shadow-sm transition-colors disabled:opacity-50 ${
+                  confirmDialog.destructive
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-teal-600 hover:bg-teal-700'
+                }`}
+              >
+                {confirmingAction && <RefreshCw className="w-4 h-4 animate-spin" />}
+                {confirmingAction ? 'Processing...' : confirmDialog.confirmLabel}
+              </button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
