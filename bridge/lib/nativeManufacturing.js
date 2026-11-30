@@ -39,8 +39,14 @@ function nativeBody(order, expected, units, itemCode) {
     && Number(order?.planned_qty) === 1000
     && Boolean(order?.id) && order?.batch_number === 'MFP010447'
     && process.env.SAGE_NATIVE_MANUFACTURING_ORDER_ID === order.id;
+  const lockedUatBatches = new Set(['MFP010438', 'MFP010440', 'MFP010442', 'MFP010446', 'MFP010447']);
+  const explicitUatBatches = (process.env.SAGE_NATIVE_MANUFACTURING_BATCHES || '').split(',').map(s => s.trim()).filter(Boolean);
+  const scopedExplicitUat = Boolean(itemCode) && units > 0 && Boolean(order?.id) && Boolean(order?.batch_number)
+    && !lockedUatBatches.has(order.batch_number)
+    && process.env.SAGE_NATIVE_MANUFACTURING_ORDER_ID === order.id
+    && explicitUatBatches.includes(order.batch_number);
   const productionAuthorized = isProductionMode() && Boolean(itemCode) && units > 0 && Boolean(order?.id) && Boolean(order?.batch_number);
-  if (!dedicatedTest && !scopedBsg50 && !scopedMfp010440 && !scopedMfp010442 && !scopedMfp010446 && !scopedMfp010447 && !productionAuthorized) {
+  if (!dedicatedTest && !scopedBsg50 && !scopedMfp010440 && !scopedMfp010442 && !scopedMfp010446 && !scopedMfp010447 && !scopedExplicitUat && !productionAuthorized) {
     throw new Error('Native UAT manufacturing requires the dedicated test item or an exact authorized BSG50/MFP010447 order.');
   }
   return {
@@ -142,7 +148,13 @@ async function completeNative(order, expected, packaging, endpoint, quantityKg, 
     && Number(order.actual_bags) === 20 && Number(order.rejected_qty || 0) === 0
     && quantityKg === 1000 && units === 20
     && process.env.SAGE_NATIVE_MANUFACTURING_ORDER_ID === order.id;
-  if (code === 'BSG50' && !scopedMfp010438 && !scopedMfp010440 && !scopedMfp010442 && !scopedMfp010446 && !isProductionMode()) {
+  const lockedUatBatches = new Set(['MFP010438', 'MFP010440', 'MFP010442', 'MFP010446', 'MFP010447']);
+  const explicitUatBatches = (process.env.SAGE_NATIVE_MANUFACTURING_BATCHES || '').split(',').map(s => s.trim()).filter(Boolean);
+  const scopedExplicitUat = Boolean(order?.id) && Boolean(order?.batch_number)
+    && !lockedUatBatches.has(order.batch_number)
+    && process.env.SAGE_NATIVE_MANUFACTURING_ORDER_ID === order.id
+    && explicitUatBatches.includes(order.batch_number);
+  if (code === 'BSG50' && !scopedMfp010438 && !scopedMfp010440 && !scopedMfp010442 && !scopedMfp010446 && !scopedExplicitUat && !isProductionMode()) {
     throw new Error('Completion requires the exact authorized native UAT BSG50 output.');
   }
   if (code === 'UATBSG50-446' && !scopedMfp010447) {
