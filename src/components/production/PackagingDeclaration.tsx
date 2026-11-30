@@ -20,6 +20,7 @@ interface PackagingLine {
 
 interface PackagingDeclarationProps {
   actualOutputQty: number; // in tonnes
+  productionOrderId?: string;
   formulationId?: string;
   unitSize?: string; // e.g. "50", "50kg", "25"
   formulationName?: string; // e.g. "Broiler Starter/Grower 50kg"
@@ -42,6 +43,7 @@ function extractTargetBagSize(unitSize?: string, formulationName?: string): numb
 
 export default function PackagingDeclaration({
   actualOutputQty,
+  productionOrderId,
   formulationId,
   unitSize,
   formulationName,
@@ -97,8 +99,43 @@ export default function PackagingDeclaration({
     const initial: PackagingLine[] = [];
     const outputInKg = Math.max(0, actualOutputQty * 1000);
 
+    // 0. Prefer exact packaging issued/planned on this production order
+    if (productionOrderId) {
+      try {
+        const { data: orderPkgItems, error: orderPkgErr } = await supabase
+          .from('production_order_packaging')
+          .select('packaging_sku_id, item_code, planned_qty')
+          .eq('production_order_id', productionOrderId);
+
+        if (!orderPkgErr && orderPkgItems && orderPkgItems.length > 0) {
+          for (const item of orderPkgItems) {
+            const sku = availableSkus.find(
+              (s) =>
+                s.id === item.packaging_sku_id ||
+                (s.sage_stock_code || '').toLowerCase() === (item.item_code || '').toLowerCase() ||
+                s.sku_code?.toLowerCase() === (item.item_code || '').toLowerCase()
+            );
+
+            if (sku && sku.bag_size_kg > 0) {
+              const bags = Number(item.planned_qty) > 0
+                ? Math.round(Number(item.planned_qty))
+                : (outputInKg > 0 ? Math.max(1, Math.round(outputInKg / sku.bag_size_kg)) : 0);
+              initial.push({
+                id: `order-pkg-${sku.id}-${Date.now()}-${Math.random()}`,
+                packaging_sku_id: sku.id,
+                bags_used: bags,
+                implied_tonnes: (bags * sku.bag_size_kg) / 1000,
+              });
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Order packaging lookup failed:', err);
+      }
+    }
+
     // 1. Try to match formulation BOM packaging items from database
-    if (formulationId) {
+    if (initial.length === 0 && formulationId) {
       try {
         const { data: bomItems, error: bomErr } = await supabase
           .from('production_bom_packaging')

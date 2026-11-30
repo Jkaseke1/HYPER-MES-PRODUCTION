@@ -4105,6 +4105,7 @@ export default function ProductionOrdersPage() {
           <div className="p-6 bg-white rounded-2xl shadow-2xl">
             {selected && (
               <PackagingDeclaration
+                productionOrderId={selected.id}
                 actualOutputQty={
                   selected.unit === 'tonnes'
                     ? (output.actual_qty || selected.actual_qty || 0)
