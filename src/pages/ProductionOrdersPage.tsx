@@ -83,10 +83,11 @@ const normalizeRawMaterials = (materials: any[]): OrderMaterial[] => {
   }));
 }
 
-type TabFilter = 'all' | 'pending' | 'materials_issued' | 'in_progress' | 'completed';
+type TabFilter = 'all' | 'pending' | 'pending_finance' | 'materials_issued' | 'in_progress' | 'completed';
 const tabs: { key: TabFilter; label: string }[] = [
   { key: 'all', label: 'All' }, 
   { key: 'pending', label: 'Pending' },
+  { key: 'pending_finance', label: 'Finance Review' },
   { key: 'materials_issued', label: 'Materials Issued' },
   { key: 'in_progress', label: 'In Progress' }, 
   { key: 'completed', label: 'Completed' },
@@ -1306,7 +1307,7 @@ export default function ProductionOrdersPage() {
     await Promise.all([
       loadProductionFloorStock(mats.map((m) => m.raw_material_id).filter(Boolean)),
       loadSageStockBalances(mats.map((m) => m.raw_material_id).filter(Boolean)),
-      order.status === 'pending' ? loadSagePdCosts(mats, pkgRows) : Promise.resolve(setSagePdCosts({})),
+      (order.status === 'pending' || order.status === 'pending_finance') ? loadSagePdCosts(mats, pkgRows) : Promise.resolve(setSagePdCosts({})),
       order.status === 'completed' ? loadBomVariances(order.id) : Promise.resolve(),
     ]);
 
@@ -1531,6 +1532,56 @@ export default function ProductionOrdersPage() {
     const complete = lines.length > 0 && lines.every((l) => l.unitCost != null && l.currency != null) && currency !== null;
     const total = lines.reduce((sum, l) => sum + (l.lineTotal || 0), 0);
     return { lines, total, currency, syncedAt, complete };
+  };
+
+  const canValidateBom = ['admin', 'finance', 'accountant'].includes((profile?.role || '').toLowerCase());
+
+  const requestFinanceReview = () => {
+    if (!selected || selected.status !== 'pending') return;
+    if (!detailMaterials.length) {
+      setWorkflowError('Cannot send to Finance — no ingredients linked to this order.');
+      return;
+    }
+    const est = computePreIssueSagePdEstimate();
+    const estSummary = est.complete
+      ? ` Estimated (Sage PD) BOM value: ${formatVerifiedCurrency(est.total, est.currency)}${est.syncedAt ? ` (synced ${format(new Date(est.syncedAt), 'dd MMM yyyy HH:mm')})` : ''}.`
+      : '';
+    openConfirmDialog({
+      title: 'Send BOM to Finance',
+      message: `Submit ${selected.batch_number} (${detailMaterials.length} ingredients) to Finance for pre-issue review? No stock moves until Finance approves.${estSummary}`,
+      confirmLabel: 'Send to Finance',
+      destructive: false,
+      onConfirm: async () => {
+        setSaving(true);
+        setWorkflowError(null);
+        try {
+          const { error } = await supabase
+            .from('production_orders')
+            .update({ status: 'pending_finance', rejection_reason: null })
+            .eq('id', selected.id)
+            .eq('status', 'pending');
+          if (error) throw error;
+          await supabase.rpc('log_approval_action', {
+            p_entity_type: 'production_order',
+            p_entity_id: selected.id,
+            p_action: 'submitted',
+            p_previous_status: 'pending',
+            p_new_status: 'pending_finance',
+            p_approved_by: profile?.id || null,
+            p_comments: 'Sent BOM to Finance for pre-issue validation.',
+          });
+          setSelected({ ...selected, status: 'pending_finance' } as any);
+          setOrders((prev) => prev.map((o) => (o.id === selected.id ? { ...o, status: 'pending_finance' } : o)));
+          setTab('pending_finance');
+          toast.success(`${selected.batch_number} sent to Finance for review.`);
+        } catch (err: any) {
+          setWorkflowError(`Failed to send to Finance: ${err.message}`);
+          toast.error(`Failed to send to Finance: ${err.message}`);
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   // Bulk issue all materials at once
@@ -2802,7 +2853,7 @@ export default function ProductionOrdersPage() {
                     const postedReceipt = extractPostedSageReceipt(sageCompletionStatus);
                     const postedComp = extractPostedSageComponents(sageIssueStatus, sageCompletionStatus);
                     const preEst = computePreIssueSagePdEstimate();
-                    if (selected.status === 'pending' && sageIssueStatus?.status !== 'success') {
+                    if ((selected.status === 'pending' || selected.status === 'pending_finance') && sageIssueStatus?.status !== 'success') {
                       return (
                         <>
                           <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Est. BOM (Sage PD)</div>
@@ -2837,13 +2888,30 @@ export default function ProductionOrdersPage() {
                 <div className="flex items-center gap-3">
                   {selected.status === 'pending' && (
                     <button
-                      onClick={() => (allIngredientsIssued() ? updateStatus('materials_issued') : bulkIssueMaterials())}
-                      disabled={saving || detailMaterials.length === 0 || (!allIngredientsIssued() && !allMaterialsAvailable())}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-emerald-200 transition-all disabled:opacity-50"
+                      onClick={requestFinanceReview}
+                      disabled={saving || detailMaterials.length === 0}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-violet-200 transition-all disabled:opacity-50"
                     >
-                      <Check className="w-4 h-4" />
-                      Approve & Issue Materials
+                      <CheckCircle2 className="w-4 h-4" />
+                      Send BOM to Finance
                     </button>
+                  )}
+                  {selected.status === 'pending_finance' && (
+                    canValidateBom ? (
+                      <button
+                        onClick={() => (allIngredientsIssued() ? updateStatus('materials_issued') : bulkIssueMaterials())}
+                        disabled={saving || detailMaterials.length === 0 || (!allIngredientsIssued() && !allMaterialsAvailable())}
+                        className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-emerald-200 transition-all disabled:opacity-50"
+                      >
+                        <Check className="w-4 h-4" />
+                        Approve & Issue Materials
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-violet-200 bg-violet-50 text-xs font-bold text-violet-700">
+                        <Clock className="w-3.5 h-3.5" />
+                        Awaiting Finance Review
+                      </span>
+                    )
                   )}
                   {selected.status === 'materials_issued' && (
                     <>
@@ -2891,10 +2959,10 @@ export default function ProductionOrdersPage() {
                     </button>
                   )}
                   <span className="hidden md:inline-flex text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 px-3 py-1 rounded-lg">
-                    Pending → Materials Issued → In Progress → Completed
+                    Pending → Finance Review → Materials Issued → In Progress → Completed
                   </span>
                 </div>
-                {selected.status === 'pending' && (
+                {(selected.status === 'pending' || selected.status === 'pending_finance') && (
                   <div className="flex gap-2">
                     <button
                       onClick={openEditQtyModal}
@@ -3023,7 +3091,7 @@ export default function ProductionOrdersPage() {
                     <span className="text-xs font-bold px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-slate-700">
                       {detailMaterials.filter(m => m.issued).length} of {detailMaterials.length} issued
                     </span>
-                    {detailMaterials.some(m => !m.issued) && selected.status === 'pending' && (
+                    {detailMaterials.some(m => !m.issued) && selected.status === 'pending_finance' && canValidateBom && (
                       <button
                         onClick={bulkIssueMaterials}
                         disabled={saving || !allMaterialsAvailable()}
@@ -3110,7 +3178,7 @@ export default function ProductionOrdersPage() {
                                 )}
                               </td>
                               <td className="px-3 py-3 text-center">
-                                {!material.issued && selected.status === 'pending' && (
+                                {!material.issued && selected.status === 'pending_finance' && canValidateBom && (
                                   <div className="flex flex-col items-center gap-1">
                                     {isOutOfStock && (
                                       <span className="text-[10px] text-red-600 font-bold flex items-center gap-0.5">
@@ -3147,7 +3215,7 @@ export default function ProductionOrdersPage() {
                 <h3 className="text-lg font-semibold text-slate-800">Cost Breakdown</h3>
 
                 {(() => {
-                  const isPreIssue = selected.status === 'pending' && sageIssueStatus?.status !== 'success';
+                  const isPreIssue = (selected.status === 'pending' || selected.status === 'pending_finance') && sageIssueStatus?.status !== 'success';
                   const preEst = isPreIssue ? computePreIssueSagePdEstimate() : null;
                   const postedComp = extractPostedSageComponents(sageIssueStatus, sageCompletionStatus);
                   const postedReceipt = extractPostedSageReceipt(sageCompletionStatus);

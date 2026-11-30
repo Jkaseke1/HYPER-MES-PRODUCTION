@@ -240,7 +240,97 @@ END $$;
 ALTER TABLE public.production_orders
   ADD COLUMN IF NOT EXISTS sage_mfp_reference TEXT,
   ADD COLUMN IF NOT EXISTS approved_by uuid,
-  ADD COLUMN IF NOT EXISTS approved_at timestamptz;
+  ADD COLUMN IF NOT EXISTS approved_at timestamptz,
+  ADD COLUMN IF NOT EXISTS rejection_reason text;
+
+CREATE OR REPLACE FUNCTION public.enforce_production_workflow()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    ingredient_count integer;
+    issued_count integer;
+    has_outputs boolean;
+BEGIN
+    IF NEW.status IN ('pending_finance', 'materials_issued') AND to_regclass('public.production_order_materials') IS NOT NULL THEN
+      SELECT COUNT(*), COUNT(*) FILTER (WHERE issued = true)
+        INTO ingredient_count, issued_count
+        FROM public.production_order_materials
+       WHERE production_order_id = COALESCE(NEW.id, OLD.id);
+    ELSE
+      ingredient_count := 1;
+      issued_count := 1;
+    END IF;
+
+    has_outputs := false;
+    IF NEW.status = 'completed' AND OLD.status IS DISTINCT FROM NEW.status THEN
+      has_outputs := COALESCE(NULLIF(to_jsonb(NEW)->>'actual_qty', '')::numeric, 0) > 0;
+      IF NOT has_outputs AND to_regclass('public.production_outputs') IS NOT NULL THEN
+        SELECT EXISTS (
+          SELECT 1
+            FROM public.production_outputs
+           WHERE production_order_id = COALESCE(NEW.id, OLD.id)
+             AND quantity_produced IS NOT NULL
+             AND quantity_produced > 0
+        ) INTO has_outputs;
+      END IF;
+    END IF;
+
+    IF NEW.status = 'pending_finance' AND OLD.status IS DISTINCT FROM NEW.status THEN
+      IF OLD.status IS DISTINCT FROM 'pending' THEN
+        RAISE EXCEPTION 'Only a pending production order can be sent to Finance for BOM and formula validation.';
+      END IF;
+      IF ingredient_count = 0 THEN
+        RAISE EXCEPTION 'Cannot send to Finance — no ingredients linked to this order. Please set up the BOM for this formulation first.';
+      END IF;
+    END IF;
+
+    IF NEW.status = 'materials_issued' AND OLD.status IS DISTINCT FROM NEW.status THEN
+      IF OLD.status IS DISTINCT FROM 'pending_finance' THEN
+        RAISE EXCEPTION 'Cannot issue materials until Finance has validated the formula and BOM.';
+      END IF;
+      IF ingredient_count = 0 THEN
+        RAISE EXCEPTION 'Cannot issue materials — no ingredients linked to this order. Please set up the BOM for this formulation first.';
+      END IF;
+      IF issued_count < ingredient_count THEN
+        RAISE EXCEPTION 'Cannot mark materials as issued — not all ingredients have been issued individually. Please issue each ingredient separately from the Components tab.';
+      END IF;
+    END IF;
+
+    IF NEW.status = 'in_progress' AND OLD.status IS DISTINCT FROM NEW.status AND OLD.status != 'materials_issued' THEN
+      RAISE EXCEPTION 'Cannot start production — materials must be issued first. Please issue all ingredients before starting production.';
+    END IF;
+
+    IF NEW.status = 'completed' AND OLD.status IS DISTINCT FROM NEW.status THEN
+      IF OLD.status != 'in_progress' THEN
+        RAISE EXCEPTION 'Cannot complete production order — production must be in progress first. Please start production before completing.';
+      END IF;
+      IF NOT has_outputs AND NOT EXISTS (
+        SELECT 1
+          FROM public.sync_log
+         WHERE reference_id = COALESCE(NEW.id, OLD.id)
+           AND reference_type = 'production_orders'
+           AND event_type = 'production_completed'
+           AND status = 'success'
+      ) THEN
+        RAISE EXCEPTION 'Cannot complete production order — actual output quantities must be recorded first. Please enter production outputs in the Output tab.';
+      END IF;
+    END IF;
+
+    IF OLD.status IN ('materials_issued', 'in_progress', 'completed') AND NEW.status IN ('pending', 'pending_finance') AND OLD.status != NEW.status THEN
+      RAISE EXCEPTION 'Cannot revert production order status from % to % — workflow must move forward only.', OLD.status, NEW.status;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_enforce_production_workflow ON public.production_orders;
+CREATE TRIGGER trg_enforce_production_workflow
+  BEFORE UPDATE OF status ON public.production_orders
+  FOR EACH ROW
+  EXECUTE FUNCTION public.enforce_production_workflow();
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_production_orders_sage_mfp_reference
   ON public.production_orders (sage_mfp_reference)
