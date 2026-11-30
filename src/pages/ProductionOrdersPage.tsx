@@ -23,6 +23,13 @@ import {
   SagePdCostEntry,
 } from '../lib/productionOrderCosts';
 
+const PD_STOCK_MODE_ENABLED = import.meta.env.VITE_ENABLE_PD_WAREHOUSE_ISSUE === 'true';
+interface PdWarehouseReview {
+  enabled: boolean;
+  ready: boolean;
+  lines: { sageCode: string; required: number; available: number | null; unit: string; reason: string | null }[];
+}
+
 interface OrderMaterial {
   id: string; 
   raw_material_id: string; 
@@ -161,6 +168,7 @@ export default function ProductionOrdersPage() {
   const [productionFloorStock, setProductionFloorStock] = useState<Record<string, number>>({});
   const [sageStockBalances, setSageStockBalances] = useState<Record<string, number>>({});
   const [sageStockSyncedAt, setSageStockSyncedAt] = useState<Record<string, string | null>>({});
+  const [pdWarehouseReview, setPdWarehouseReview] = useState<PdWarehouseReview | null>(null);
   const [detailBomPackaging, setDetailBomPackaging] = useState<any[]>([]);
   const [sagePdCosts, setSagePdCosts] = useState<Record<string, SagePdCostEntry>>({});
   const [logs, setLogs] = useState<ProductionLog[]>([]);
@@ -1584,6 +1592,22 @@ export default function ProductionOrdersPage() {
     });
   };
 
+  useEffect(() => {
+    setPdWarehouseReview(null);
+    if (!PD_STOCK_MODE_ENABLED || !showDetail || !selected?.id || selected.status !== 'pending_finance') return;
+    let cancelled = false;
+    const loadPd = async () => {
+      const { data, error } = await supabase.rpc('preview_pd_warehouse_issue', { p_order: selected.id });
+      if (cancelled) return;
+      if (!error && data && typeof (data as any).enabled === 'boolean') {
+        setPdWarehouseReview(data as PdWarehouseReview);
+      }
+    };
+    void loadPd();
+    const interval = window.setInterval(() => { void loadPd(); }, 10000);
+    return () => { cancelled = true; window.clearInterval(interval); };
+  }, [showDetail, selected?.id, selected?.status]);
+
   // Bulk issue all materials at once
   const bulkIssueMaterials = async () => {
     if (!selected) return;
@@ -1599,6 +1623,28 @@ export default function ProductionOrdersPage() {
       onConfirm: async () => {
         setSaving(true);
         try {
+          if (pdWarehouseReview?.enabled) {
+            const { error: pdIssueErr } = await supabase.rpc('approve_pd_warehouse_issue', { p_order: selected.id });
+            if (pdIssueErr) throw pdIssueErr;
+            setSageIssueStatus({
+              status: 'pending',
+              message: 'Materials issued in MES. The Sage material issue has been queued.',
+            });
+            showSageNotification('processing', 'Material issue queued', 'Materials are issued in MES. Sage will confirm the issue before production can start.');
+            const { data: refreshed } = await supabase
+              .from('production_order_materials')
+              .select('id, production_order_id, raw_material_id, planned_qty, actual_qty, wastage_qty, unit, unit_cost, total_cost, issued, issued_at, issued_by, created_at, raw_materials(id, name, code, sage_code, cost_per_unit, current_stock)')
+              .eq('production_order_id', selected.id);
+            if (refreshed) {
+              setDetailMaterials(normalizeRawMaterials(refreshed));
+            }
+            setSelected({ ...selected, status: 'materials_issued' });
+            setOrders((prev) => prev.map((o) => (o.id === selected.id ? { ...o, status: 'materials_issued' } : o)));
+            setTab('materials_issued');
+            toast.success('Materials issued via verified Sage PD balance; Sage posting queued.');
+            return;
+          }
+
           // Hard gate: query Sage balances directly before issue (no stale React-state dependency)
           const preflight = await runSageIssuePreflight(detailMaterials);
           if (!preflight.ok) {
