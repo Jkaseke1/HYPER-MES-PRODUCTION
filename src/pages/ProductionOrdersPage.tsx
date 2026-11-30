@@ -349,7 +349,7 @@ export default function ProductionOrdersPage() {
     setFinishedGoodsTransferSaving(true);
     try {
       const transferNumber = await generateBatchNumber('FGT');
-      const { error } = await supabase.from('finished_goods_transfers').insert({
+      const { data: insertedTransfer, error } = await supabase.from('finished_goods_transfers').insert({
         transfer_number: transferNumber,
         production_order_id: selected.id,
         formulation_id: selected.formulation_id,
@@ -363,8 +363,14 @@ export default function ProductionOrdersPage() {
         production_verified_by: profile?.id || null,
         production_verified_at: new Date().toISOString(),
         status: 'pending_finance',
-      });
+      }).select('*').single();
       if (error) throw error;
+      if (insertedTransfer) {
+        setFinishedGoodsTransferStatuses((current) => ({
+          ...current,
+          [insertedTransfer.production_order_id]: insertedTransfer,
+        }));
+      }
       toast.success(`Production handover ${transferNumber} recorded. Finance review is required before Sage posting.`);
       setShowFinishedGoodsTransfer(false);
     } catch (error: any) {
@@ -384,7 +390,7 @@ export default function ProductionOrdersPage() {
     setFinishedGoodsTransferSaving(true);
     try {
       const retryingFailedTransfer = financeTransferReview.status === 'failed';
-      const { error } = await supabase
+      const { data: updatedTransfer, error } = await supabase
         .from('finished_goods_transfers')
         .update({
           finance_verified_by: profile?.id || null,
@@ -394,8 +400,16 @@ export default function ProductionOrdersPage() {
           updated_at: new Date().toISOString(),
         })
         .eq('id', financeTransferReview.id)
-        .in('status', ['pending_finance', 'failed']);
+        .in('status', ['pending_finance', 'failed'])
+        .select('*')
+        .single();
       if (error) throw error;
+      if (updatedTransfer) {
+        setFinishedGoodsTransferStatuses((current) => ({
+          ...current,
+          [updatedTransfer.production_order_id]: updatedTransfer,
+        }));
+      }
       if (typeof window !== 'undefined') {
         window.sessionStorage.setItem('sage-finished-goods-transfer-watch', financeTransferReview.id);
       }
@@ -2997,22 +3011,22 @@ export default function ProductionOrdersPage() {
                   {selected.status === 'pending' && (
                     <button
                       onClick={requestFinanceReview}
-                      disabled={saving || detailMaterials.length === 0}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-violet-200 transition-all disabled:opacity-50"
+                      disabled={saving || confirmingAction || detailMaterials.length === 0}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-violet-200 transition-all disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <CheckCircle2 className="w-4 h-4" />
-                      Send BOM to Finance
+                      {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                      {saving ? 'Sending to Finance...' : 'Send BOM to Finance'}
                     </button>
                   )}
                   {selected.status === 'pending_finance' && (
                     canValidateBom ? (
                       <button
                         onClick={() => (allIngredientsIssued() ? updateStatus('materials_issued') : bulkIssueMaterials())}
-                        disabled={saving || detailMaterials.length === 0 || (!allIngredientsIssued() && !allMaterialsAvailable())}
-                        className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-emerald-200 transition-all disabled:opacity-50"
+                        disabled={saving || confirmingAction || detailMaterials.length === 0 || (!allIngredientsIssued() && !allMaterialsAvailable())}
+                        className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-emerald-200 transition-all disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <Check className="w-4 h-4" />
-                        Approve & Issue Materials
+                        {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                        {saving ? 'Issuing Materials...' : 'Approve & Issue Materials'}
                       </button>
                     ) : (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-violet-200 bg-violet-50 text-xs font-bold text-violet-700">
@@ -3058,7 +3072,7 @@ export default function ProductionOrdersPage() {
                   {selected.status === 'completed' && (
                     <button
                       onClick={openFinishedGoodsTransfer}
-                      disabled={saving || selectedFinishedGoodsTransfer?.status === 'posted' || selectedFinishedGoodsTransfer?.status === 'pending'}
+                      disabled={saving || finishedGoodsTransferSaving || selectedFinishedGoodsTransfer?.status === 'posted' || selectedFinishedGoodsTransfer?.status === 'pending'}
                       className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-blue-200 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                       title={selectedFinishedGoodsTransfer?.status === 'posted' ? 'Finished goods have already been transferred to DEB.' : selectedFinishedGoodsTransfer?.status === 'pending' ? 'This finished-goods transfer is queued for Sage.' : selectedFinishedGoodsTransfer?.status === 'pending_finance' ? 'Production handover is awaiting Finance verification.' : selectedFinishedGoodsTransfer?.status === 'failed' ? 'The PD to DEB Sage transfer failed. Review and re-queue the same verified transfer.' : 'Transfer finished goods from Production to DEB'}
                     >
