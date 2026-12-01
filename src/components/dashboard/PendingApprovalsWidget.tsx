@@ -122,12 +122,13 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false }: 
           const { data: pos } = await supabase
             .from('production_orders')
             .select('id, batch_number, status, created_at, operator_id')
-            .eq('status', 'pending')
+            .in('status', ['pending_finance', 'pending'])
             .order('created_at', { ascending: false });
           pos?.forEach((p: any) => {
             approvalsMap.set(`production_order:${p.id}`, {
               entity_type: 'production_order', entity_id: p.id, entity_number: p.batch_number,
-              entity_name: p.batch_number, status: p.status,
+              entity_name: p.status === 'pending_finance' ? `${p.batch_number} · BOM Review` : p.batch_number,
+              status: p.status,
               created_at: p.created_at, created_by: p.operator_id || undefined,
             });
           });
@@ -229,7 +230,12 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false }: 
       weigh_bridge_ticket: '/weigh-bridge',
     };
     const route = routes[approval.entity_type];
-    if (route) navigate(route);
+    if (!route) return;
+    if (approval.entity_type === 'production_order') {
+      navigate(`${route}?orderId=${encodeURIComponent(approval.entity_id)}`);
+      return;
+    }
+    navigate(route);
   }
 
   if (loading) {

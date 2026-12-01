@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Plus, Search, Eye, Play, Check, Package, CheckCircle2, Clock, RefreshCw, Layers, AlertCircle, AlertTriangle, ArrowRight, X, Factory, FileText, CalendarDays, ClipboardList, Activity, Radio, SquarePen } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
@@ -143,6 +144,7 @@ const emptyForm = {
 
 export default function ProductionOrdersPage() {
   const { profile } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [orders, setOrders] = useState<ProductionOrder[]>([]);
   const [formulations, setFormulations] = useState<Formulation[]>([]);
   const [productionLines, setProductionLines] = useState<ProductionLine[]>([]);
@@ -1295,6 +1297,17 @@ export default function ProductionOrdersPage() {
     const required = normalizeQty(material.planned_qty);
     return available + 0.001 >= required;
   };
+
+  useEffect(() => {
+    const orderId = searchParams.get('orderId');
+    if (!orderId || orders.length === 0) return;
+    const target = orders.find((o) => o.id === orderId);
+    if (!target) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('orderId');
+    setSearchParams(next, { replace: true });
+    void openDetail(target);
+  }, [orders, searchParams]);
 
   const openDetail = async (order: ProductionOrder) => {
     setSelected(order);
