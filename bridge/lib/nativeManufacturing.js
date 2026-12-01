@@ -49,11 +49,15 @@ function nativeBody(order, expected, units, itemCode) {
   if (!dedicatedTest && !scopedBsg50 && !scopedMfp010440 && !scopedMfp010442 && !scopedMfp010446 && !scopedMfp010447 && !scopedExplicitUat && !productionAuthorized) {
     throw new Error('Native UAT manufacturing requires the dedicated test item or an exact authorized BSG50/MFP010447 order.');
   }
+  const rawMfgDate = order?.planned_start ? String(order.planned_start).slice(0, 10) : '';
+  const transactionDate = /^\d{4}-\d{2}-\d{2}$/.test(rawMfgDate)
+    ? rawMfgDate
+    : new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Harare' });
   return {
     processReference: order.batch_number,
     externalReference: 'MES-PO-' + order.id,
     finishedGoodCode: itemCode, quantity: units, warehouseId: 19,
-    transactionDate: new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Harare' }),
+    transactionDate,
     inventoryReference: 'WO-' + order.batch_number,
     inventoryReference2: ('MES production order ' + order.id).substring(0, 50),
     components: expected.map(c => ({ sageCode: c.itemCode, quantity: c.quantity, warehouseId: 19, description: c.description || c.itemCode, unitCost: 0 })),

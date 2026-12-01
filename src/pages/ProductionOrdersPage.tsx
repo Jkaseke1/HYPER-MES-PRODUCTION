@@ -855,7 +855,8 @@ export default function ProductionOrdersPage() {
     }
     setAvailablePackagingOptions(Array.from(optionMap.values()).sort((a, b) => a.code.localeCompare(b.code)));
     setSelectedPackagingCode('');
-    setForm({ ...emptyForm, batch_number: batchNumber }); 
+    const todayIso = new Date().toLocaleDateString('en-CA');
+    setForm({ ...emptyForm, batch_number: batchNumber, planned_start: todayIso }); 
     setMaterials([]); 
     setWorkflowError(null);
     setShowCreate(true); 
@@ -2571,6 +2572,18 @@ export default function ProductionOrdersPage() {
                   <option value="10">10 kg Bag</option>
                   <option value="5">5 kg Bag</option>
                 </select>
+              </div>
+
+              <div>
+                <label className={labelCls}>Manufacture Date *</label>
+                <input
+                  type="date"
+                  value={form.planned_start}
+                  onChange={(e) => setForm({ ...form, planned_start: e.target.value })}
+                  className={`${inputCls} font-medium`}
+                  required
+                />
+                <p className="mt-1 text-[11px] text-slate-500">Used as the Sage posting date (for catch-up runs)</p>
               </div>
             </div>
           </div>
