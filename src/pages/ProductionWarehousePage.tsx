@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
-import { Boxes, Search, RefreshCw, AlertTriangle, Package, Calendar, CheckCircle2, Loader2, Truck, UserRound, X, SlidersHorizontal, Radio, Activity, BarChart3, ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
+import { Boxes, Search, RefreshCw, AlertTriangle, Package, Calendar, CheckCircle2, Loader2, Truck, UserRound, X, SlidersHorizontal, Radio, Activity, ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { transferSyncStatus } from '../lib/transferSyncStatus';
 import { incomingIstDate } from '../lib/incomingIstDate';
@@ -587,12 +587,6 @@ export default function ProductionWarehousePage() {
   const floorReadiness = totalMaterials ? Math.round((stockHealth.healthy / totalMaterials) * 100) : 100;
   const movedThisWeek = transferQuantitySummary(transfers
     .filter((transfer) => Date.now() - new Date(transfer.movement_date || transfer.created_at).getTime() <= 7 * 24 * 60 * 60 * 1000));
-  const topFloorMaterials = [...aggregated]
-    .filter((material) => Number(material.sage_pd_quantity || 0) > 0)
-    .sort((a, b) => Number(b.sage_pd_quantity || 0) - Number(a.sage_pd_quantity || 0))
-    .slice(0, 5);
-  const largestFloorBalance = Math.max(1, ...topFloorMaterials.map((material) => Number(material.sage_pd_quantity || 0)));
-  const recentFloorActivity = transfers.slice(0, 5);
 
   useEffect(() => {
     const signature = [...stockHealth.critical, ...stockHealth.low].map((m) => `${m.raw_material_id}:${m.sage_pd_quantity}`).join('|');
@@ -989,36 +983,68 @@ export default function ProductionWarehousePage() {
       )}
 
       {pageView === 'stock' && <>
-      <section className="floor-summary-grid grid gap-px overflow-hidden border border-slate-200 bg-slate-200 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="bg-white px-5 py-4"><div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Floor readiness</p><Activity className="h-4 w-4 text-emerald-600" /></div><p className="mt-2 text-2xl font-bold text-slate-900">{floorReadiness}%</p><p className="mt-1 text-xs text-slate-500">{stockHealth.healthy} of {totalMaterials} materials above minimum</p></div>
-        <div className="bg-white px-5 py-4"><div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Sage production available</p><Package className="h-4 w-4 text-emerald-600" /></div><p className="mt-2 text-2xl font-bold text-emerald-700">{totalSagePdQty}</p><p className="mt-1 text-xs text-slate-500">Warehouse 19 live balance</p></div>
-        <div className="bg-white px-5 py-4"><div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Moved this week</p><ArrowUpRight className="h-4 w-4 text-teal-600" /></div><p className="mt-2 text-2xl font-bold text-slate-900">{movedThisWeek}</p><p className="mt-1 text-xs text-slate-500">{recentCount} materials received on floor</p></div>
-        <div className="bg-white px-5 py-4"><div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Inbound queue</p><Truck className="h-4 w-4 text-amber-600" /></div><p className="mt-2 text-2xl font-bold text-slate-900">{pendingReceiptQuantity}</p><p className="mt-1 text-xs text-slate-500">{pendingAcceptanceTransfers.length} transfer{pendingAcceptanceTransfers.length === 1 ? '' : 's'} awaiting receipt</p></div>
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Sage PD (WH 19)</span>
+            <span className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600"><Package className="h-4 w-4" /></span>
+          </div>
+          <p className="mt-2.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{totalSagePdQty}</p>
+          <p className="mt-1 text-xs text-slate-500">Last sync {lastSagePdSync ? format(new Date(lastSagePdSync), 'dd MMM HH:mm') : 'pending'}</p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Floor Readiness</span>
+            <span className={`w-8 h-8 rounded-lg border flex items-center justify-center ${stockHealth.critical.length ? 'bg-rose-50 border-rose-100 text-rose-600' : stockHealth.low.length ? 'bg-amber-50 border-amber-100 text-amber-600' : 'bg-emerald-50 border-emerald-100 text-emerald-600'}`}><Activity className="h-4 w-4" /></span>
+          </div>
+          <p className="mt-2.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{floorReadiness}%</p>
+          <p className="mt-1 text-xs text-slate-500">{stockHealth.healthy} of {totalMaterials} above floor min</p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Inbound IST Queue</span>
+            <span className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600"><Truck className="h-4 w-4" /></span>
+          </div>
+          <p className="mt-2.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{pendingReceiptQuantity}</p>
+          <p className="mt-1 text-xs text-slate-500">{pendingAcceptanceTransfers.length} transfer{pendingAcceptanceTransfers.length === 1 ? '' : 's'} awaiting PD receipt</p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">7-Day Floor Volume</span>
+            <span className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600"><ArrowUpRight className="h-4 w-4" /></span>
+          </div>
+          <p className="mt-2.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{movedThisWeek}</p>
+          <p className="mt-1 text-xs text-slate-500">{recentCount} active SKU{recentCount === 1 ? '' : 's'} this week</p>
+        </div>
       </section>
 
-      <section className={`floor-health-banner flex flex-wrap items-center justify-between gap-3 border-l-4 px-4 py-3 ${stockHealth.critical.length ? 'border-rose-500 bg-rose-50' : stockHealth.low.length ? 'border-amber-500 bg-amber-50' : 'border-emerald-500 bg-emerald-50'}`}>
-        <div className="flex items-center gap-3"><AlertTriangle className={`h-5 w-5 ${stockHealth.critical.length ? 'text-rose-600' : stockHealth.low.length ? 'text-amber-600' : 'text-emerald-600'}`} /><div><p className="text-sm font-bold text-slate-900">{stockHealth.critical.length ? 'Production stock requires attention' : stockHealth.low.length ? 'Production stock is below minimum' : 'Production stock position healthy'}</p><p className="text-xs text-slate-600">Sage Production 19 last synced {lastSagePdSync ? format(new Date(lastSagePdSync), 'dd MMM, HH:mm:ss') : 'awaiting first sync'}.</p></div></div>
-        {(stockHealth.critical.length || stockHealth.low.length) > 0 && <div className="flex flex-wrap gap-2">{[...stockHealth.critical, ...stockHealth.low].slice(0, 3).map((m) => <span key={m.raw_material_id} className="border border-white bg-white px-2 py-1 text-xs font-semibold text-slate-700">{m.name}: {formatWarehouseQuantity(Number(m.sage_pd_quantity || 0))} / {formatWarehouseQuantity(m.production_reorder_level)} {m.unit}</span>)}</div>}
-      </section>
-
-      <section className="floor-overview-grid grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
-        <div className="floor-panel border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Floor availability</p><h2 className="mt-1 text-base font-bold text-slate-900">Largest Sage Production balances</h2></div><BarChart3 className="h-5 w-5 text-teal-600" /></div>
-          <div className="divide-y divide-slate-100 px-5">
-            {topFloorMaterials.length ? topFloorMaterials.map((material) => {
-              const quantity = Number(material.sage_pd_quantity || 0);
-              const width = Math.max(3, Math.round((quantity / largestFloorBalance) * 100));
-              return <div key={material.raw_material_id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-5 py-3"><div className="min-w-0"><div className="flex items-baseline justify-between gap-3"><p className="truncate text-sm font-semibold text-slate-800">{material.name}</p><span className="font-mono text-xs text-slate-500">{material.code}</span></div><div className="mt-2 h-1.5 overflow-hidden bg-slate-100"><div className="h-full bg-teal-600" style={{ width: `${width}%` }} /></div></div><p className="self-center text-right font-mono text-sm font-bold text-emerald-700">{formatWarehouseQuantity(quantity)} <span className="text-xs font-medium text-slate-500">{material.unit}</span></p></div>;
-            }) : <p className="py-8 text-sm text-slate-500">Awaiting Production Warehouse 19 stock data.</p>}
+      {(stockHealth.critical.length > 0 || stockHealth.low.length > 0) && (
+        <section className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 ${stockHealth.critical.length ? 'border-rose-200 bg-rose-50/70' : 'border-amber-200 bg-amber-50/70'}`}>
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className={`h-4 w-4 shrink-0 ${stockHealth.critical.length ? 'text-rose-600' : 'text-amber-600'}`} />
+            <p className="text-xs font-semibold text-slate-800">
+              {stockHealth.critical.length + stockHealth.low.length} item(s) below Floor Minimum
+            </p>
           </div>
-        </div>
-        <div className="floor-panel border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Recent activity</p><h2 className="mt-1 text-base font-bold text-slate-900">Latest floor receipts</h2></div><Calendar className="h-5 w-5 text-slate-500" /></div>
-          <div className="divide-y divide-slate-100 px-5">
-            {recentFloorActivity.length ? recentFloorActivity.map((transfer) => <div key={transfer.id} className="flex items-center justify-between gap-4 py-3"><div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-800">{transfer.raw_materials?.name || 'Raw material'}</p><p className="mt-0.5 font-mono text-xs text-slate-500">{transfer.batch_number || 'No batch'} · {format(new Date(transfer.movement_date || transfer.created_at), 'dd MMM, HH:mm')}</p></div><p className="shrink-0 text-right font-mono text-sm font-bold text-slate-800">{Number(transfer.quantity).toLocaleString()}<span className="ml-1 text-xs font-medium text-slate-500">{transfer.unit}</span></p></div>) : <p className="py-8 text-sm text-slate-500">No floor receipts recorded yet.</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            {[...stockHealth.critical, ...stockHealth.low].slice(0, 3).map((m) => (
+              <span key={m.raw_material_id} className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                {m.code}: {formatWarehouseQuantity(Number(m.sage_pd_quantity || 0))} / {formatWarehouseQuantity(m.production_reorder_level)} {m.unit}
+              </span>
+            ))}
+            <button
+              type="button"
+              onClick={() => setStockFilter('low')}
+              className="text-xs font-bold text-slate-900 underline underline-offset-2 hover:text-teal-700"
+            >
+              View Below Min
+            </button>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       <div className="floor-inventory-panel bg-white rounded-xl border border-slate-200 shadow-sm">
         <div className="p-4 border-b border-slate-200 flex items-center justify-between">
@@ -1026,7 +1052,6 @@ export default function ProductionWarehousePage() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
               type="text"
-              placeholder="Search material..."
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search by material name, MES code, or Sage code..."
