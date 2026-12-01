@@ -398,9 +398,8 @@ export default function FormulationsPage() {
     setEditOpen(true);
   }
 
-  // Start a new blank draft version from an existing formula. The product
-  // identity and version history are carried forward, but ingredients/BOM
-  // lines are intentionally not copied into the new formulation workspace.
+  // Start a new draft version from an existing formula, prefilling its
+  // metadata and existing BOM ingredients so small ingredient swaps are fast.
   async function prefillFromFormulation(sourceId: string) {
     setCountedBomLines([]);
     setSourceFormulaId(sourceId);
@@ -419,7 +418,23 @@ export default function FormulationsPage() {
     const nextVersion = formulations
       .filter(f => f.code === src.code)
       .reduce((max, f) => Math.max(max, Number(f.version) || 0), 0) + 1;
-    const referenceBatch = Number(src.batch_size) > 0 ? Number(src.batch_size) : STANDARD_FORMULA_BATCH_KG;
+
+    const [specRes, bomRes] = await Promise.all([
+      supabase.from('formula_specs').select('id, reference_batch_size').eq('formulation_id', src.id).maybeSingle(),
+      supabase.from('formulation_ingredients').select('*, raw_materials(name, category, unit)').eq('formulation_id', src.id).order('sort_order'),
+    ]);
+    let formulaLines: any[] = [];
+    if (!specRes.error && specRes.data?.id) {
+      const { data: specLines } = await supabase
+        .from('formula_spec_lines')
+        .select('raw_material_id, quantity, unit, raw_materials(name, category, unit)')
+        .eq('formula_spec_id', specRes.data.id)
+        .order('sort_order');
+      formulaLines = specLines || [];
+    }
+    const sourceLines = formulaLines.length > 0 ? formulaLines : (bomRes.data || []);
+    const referenceBatch = Number(specRes.data?.reference_batch_size) || Number(src.batch_size) || STANDARD_FORMULA_BATCH_KG;
+
     const copiedVariants = Array.isArray(variants) && variants.length > 0
       ? variants.map((variant: UnitSizeVariant, index: number) => index === 0
         ? { ...variant, batch_size: referenceBatch }
@@ -443,7 +458,24 @@ export default function FormulationsPage() {
       status: 'draft',
     });
     setCopiedBatchSize(referenceBatch);
-    setIngs([emptyIng()]);
+
+    try {
+      if (bomRes.error) throw bomRes.error;
+      const normalized = normalizeFormulaBom(sourceLines, materials, referenceBatch);
+      const loadedIngredients = normalized.mass.map(i => ({
+        raw_material_id: i.raw_material_id,
+        quantity: Number(i.quantity) || 0,
+        unit: 'kg',
+        percentage: referenceBatch > 0 ? Math.round(((Number(i.quantity) || 0) / referenceBatch) * 1000000) / 10000 : 0,
+        is_critical: !!(bomRes.data || []).find(line => line.raw_material_id === i.raw_material_id)?.is_critical,
+      }));
+      setIngs(loadedIngredients.length > 0 ? loadedIngredients : [emptyIng()]);
+      if ((bomRes.data || []).length) {
+        setCountedBomLines(normalized.counted.map(line => ({ ...line, percentage: 0, is_critical: !!line.is_critical })));
+      }
+    } catch {
+      setIngs([emptyIng()]);
+    }
     setLegacyBomNotice(null);
   }
 
