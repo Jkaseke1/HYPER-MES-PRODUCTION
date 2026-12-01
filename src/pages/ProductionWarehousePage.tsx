@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
 import { Boxes, Search, RefreshCw, AlertTriangle, Package, Calendar, CheckCircle2, Loader2, Truck, UserRound, X, SlidersHorizontal, Radio, Activity, BarChart3, ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { transferSyncStatus } from '../lib/transferSyncStatus';
@@ -26,17 +26,18 @@ interface AggregatedMaterial {
   raw_material_id: string;
   name: string;
   code: string;
+  sage_code?: string | null;
   unit: string;
   mes_ledger_quantity: number;
   sage_pd_quantity: number | null;
   sage_pd_synced_at: string | null;
-  last_transfer: string;
+  last_transfer: string | null;
   transfer_count: number;
   transfers: TransferRow[];
   production_reorder_level: number;
 }
 
-interface ProductionMaterialSetting { id: string; name: string; code: string; unit: string; reorder_level: number; production_reorder_level?: number; }
+interface ProductionMaterialSetting { id: string; name: string; code: string; sage_code?: string | null; unit: string; reorder_level: number; production_reorder_level?: number; }
 
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -130,6 +131,8 @@ export default function ProductionWarehousePage() {
   const [transfers, setTransfers] = useState<TransferRow[]>([]);
   const [balances, setBalances] = useState<Record<string, number>>({});
   const [sageProductionBalances, setSageProductionBalances] = useState<Record<string, { quantity: number; syncedAt: string | null }>>({});
+  const [sageProductionByCode, setSageProductionByCode] = useState<Record<string, { quantity: number; syncedAt: string | null }>>({});
+  const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low' | 'variance'>('all');
   const [pendingAcceptanceTransfers, setPendingAcceptanceTransfers] = useState<PendingTransfer[]>([]);
   const [incomingTransfers, setIncomingTransfers] = useState<PendingTransfer[]>([]);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
@@ -185,7 +188,7 @@ export default function ProductionWarehousePage() {
         .eq('warehouses.code', 'PRODUCTION'),
       supabase
         .from('sage_stock_balances')
-        .select('raw_material_id, quantity, last_synced_at')
+        .select('raw_material_id, sage_code, quantity, last_synced_at')
         .eq('warehouse_id', 19),
       supabase
         .from('material_transfers')
@@ -272,13 +275,22 @@ export default function ProductionWarehousePage() {
     });
     setBalances(balMap);
     const sagePdMap: Record<string, { quantity: number; syncedAt: string | null }> = {};
+    const sagePdCodeMap: Record<string, { quantity: number; syncedAt: string | null }> = {};
     (sagePdData as any || []).forEach((balance: any) => {
-      sagePdMap[balance.raw_material_id] = {
+      const entry = {
         quantity: Number(balance.quantity || 0),
         syncedAt: balance.last_synced_at || null,
       };
+      if (balance.raw_material_id) {
+        sagePdMap[balance.raw_material_id] = entry;
+      }
+      const codeKey = String(balance.sage_code || '').trim().toUpperCase();
+      if (codeKey && !sagePdCodeMap[codeKey]) {
+        sagePdCodeMap[codeKey] = entry;
+      }
     });
     setSageProductionBalances(sagePdMap);
+    setSageProductionByCode(sagePdCodeMap);
     setLastRefresh(new Date());
     } catch (error: any) {
       setReceiptChecksReady(false);
@@ -394,35 +406,77 @@ export default function ProductionWarehousePage() {
       map[id].mes_ledger_quantity += Number(t.quantity || 0);
       map[id].transfer_count += 1;
       map[id].transfers.push(t);
-      if ((t.movement_date || t.created_at) > map[id].last_transfer) {
+      if (map[id].last_transfer === null || (t.movement_date || t.created_at) > map[id].last_transfer) {
         map[id].last_transfer = t.movement_date || t.created_at;
       }
     }
     for (const setting of materialSettings) {
       const threshold = Number(setting.production_reorder_level ?? setting.reorder_level ?? 0);
       if (!map[setting.id]) {
-        map[setting.id] = { raw_material_id: setting.id, name: setting.name, code: setting.code, unit: setting.unit, mes_ledger_quantity: 0, sage_pd_quantity: 0, sage_pd_synced_at: null, last_transfer: new Date(0).toISOString(), transfer_count: 0, transfers: [], production_reorder_level: threshold };
+        map[setting.id] = {
+          raw_material_id: setting.id,
+          name: setting.name,
+          code: setting.code,
+          sage_code: setting.sage_code,
+          unit: setting.unit,
+          mes_ledger_quantity: 0,
+          sage_pd_quantity: null,
+          sage_pd_synced_at: null,
+          last_transfer: null,
+          transfer_count: 0,
+          transfers: [],
+          production_reorder_level: threshold,
+        };
       } else {
         map[setting.id].production_reorder_level = threshold;
+        map[setting.id].sage_code = setting.sage_code;
       }
     }
     for (const id of Object.keys(map)) {
       if (balances[id] !== undefined) {
         map[id].mes_ledger_quantity = balances[id];
       }
-      if (sageProductionBalances[id] !== undefined) {
-        map[id].sage_pd_quantity = sageProductionBalances[id].quantity;
-        map[id].sage_pd_synced_at = sageProductionBalances[id].syncedAt;
+      const codeKey = String(map[id].sage_code || map[id].code || '').trim().toUpperCase();
+      const pdEntry = sageProductionBalances[id] ?? (codeKey ? sageProductionByCode[codeKey] : undefined);
+      if (pdEntry !== undefined) {
+        map[id].sage_pd_quantity = pdEntry.quantity;
+        map[id].sage_pd_synced_at = pdEntry.syncedAt;
       }
     }
     return Object.values(map).sort((a, b) => a.name.localeCompare(b.name));
-  }, [transfers, balances, sageProductionBalances, materialSettings]);
+  }, [transfers, balances, sageProductionBalances, sageProductionByCode, materialSettings]);
+
+  const stockCounts = useMemo(() => {
+    let inStock = 0;
+    let low = 0;
+    let variance = 0;
+    for (const m of aggregated) {
+      const pdQty = m.sage_pd_quantity ?? 0;
+      const mesQty = Math.max(0, m.mes_ledger_quantity);
+      if (pdQty > 0) inStock += 1;
+      if (m.production_reorder_level > 0 && (m.sage_pd_quantity !== null ? pdQty : mesQty) < m.production_reorder_level) low += 1;
+      if (m.sage_pd_quantity !== null && Math.abs(pdQty - mesQty) > 0.01) variance += 1;
+    }
+    return { all: aggregated.length, inStock, low, variance };
+  }, [aggregated]);
 
   const filtered = useMemo(() => {
-    if (!search.trim()) return aggregated;
-    const q = search.toLowerCase();
-    return aggregated.filter(m => m.name.toLowerCase().includes(q) || m.code.toLowerCase().includes(q));
-  }, [aggregated, search]);
+    const q = search.trim().toLowerCase();
+    return aggregated.filter((m) => {
+      if (q && !m.name.toLowerCase().includes(q) && !m.code.toLowerCase().includes(q) && !(m.sage_code || '').toLowerCase().includes(q)) {
+        return false;
+      }
+      if (stockFilter === 'in_stock') return (m.sage_pd_quantity ?? 0) > 0;
+      if (stockFilter === 'low') {
+        const refQty = m.sage_pd_quantity !== null ? m.sage_pd_quantity : Math.max(0, m.mes_ledger_quantity);
+        return m.production_reorder_level > 0 && refQty < m.production_reorder_level;
+      }
+      if (stockFilter === 'variance') {
+        return m.sage_pd_quantity !== null && Math.abs(m.sage_pd_quantity - Math.max(0, m.mes_ledger_quantity)) > 0.01;
+      }
+      return true;
+    });
+  }, [aggregated, search, stockFilter]);
 
   const totalMaterials = aggregated.length;
   const totalSagePdQty = transferQuantitySummary(aggregated.map(material => ({ quantity: Math.max(0, material.sage_pd_quantity || 0), unit: material.unit })));
@@ -432,6 +486,7 @@ export default function ProductionWarehousePage() {
     return latest;
   }, null);
   const recentCount = aggregated.filter(m => {
+    if (!m.last_transfer) return false;
     const d = new Date(m.last_transfer);
     const diff = (Date.now() - d.getTime()) / (1000 * 60 * 60 * 24);
     return diff <= 7;
@@ -974,10 +1029,37 @@ export default function ProductionWarehousePage() {
               placeholder="Search material..."
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+              placeholder="Search by material name, MES code, or Sage code..."
+              className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
             />
           </div>
-          <p className="text-xs text-slate-400 ml-4">Live view refreshed: {format(lastRefresh, 'HH:mm:ss')}</p>
+          <div className="flex flex-wrap items-center gap-1.5 ml-0 md:ml-4">
+            {[
+              { id: 'all', label: 'All Items', count: stockCounts.all },
+              { id: 'in_stock', label: 'In Stock (PD)', count: stockCounts.inStock },
+              { id: 'low', label: 'Below Min', count: stockCounts.low },
+              { id: 'variance', label: 'Sage vs MES Variance', count: stockCounts.variance },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setStockFilter(pill.id as any)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  stockFilter === pill.id
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                }`}
+              >
+                <span>{pill.label}</span>
+                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                  stockFilter === pill.id ? 'bg-white/20 text-white' : 'bg-white text-slate-500'
+                }`}>
+                  {pill.count}
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-slate-400 ml-auto hidden xl:block">Refreshed {format(lastRefresh, 'HH:mm:ss')}</p>
         </div>
 
         {loading ? (
@@ -987,79 +1069,184 @@ export default function ProductionWarehousePage() {
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-slate-400">
             <Boxes className="w-12 h-12 mb-3" />
-            <p className="text-sm font-medium">No materials found on production floor</p>
-            <p className="text-xs mt-1">Create a Material Transfer to move stock from RM warehouse to production</p>
+            <p className="text-sm font-medium">No materials match this filter</p>
+            <p className="text-xs mt-1">Switch filter tabs or clear search to view all Production Warehouse (PD 19) items</p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {filtered.map(m => (
-              <div key={m.raw_material_id}>
-                <button
-                  className="w-full flex items-center px-4 py-3 hover:bg-slate-50 transition-colors text-left"
-                  onClick={() => setExpanded(expanded === m.raw_material_id ? null : m.raw_material_id)}
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 bg-teal-50 border border-teal-100 rounded-lg flex items-center justify-center flex-shrink-0">
-                        <Package className="w-4 h-4 text-teal-600" />
-                      </div>
-                      <div>
-                        <p className="font-medium text-slate-800">{m.name}</p>
-                        <p className="text-xs text-slate-400 font-mono">{m.code}</p>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-6 text-sm mr-4">
-                    <div className="text-right">
-                      <p className="font-semibold text-emerald-700">{m.sage_pd_quantity === null ? 'Not synced' : `${formatWarehouseQuantity(m.sage_pd_quantity)} ${m.unit}`}</p>
-                      <p className="text-xs text-slate-400">Sage PD {m.sage_pd_synced_at ? format(new Date(m.sage_pd_synced_at), 'dd MMM HH:mm:ss') : ''}</p>
-                    </div>
-                    <div className="text-right hidden md:block">
-                      <p className="font-semibold text-slate-800">{formatWarehouseQuantity(Math.max(0, m.mes_ledger_quantity))} <span className="text-xs font-normal text-slate-400">{m.unit}</span></p>
-                      <p className="text-xs text-slate-400">MES floor ledger</p>
-                    </div>
-                    {!isProductionReceiver && <div className="hidden lg:block" onClick={(event) => event.stopPropagation()}>
-                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Floor minimum</label>
-                      <div className="mt-1 flex items-center gap-1"><SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" /><input type="number" min="0" step="0.01" value={thresholdDraft[m.raw_material_id] ?? String(m.production_reorder_level || '')} onChange={(event) => setThresholdDraft((draft) => ({ ...draft, [m.raw_material_id]: event.target.value }))} onBlur={(event) => saveProductionThreshold(m.raw_material_id, event.target.value)} className="w-20 border border-slate-200 bg-white px-1.5 py-1 text-right font-mono text-xs text-slate-700 focus:border-teal-500 focus:outline-none" /><span className="text-[10px] text-slate-400">{m.unit}</span></div>
-                    </div>}
-                    <div className="text-right hidden sm:block">
-                      <p className="text-slate-600 flex items-center gap-1"><Calendar className="w-3 h-3" />{format(new Date(m.last_transfer), 'dd MMM yyyy')}</p>
-                      <p className="text-xs text-slate-400">Last transfer</p>
-                    </div>
-                    <div className="text-right hidden sm:block">
-                      <p className="font-medium text-slate-600">{m.transfer_count}</p>
-                      <p className="text-xs text-slate-400">Transfers</p>
-                    </div>
-                  </div>
-                  <span className={`text-slate-300 text-lg transition-transform ${expanded === m.raw_material_id ? 'rotate-90' : ''}`}>›</span>
-                </button>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4">Material / Code</th>
+                  <th className="py-3 px-4 text-right">Sage PD (19)</th>
+                  <th className="py-3 px-4 text-right hidden md:table-cell">MES Floor Ledger</th>
+                  <th className="py-3 px-4 text-right hidden lg:table-cell">Variance</th>
+                  {!isProductionReceiver && <th className="py-3 px-4 text-right hidden lg:table-cell">Floor Min</th>}
+                  <th className="py-3 px-4 text-right hidden sm:table-cell">Last Movement</th>
+                  <th className="py-3 px-4 text-right hidden sm:table-cell">Txns</th>
+                  <th className="py-3 px-4 text-right w-16">Ledger</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {filtered.map((m) => {
+                  const isExpanded = expanded === m.raw_material_id;
+                  const mesQty = Math.max(0, m.mes_ledger_quantity);
+                  const hasSage = m.sage_pd_quantity !== null;
+                  const variance = hasSage ? (m.sage_pd_quantity as number) - mesQty : null;
+                  const isLow = m.production_reorder_level > 0 && (hasSage ? (m.sage_pd_quantity as number) : mesQty) < m.production_reorder_level;
+                  return (
+                    <Fragment key={m.raw_material_id}>
+                      <tr
+                        onClick={() => setExpanded(isExpanded ? null : m.raw_material_id)}
+                        className={`cursor-pointer transition-colors ${isExpanded ? 'bg-teal-50/40' : 'hover:bg-slate-50/80'}`}
+                      >
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className={`w-9 h-9 rounded-xl border flex items-center justify-center flex-shrink-0 ${
+                              isLow ? 'bg-amber-50 border-amber-200 text-amber-600' : 'bg-teal-50 border-teal-100 text-teal-600'
+                            }`}>
+                              <Package className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <p className="font-semibold text-slate-900 truncate">{m.name}</p>
+                                {isLow && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold uppercase">Low</span>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-400 font-mono truncate">
+                                {m.code}{m.sage_code && m.sage_code !== m.code ? ` · Sage ${m.sage_code}` : ''}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <p className={`font-bold tabular-nums ${hasSage && (m.sage_pd_quantity as number) > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
+                            {hasSage ? `${formatWarehouseQuantity(m.sage_pd_quantity as number)} ${m.unit}` : 'Not synced'}
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            {m.sage_pd_synced_at ? `Synced ${format(new Date(m.sage_pd_synced_at), 'dd MMM HH:mm')}` : 'Awaiting PD sync'}
+                          </p>
+                        </td>
+                        <td className="py-3 px-4 text-right hidden md:table-cell">
+                          <p className="font-semibold text-slate-800 tabular-nums">
+                            {formatWarehouseQuantity(mesQty)} <span className="text-xs font-normal text-slate-400">{m.unit}</span>
+                          </p>
+                          <p className="text-[11px] text-slate-400">Operational floor</p>
+                        </td>
+                        <td className="py-3 px-4 text-right hidden lg:table-cell">
+                          {variance === null ? (
+                            <span className="text-xs text-slate-400">—</span>
+                          ) : Math.abs(variance) <= 0.01 ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Aligned
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
+                              {variance > 0 ? '+' : ''}{formatWarehouseQuantity(variance)} {m.unit}
+                            </span>
+                          )}
+                        </td>
+                        {!isProductionReceiver && (
+                          <td className="py-3 px-4 text-right hidden lg:table-cell" onClick={(event) => event.stopPropagation()}>
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={thresholdDraft[m.raw_material_id] ?? String(m.production_reorder_level || '')}
+                                onChange={(event) => setThresholdDraft((draft) => ({ ...draft, [m.raw_material_id]: event.target.value }))}
+                                onBlur={(event) => saveProductionThreshold(m.raw_material_id, event.target.value)}
+                                className="w-20 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-right font-mono text-xs text-slate-700 focus:border-teal-500 focus:outline-none"
+                              />
+                              <span className="text-[10px] text-slate-400">{m.unit}</span>
+                            </div>
+                          </td>
+                        )}
+                        <td className="py-3 px-4 text-right hidden sm:table-cell">
+                          {m.last_transfer ? (
+                            <span className="inline-flex items-center gap-1 text-slate-600 text-xs font-medium">
+                              <Calendar className="w-3 h-3 text-slate-400" />
+                              {format(new Date(m.last_transfer), 'dd MMM yyyy')}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right hidden sm:table-cell">
+                          <span className="inline-flex items-center justify-center min-w-[24px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold tabular-nums">
+                            {m.transfer_count}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <span className={`inline-block text-slate-400 text-lg transition-transform ${isExpanded ? 'rotate-90 text-teal-600' : ''}`}>›</span>
+                        </td>
+                      </tr>
 
-                {expanded === m.raw_material_id && (
-                  <div className="px-4 pb-4 bg-slate-50/50">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 text-left">
-                          <th className="py-2 px-3 font-semibold text-slate-500">Date</th>
-                          <th className="py-2 px-3 font-semibold text-slate-500">Batch</th>
-                          <th className="py-2 px-3 font-semibold text-slate-500 text-right">Qty</th>
-                          <th className="py-2 px-3 font-semibold text-slate-500">Purpose / Notes</th>
+                      {isExpanded && (
+                        <tr>
+                          <td colSpan={isProductionReceiver ? 7 : 8} className="px-6 py-4 bg-slate-50/90 border-t border-slate-200">
+                            {m.transfers.length === 0 ? (
+                              <p className="text-xs text-slate-500 py-2">No MES floor movements recorded for this item yet.</p>
+                            ) : (
+                              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                                <div className="px-4 py-2.5 bg-slate-100/70 border-b border-slate-200 flex items-center justify-between">
+                                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                                    Movement Ledger — {m.name} ({m.code})
+                                  </span>
+                                  <span className="text-xs text-slate-500">{m.transfers.length} entry(s)</span>
+                                </div>
+                                <table className="w-full text-xs">
+                                  <thead>
+                                    <tr className="border-b border-slate-200 text-left bg-slate-50/60">
+                                      <th className="py-2 px-3 font-semibold text-slate-500">Date</th>
+                                      <th className="py-2 px-3 font-semibold text-slate-500">Batch / Ref</th>
+                                      <th className="py-2 px-3 font-semibold text-slate-500">Type</th>
+                                      <th className="py-2 px-3 font-semibold text-slate-500 text-right">Qty</th>
+                                      <th className="py-2 px-3 font-semibold text-slate-500">Purpose / Notes</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {m.transfers.map((t) => {
+                                      const qty = Number(t.quantity || 0);
+                                      const isDeduction = qty < 0;
+                                      return (
+                                        <tr key={t.id} className="hover:bg-slate-50/80">
+                                          <td className="py-2 px-3 text-slate-600 whitespace-nowrap">
+                                            {t.movement_date ? format(new Date(t.movement_date), 'dd MMM yyyy') : '—'}
+                                          </td>
+                                          <td className="py-2 px-3 font-mono text-slate-700 whitespace-nowrap">{t.batch_number || '—'}</td>
+                                          <td className="py-2 px-3 whitespace-nowrap">
+                                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                              isDeduction
+                                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                            }`}>
+                                              {isDeduction ? 'PD Deduction' : 'Floor Receipt'}
+                                            </span>
+                                          </td>
+                                          <td className={`py-2 px-3 text-right font-semibold tabular-nums whitespace-nowrap ${
+                                            isDeduction ? 'text-rose-700' : 'text-emerald-700'
+                                          }`}>
+                                            {qty > 0 ? '+' : ''}{qty.toLocaleString()} {t.unit}
+                                          </td>
+                                          <td className="py-2 px-3 text-slate-600 max-w-md truncate">{t.notes || '—'}</td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {m.transfers.map(t => (
-                          <tr key={t.id} className="hover:bg-white">
-                            <td className="py-2 px-3 text-slate-600">{t.movement_date ? format(new Date(t.movement_date), 'dd MMM yyyy') : '-'}</td>
-                            <td className="py-2 px-3 font-mono text-slate-600">{t.batch_number || '-'}</td>
-                            <td className="py-2 px-3 text-right font-medium text-slate-700">{Number(t.quantity).toLocaleString()} {t.unit}</td>
-                            <td className="py-2 px-3 text-slate-500 truncate max-w-xs">{t.notes || '-'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            ))}
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
 
