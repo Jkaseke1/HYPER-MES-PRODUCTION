@@ -192,6 +192,8 @@ export default function ProductionOrdersPage() {
   const [bomPreview, setBomPreview] = useState<any[]>([]);
   const [selectedFormulation, setSelectedFormulation] = useState<Formulation | null>(null);
   const [bomPackaging, setBomPackaging] = useState<any[]>([]);
+  const [availablePackagingOptions, setAvailablePackagingOptions] = useState<{ code: string; name: string; packagingSkuId?: string | null }[]>([]);
+  const [selectedPackagingCode, setSelectedPackagingCode] = useState<string>('');
   const [showPkgModal, setShowPkgModal] = useState(false);
   const [pkgBomItems, setPkgBomItems] = useState<any[]>([]);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState>({
@@ -835,7 +837,24 @@ export default function ProductionOrdersPage() {
   }, []);
 
   const openCreate = async () => { 
-    const batchNumber = await peekProductionBatchNumber();
+    const [batchNumber, skuRes, paRmRes] = await Promise.all([
+      peekProductionBatchNumber(),
+      supabase.from('packaging_skus').select('id, sku_code, sage_stock_code, description').eq('is_active', true).order('sku_code'),
+      supabase.from('raw_materials').select('code, name').eq('is_active', true).ilike('code', 'PA%').order('code'),
+    ]);
+    const optionMap = new Map<string, { code: string; name: string; packagingSkuId?: string | null }>();
+    for (const s of skuRes.data || []) {
+      const code = String((s as any).sage_stock_code || (s as any).sku_code || '').trim().toUpperCase();
+      if (!code) continue;
+      optionMap.set(code, { code, name: (s as any).description || code, packagingSkuId: (s as any).id });
+    }
+    for (const r of paRmRes.data || []) {
+      const code = String((r as any).code || '').trim().toUpperCase();
+      if (!code || optionMap.has(code)) continue;
+      optionMap.set(code, { code, name: (r as any).name || code, packagingSkuId: null });
+    }
+    setAvailablePackagingOptions(Array.from(optionMap.values()).sort((a, b) => a.code.localeCompare(b.code)));
+    setSelectedPackagingCode('');
     setForm({ ...emptyForm, batch_number: batchNumber }); 
     setMaterials([]); 
     setWorkflowError(null);
@@ -847,6 +866,7 @@ export default function ProductionOrdersPage() {
   // Load BOM ingredients when formulation changes (Issue 1)
   const onFormulationChange = async (fid: string) => {
     setForm((f) => ({ ...f, formulation_id: fid }));
+    setSelectedPackagingCode('');
     if (!fid) { 
       setMaterials([]);
       setBomPreview([]);
@@ -1031,8 +1051,23 @@ export default function ProductionOrdersPage() {
 
       if (error) throw error;
 
-      if (createdOrder?.id && bomPackaging.length > 0) {
-        const codes = [...new Set(bomPackaging.map((p: any) => String(p.item_code || '').trim().toUpperCase()).filter(Boolean))];
+      const plannedBagsCount = Number(form.planned_bags || bagsFromKg(plannedQty, form.unit_size));
+      const selectedPkgOpt = selectedPackagingCode
+        ? availablePackagingOptions.find((opt) => opt.code === selectedPackagingCode)
+        : null;
+      const effectivePackaging = bomPackaging.length > 0
+        ? bomPackaging
+        : (selectedPkgOpt
+          ? [{
+              item_code: selectedPkgOpt.code,
+              description: selectedPkgOpt.name,
+              unit: 'bags',
+              _directPlannedQty: plannedBagsCount,
+            }]
+          : []);
+
+      if (createdOrder?.id && effectivePackaging.length > 0) {
+        const codes = [...new Set(effectivePackaging.map((p: any) => String(p.item_code || '').trim().toUpperCase()).filter(Boolean))];
         const [{ data: skuRows, error: skuError }, { data: costRows }] = await Promise.all([
           supabase.from('packaging_skus').select('id, sku_code, sage_stock_code').eq('is_active', true),
           supabase.from('sage_stock_balances').select('sage_code, average_unit_cost').eq('warehouse_id', 19).in('sage_code', codes),
@@ -1045,6 +1080,24 @@ export default function ProductionOrdersPage() {
           if (sage) skuByCode.set(sage, (s as any).id);
           if (sku && !skuByCode.has(sku)) skuByCode.set(sku, (s as any).id);
         }
+        for (const p of effectivePackaging) {
+          const code = String(p.item_code || '').trim().toUpperCase();
+          if (!code || skuByCode.has(code)) continue;
+          const { data: createdSku, error: createSkuError } = await supabase
+            .from('packaging_skus')
+            .insert({
+              sku_code: code,
+              sage_stock_code: code,
+              description: p.description || code,
+              bag_size_kg: bagSizeKg(form.unit_size, 50),
+              is_active: true,
+            })
+            .select('id')
+            .single();
+          if (!createSkuError && createdSku?.id) {
+            skuByCode.set(code, createdSku.id);
+          }
+        }
         const costByCode = new Map<string, number>();
         for (const c of costRows || []) {
           const code = String((c as any).sage_code || '').trim().toUpperCase();
@@ -1052,12 +1105,14 @@ export default function ProductionOrdersPage() {
             costByCode.set(code, Number((c as any).average_unit_cost));
           }
         }
-        const orderPkgRows = bomPackaging
+        const orderPkgRows = effectivePackaging
           .map((p: any) => {
             const code = String(p.item_code || '').trim().toUpperCase();
             const packagingSkuId = skuByCode.get(code);
             if (!packagingSkuId) return null;
-            const plannedPkgQty = Math.round(((plannedQty / 1000) * Number(p.expected_qty_per_tonne || 0)) * 1000) / 1000;
+            const plannedPkgQty = p._directPlannedQty != null
+              ? Number(p._directPlannedQty)
+              : Math.round(((plannedQty / 1000) * Number(p.expected_qty_per_tonne || 0)) * 1000) / 1000;
             return {
               production_order_id: createdOrder.id,
               packaging_sku_id: packagingSkuId,
@@ -2737,7 +2792,30 @@ export default function ProductionOrdersPage() {
                       </div>;
                     })}
                   </div>
-                ) : <p className="text-xs text-amber-800">No packaging SKU is linked yet. Finance can add it on the Packaging tab of this formula.</p>}
+                ) : (
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-amber-900">
+                      Select packaging SKU for this order (no default linked to {selectedFormulation.code} yet)
+                    </label>
+                    <select
+                      value={selectedPackagingCode}
+                      onChange={(e) => setSelectedPackagingCode(e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="">-- Select Packaging SKU --</option>
+                      {availablePackagingOptions.map((opt) => (
+                        <option key={opt.code} value={opt.code}>
+                          {opt.code} — {opt.name}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedPackagingCode && (
+                      <p className="text-xs text-amber-900">
+                        Selected: <strong>{selectedPackagingCode}</strong> • Planned: <strong>{Number(form.planned_bags || bagsFromKg(form.planned_qty, form.unit_size)).toLocaleString()} bags</strong>
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}
