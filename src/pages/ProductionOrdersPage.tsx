@@ -1390,6 +1390,7 @@ export default function ProductionOrdersPage() {
       { data: ohRow },
       { data: fxRow },
       { data: pkgBomRows },
+      { data: orderPkgRows },
     ] = await Promise.all([
       supabase
         .from('production_operations')
@@ -1415,10 +1416,13 @@ export default function ProductionOrdersPage() {
       order.formulation_id
         ? supabase.from('production_bom_packaging').select('*').eq('formulation_id', order.formulation_id)
         : Promise.resolve({ data: [] } as any),
+      supabase.from('production_order_packaging').select('*').eq('production_order_id', order.id),
     ]);
 
     setOperations(opsData || []);
-    const pkgRows = (pkgBomRows as any[]) || [];
+    const pkgRows = (orderPkgRows && (orderPkgRows as any[]).length > 0)
+      ? (orderPkgRows as any[])
+      : ((pkgBomRows as any[]) || []);
     setDetailBomPackaging(pkgRows);
 
     const mats = normalizeRawMaterials((data as any[]) || []);
@@ -1648,7 +1652,9 @@ export default function ProductionOrdersPage() {
     const packagingLines = detailBomPackaging.map((p: any) => {
       const code = String(p.item_code || '').trim().toUpperCase();
       const pd = sagePdCosts[code];
-      const qty = (Number(p.expected_qty_per_tonne || 0) / 1000) * Number(selected.planned_qty || 0);
+      const qty = p.planned_qty != null
+        ? Number(p.planned_qty)
+        : (Number(p.expected_qty_per_tonne || 0) / 1000) * Number(selected.planned_qty || 0);
       const unitCost = pd?.averageUnitCost ?? null;
       return {
         key: `pkg-${p.id || code}`,
