@@ -987,6 +987,11 @@ export default function ProductionOrdersPage() {
       return;
     }
 
+    if (bomPackaging.length === 0 && !selectedPackagingCode) {
+      setWorkflowError('Select a packaging SKU for this production order before creating it.');
+      return;
+    }
+
     setSaving(true);
     try {
       // Finance control: a work order must be based on an approved formula whose
@@ -2814,7 +2819,7 @@ export default function ProductionOrdersPage() {
                 ) : (
                   <div className="space-y-2">
                     <label className="block text-xs font-semibold text-amber-900">
-                      Select packaging SKU for this order (no default linked to {selectedFormulation.code} yet)
+                      Select packaging SKU for this order * (required — no default linked to {selectedFormulation.code} yet)
                     </label>
                     <select
                       value={selectedPackagingCode}
@@ -2849,7 +2854,7 @@ export default function ProductionOrdersPage() {
             </button>
             <button
               onClick={createOrder}
-              disabled={saving || !form.machine_id || !form.formulation_id || !(form.planned_qty > 0)}
+              disabled={saving || !form.machine_id || !form.formulation_id || !(form.planned_qty > 0) || (bomPackaging.length === 0 && !selectedPackagingCode)}
               className="px-4 py-2 text-sm font-semibold text-white bg-teal-600 rounded-lg hover:bg-teal-700 transition-colors disabled:opacity-50"
             >
               {saving ? 'Creating...' : 'Create Order'}
