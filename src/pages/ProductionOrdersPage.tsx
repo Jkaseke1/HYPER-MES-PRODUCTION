@@ -2379,39 +2379,63 @@ export default function ProductionOrdersPage() {
         </section>
       </StickyOperationsPanel>
 
-      {/* Filter & Search Bar */}
-      <div className="production-order-register overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm">
-        <div className="border-b border-slate-100 bg-white p-4">
-          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-            <div className="production-order-tabs flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
-              {tabs.map((t) => (
-                <button
-                  key={t.key}
-                  onClick={() => setTab(t.key)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all shrink-0 ${
-                    tab === t.key
-                      ? 'bg-slate-900 text-white shadow-sm'
-                      : 'bg-slate-50 border border-slate-200/80 text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  <span>{t.label}</span>
-                  <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${
-                    tab === t.key ? 'bg-white/20 text-white' : 'bg-slate-200/70 text-slate-600'
-                  }`}>
-                    {tabCounts[t.key]}
-                  </span>
-                </button>
-              ))}
+      {/* Production Register */}
+      <div className="production-order-register overflow-hidden rounded-2xl border border-slate-200/90 bg-white">
+        <div className="border-b border-slate-200/80 bg-gradient-to-r from-slate-50/90 via-white to-slate-50/70 px-4 py-3.5 sm:px-5">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <div className="production-order-tabs inline-flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-slate-100/80 p-1">
+              {tabs.map((t) => {
+                const isActive = tab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    onClick={() => setTab(t.key)}
+                    className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all shrink-0 ${
+                      isActive
+                        ? 'bg-[#0c1b2a] text-white shadow-sm'
+                        : 'text-slate-600 hover:bg-white/80 hover:text-slate-900'
+                    }`}
+                  >
+                    <span>{t.label}</span>
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                        isActive
+                          ? 'bg-white/15 text-emerald-300'
+                          : 'bg-slate-200/80 text-slate-600'
+                      }`}
+                    >
+                      {tabCounts[t.key]}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-            <div className="relative max-w-sm w-full">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search batch or formula..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="production-order-search w-full rounded-lg border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-sm focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-              />
+
+            <div className="flex items-center gap-2.5 w-full xl:w-auto">
+              <div className="relative flex-1 xl:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search batch, code, or formula..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="production-order-search h-9.5 w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm text-slate-800 placeholder:text-slate-400 shadow-2xs transition focus:border-[#0c1b2a] focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600 shrink-0 tabular-nums">
+                <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
+                {filtered.length} {filtered.length === 1 ? 'order' : 'orders'}
+              </div>
             </div>
           </div>
         </div>
@@ -2423,7 +2447,16 @@ export default function ProductionOrdersPage() {
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-slate-400">
             <Package className="w-12 h-12 mb-3 text-slate-300" />
-            <p className="text-sm font-medium">No production orders found matching filter</p>
+            <p className="text-sm font-medium text-slate-600">No production orders found matching filter</p>
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="mt-2 text-xs font-semibold text-teal-700 hover:text-teal-800"
+              >
+                Clear search filter
+              </button>
+            )}
           </div>
         ) : (
           <div>
@@ -2431,72 +2464,91 @@ export default function ProductionOrdersPage() {
             <div className="hidden md:block overflow-x-auto">
               <table className="production-order-table w-full text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] uppercase tracking-wider text-slate-500">
-                    <th className="text-left px-4 py-3 font-bold">Batch &amp; Date</th>
+                  <tr className="border-b border-slate-200/90 bg-slate-50/90 text-[11px] uppercase tracking-[0.08em] text-slate-500">
+                    <th className="text-left px-5 py-3 font-bold">Batch &amp; Schedule</th>
                     <th className="text-left px-4 py-3 font-bold">Formulation</th>
-                    <th className="text-left px-4 py-3 font-bold">Production Line</th>
-                    <th className="text-right px-4 py-3 font-bold">Quantity</th>
-                    <th className="text-left px-4 py-3 font-bold">Status</th>
-                    <th className="text-left px-4 py-3 font-bold">Sage</th>
-                    <th className="text-center px-4 py-3 font-bold">Action</th>
+                    <th className="text-left px-4 py-3 font-bold">Line</th>
+                    <th className="text-right px-4 py-3 font-bold">Output Qty</th>
+                    <th className="text-left px-4 py-3 font-bold">Workflow Stage</th>
+                    <th className="text-left px-4 py-3 font-bold">Sage Sync</th>
+                    <th className="text-right px-5 py-3 font-bold">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((order) => (
-                    <tr key={order.id} className="production-order-row hover:bg-slate-50/80 transition-colors">
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-slate-900 tabular-nums">{order.batch_number}</span>
-                          {order.planned_start && (
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                              Mfg {format(new Date(String(order.planned_start).slice(0, 10) + 'T00:00:00'), 'dd MMM yyyy')}
+                  {filtered.map((order) => {
+                    const extRef = order.sage_mfp_external_reference?.trim();
+                    const showExtRef = Boolean(extRef && extRef !== order.batch_number);
+                    return (
+                      <tr key={order.id} className="production-order-row group transition-colors">
+                        <td className="px-5 py-3.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[13px] font-bold tracking-tight text-[#0c1b2a] tabular-nums">
+                              {order.batch_number}
                             </span>
+                            {order.planned_start && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-slate-200/80 bg-slate-100/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                                <CalendarDays className="h-2.5 w-2.5 text-slate-500" />
+                                Mfg {format(new Date(String(order.planned_start).slice(0, 10) + 'T00:00:00'), 'dd MMM yyyy')}
+                              </span>
+                            )}
+                            {showExtRef && (
+                              <span className="rounded-md border border-amber-200/80 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800">
+                                Ref {extRef}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 text-[11px] leading-4 text-slate-400">
+                            {order.created_at ? format(new Date(order.created_at), 'dd MMM yyyy HH:mm') : 'Date unavailable'} · {order.creator?.full_name || order.creator?.email || order.profiles?.full_name || 'Unknown user'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="font-semibold text-slate-900">{order.formulations?.name || '-'}</div>
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                              {order.formulations?.code || 'N/A'}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                            <Factory className="h-3 w-3 text-slate-400" />
+                            {order.machines?.name || '-'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono tabular-nums">
+                          {order.actual_qty ? (
+                            <div>
+                              <span className="text-[13px] font-bold text-slate-900">{formatBags(order.actual_qty, order.unit_size)} bags</span>
+                              <span className="block text-[11px] text-emerald-700/80 font-sans font-medium">{order.actual_qty.toLocaleString()} kg actual</span>
+                            </div>
+                          ) : (
+                            <div>
+                              <span className="text-[13px] font-semibold text-slate-700">{formatBags(order.planned_qty, order.unit_size)} bags</span>
+                              <span className="block text-[11px] text-slate-400 font-sans">{Number(order.planned_qty || 0).toLocaleString()} kg planned</span>
+                            </div>
                           )}
-                        </div>
-                        <div className="mt-1 text-[11px] leading-4 text-slate-400">
-                          {order.created_at ? format(new Date(order.created_at), 'dd MMM yyyy HH:mm') : 'Date unavailable'} · {order.creator?.full_name || order.creator?.email || order.profiles?.full_name || 'Unknown user'}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="font-semibold text-slate-800">{order.formulations?.name || '-'}</div>
-                        <div className="text-xs text-slate-400 font-mono">{order.formulations?.code}</div>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="text-slate-700 font-medium">{order.machines?.name || '-'}</div>
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono tabular-nums">
-                        {order.actual_qty ? (
-                          <div>
-                            <span className="font-bold text-slate-900">{formatBags(order.actual_qty, order.unit_size)} bags</span>
-                            <span className="block text-[11px] text-slate-400">{order.actual_qty.toLocaleString()} kg actual</span>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {renderOrderStage(order)}
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          {renderSageIssueStatus(order)}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center justify-end">
+                            <button
+                              onClick={() => openDetail(order)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition-all hover:border-[#0c1b2a] hover:bg-[#0c1b2a] hover:text-white"
+                              title="Manage Batch Order"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              Manage
+                            </button>
                           </div>
-                        ) : (
-                          <div>
-                            <span className="font-medium text-slate-600">{formatBags(order.planned_qty, order.unit_size)} bags</span>
-                            <span className="block text-[11px] text-slate-400">{Number(order.planned_qty || 0).toLocaleString()} kg planned</span>
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        {renderOrderStage(order)}
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        {renderSageIssueStatus(order)}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center justify-center">
-                          <button
-                            onClick={() => openDetail(order)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-teal-700 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded-lg transition-colors"
-                            title="Manage Batch Order"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-teal-600" />
-                            Manage
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
