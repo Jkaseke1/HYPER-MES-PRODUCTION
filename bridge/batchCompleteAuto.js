@@ -9,7 +9,7 @@ const FINISHED_GOODS_WAREHOUSE = (process.env.SAGE_FINISHED_GOODS_WAREHOUSE_CODE
 
 async function handleBatchComplete(syncEvent, options = {}) {
   const { data: order, error } = await supabase.from('production_orders')
-    .select('id, batch_number, status, planned_qty, actual_qty, actual_bags, rejected_qty, planned_start, sage_mfp_reference, sage_mfp_external_reference, sage_mfp_posting_status, formulations(id, name, sage_code)')
+    .select('id, batch_number, status, planned_qty, actual_qty, actual_bags, rejected_qty, planned_start, sage_mfp_reference, sage_mfp_external_reference, sage_mfp_description, sage_mfp_posting_status, formulations(id, name, sage_code)')
     .eq('id', syncEvent.reference_id).single();
   if (error || !order) throw new Error('Production order unavailable: ' + (error?.message || syncEvent.reference_id));
   const SDK_BASE_URL = manufacturingEndpoint(order.batch_number);
