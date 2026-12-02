@@ -56,7 +56,7 @@ function nativeBody(order, expected, units, itemCode) {
   return {
     processReference: order.batch_number,
     externalReference: String(order.sage_mfp_external_reference || order.batch_number).trim().slice(0, 50),
-    description: String(order.formulations?.name || itemCode).trim().slice(0, 50),
+    description: String(order.sage_mfp_description || order.formulations?.name || itemCode).trim().slice(0, 50),
     finishedGoodCode: itemCode, quantity: units, warehouseId: 19,
     transactionDate,
     inventoryReference: 'WO-' + order.batch_number,
@@ -169,10 +169,14 @@ async function completeNative(order, expected, packaging, endpoint, quantityKg, 
     .select('bags_used, packaging_skus(sage_stock_code)').eq('production_order_id', order.id);
   if (error) throw new Error('Native completion packaging unavailable: ' + error.message);
   reconcilePackagingDeclaration(packaging, declarations);
+  const kgPerSageUnit = quantityKg / units;
+  if (kgPerSageUnit >= 5 && Number(order.actual_bags) > 0 && Math.abs(units - Number(order.actual_bags)) > 1e-6) {
+    throw new Error(`${code} Sage unit count (${units}) does not match actual_bags (${order.actual_bags}).`);
+  }
   const body = nativeBody(order, expected, units, code);
   const result = await nativeRequest(endpoint, 'complete', body, options);
   return { message: 'Native Sage manufacturing reconciled: ' + quantityKg + 'kg / ' + units + ' units of ' + code,
     sage_response: result, details: { nativeManufacturing: true, manufacturingProcess: result,
-      actualComponentCost: result.componentValue, quantityKg, kgPerSageUnit: quantityKg / units } };
+      actualComponentCost: result.componentValue, quantityKg, kgPerSageUnit } };
 }
 module.exports = { nativeBody, nativeRequest, issueNative, completeNative };
