@@ -2251,7 +2251,12 @@ export default function ProductionOrdersPage() {
     (byLine[line] ||= []).push(order);
     return byLine;
   }, {})).sort(([, a], [, b]) => b.length - a.length).slice(0, 4);
-  const activeSagePosts = Object.values(sageIssueStatuses).filter((status) => ['pending', 'processing'].includes(status.status)).length;
+  const sageStatusList = Object.values(sageIssueStatuses);
+  const sageQueuedCount = sageStatusList.filter((s) => s.status === 'pending').length;
+  const sageProcessingCount = sageStatusList.filter((s) => s.status === 'processing').length;
+  const sagePostedCount = sageStatusList.filter((s) => s.status === 'success').length;
+  const sageFailedCount = sageStatusList.filter((s) => s.status === 'failed').length;
+  const activeSagePosts = sageQueuedCount + sageProcessingCount;
   const selectedFinishedGoodsTransfer = selected ? finishedGoodsTransferStatuses[selected.id] : null;
   const sageCompletionInFlight = sageCompletionStatus?.status === 'pending' || sageCompletionStatus?.status === 'processing';
   const sageCompletionPosted = sageCompletionStatus?.status === 'success';
@@ -2260,101 +2265,119 @@ export default function ProductionOrdersPage() {
   return (
     <div className="production-orders-page p-4 sm:p-6 space-y-4 max-w-[1600px] mx-auto">
       <StickyOperationsPanel>
-        <section className="overflow-hidden rounded-2xl border border-slate-800/80 bg-gradient-to-r from-[#0b192c] via-[#0f243e] to-[#0b1f33] text-white shadow-lg shadow-slate-900/15">
-          <div className="flex flex-col gap-4 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <section className="relative overflow-hidden rounded-xl border border-slate-800 bg-gradient-to-br from-[#0a1829] via-[#0d2137] to-[#0b2336] text-white shadow-xl shadow-slate-950/20">
+          <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-teal-500/10 blur-3xl" />
+          <div className="pointer-events-none absolute -left-16 bottom-0 h-48 w-48 rounded-full bg-[#f39200]/10 blur-3xl" />
+
+          <div className="relative flex flex-col gap-5 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center rounded-md border border-[#f39200]/50 bg-[#f39200]/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#ffc36b]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="border border-[#f39200]/70 bg-[#f39200]/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#ffc36b]">
                   Production Control
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Sage Connected
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  Sage connected
                 </span>
+                {lineWorkload.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+                    <Factory className="h-3 w-3 text-teal-300" />
+                    {lineWorkload.map(([line, lineOrders]) => `${line}: ${lineOrders.length}`).join(' · ')}
+                  </span>
+                )}
               </div>
-              <h1 className="mt-2 text-2xl font-extrabold tracking-tight">Production Orders</h1>
-              <p className="mt-0.5 text-xs sm:text-sm text-slate-300">Live execution board for batches, material staging, and finished-goods completion.</p>
+              <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight text-white">Production Orders</h1>
+              <p className="mt-1 text-xs sm:text-sm text-slate-300">
+                Live execution board for batches, material staging, and finished-goods completion.
+              </p>
             </div>
+
             <button
               onClick={openCreate}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#f39200] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-amber-950/30 transition-all hover:bg-[#e08500] active:scale-[0.99]"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#f39200] px-5 py-3 text-sm font-bold text-white shadow-lg shadow-black/25 transition-all hover:bg-[#e08500] active:scale-[0.99]"
             >
               <Plus className="w-4 h-4" /> Create Production Order
             </button>
           </div>
+
+          <div className="relative grid border-t border-white/10 bg-black/15 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            <div className="border-b border-white/10 px-5 py-4 sm:border-r xl:border-b-0">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Order Book</p>
+                <Layers className="h-3.5 w-3.5 text-slate-400" />
+              </div>
+              <p className="mt-2 text-2xl font-extrabold text-white tabular-nums">{totalOrders}</p>
+              <p className="mt-1 text-xs text-slate-400">Registered batches</p>
+            </div>
+
+            <div className="border-b border-white/10 px-5 py-4 lg:border-r xl:border-b-0">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Awaiting Review</p>
+                <Clock className="h-3.5 w-3.5 text-[#ffc36b]" />
+              </div>
+              <p className="mt-2 text-2xl font-extrabold text-[#ffc36b] tabular-nums">{pendingCount + pendingFinanceCount}</p>
+              <p className="mt-1 text-xs text-slate-400">{pendingCount} pending · {pendingFinanceCount} finance</p>
+            </div>
+
+            <div className="border-b border-white/10 px-5 py-4 sm:border-r lg:border-r-0 xl:border-r xl:border-b-0">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">On the Floor</p>
+                <Activity className="h-3.5 w-3.5 text-cyan-300" />
+              </div>
+              <p className="mt-2 text-2xl font-extrabold text-cyan-300 tabular-nums">{activeOrders.length}</p>
+              <p className="mt-1 text-xs text-slate-400">{materialsIssuedCount} staged · {inProgressCount} running</p>
+            </div>
+
+            <div className="border-b border-white/10 px-5 py-4 lg:border-r lg:border-b-0">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Completed</p>
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+              </div>
+              <p className="mt-2 text-2xl font-extrabold text-emerald-400 tabular-nums">{completedCount}</p>
+              <p className="mt-1 text-xs text-slate-400">Finished batches</p>
+            </div>
+
+            <div className="border-b border-white/10 px-5 py-4 sm:border-r sm:border-b-0">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Output Attainment</p>
+                <span className="text-xs font-extrabold text-emerald-300 tabular-nums">{outputAttainment}%</span>
+              </div>
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
+                <div
+                  className={`h-full rounded-full transition-all ${outputAttainment >= 100 ? 'bg-emerald-400' : 'bg-[#f39200]'}`}
+                  style={{ width: `${Math.min(100, outputAttainment)}%` }}
+                />
+              </div>
+              <p className="mt-2 text-xs text-slate-400 tabular-nums">
+                {actualCompletedQuantity.toLocaleString()} / {plannedCompletedQuantity.toLocaleString()} kg
+              </p>
+            </div>
+
+            <div className="px-5 py-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Live Sage Activity</p>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold tabular-nums">
+                <span className="inline-flex items-center gap-1 text-[#ffc36b]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#ffc36b]" /> Queued {sageQueuedCount}
+                </span>
+                <span className="inline-flex items-center gap-1 text-cyan-300">
+                  <RefreshCw className={`h-3 w-3 ${activeSagePosts > 0 ? 'animate-spin' : ''}`} /> Posting {sageProcessingCount}
+                </span>
+                <span className="inline-flex items-center gap-1 text-emerald-400">
+                  <CheckCircle2 className="h-3 w-3" /> Posted {sagePostedCount}
+                </span>
+                {sageFailedCount > 0 && (
+                  <span className="inline-flex items-center gap-1 text-rose-400">
+                    <AlertCircle className="h-3 w-3" /> Failed {sageFailedCount}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1.5 text-xs text-slate-400">
+                {activeSagePosts > 0 ? `${activeSagePosts} active in bridge queue` : 'Current bridge queue'}
+              </p>
+            </div>
+          </div>
         </section>
       </StickyOperationsPanel>
-
-      {/* KPI Summary Cards */}
-      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3.5">
-        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm hover:shadow transition-shadow">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Order Book</p>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-600"><Layers className="h-4 w-4" /></span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">{totalOrders}</p>
-          <p className="mt-0.5 text-xs text-slate-500">Registered batches</p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm hover:shadow transition-shadow">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Awaiting Issue</p>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600"><Clock className="h-4 w-4" /></span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-amber-600 tabular-nums">{pendingCount + pendingFinanceCount}</p>
-          <p className="mt-0.5 text-xs text-slate-500">{pendingCount} pending · {pendingFinanceCount} finance review</p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm hover:shadow transition-shadow">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">On the Floor</p>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-50 text-cyan-600"><Activity className="h-4 w-4" /></span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-cyan-700 tabular-nums">{activeOrders.length}</p>
-          <p className="mt-0.5 text-xs text-slate-500">{materialsIssuedCount} staged · {inProgressCount} running</p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm hover:shadow transition-shadow">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Completed</p>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600"><CheckCircle2 className="h-4 w-4" /></span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-emerald-700 tabular-nums">{completedCount}</p>
-          <p className="mt-0.5 text-xs text-slate-500">Finished batches</p>
-        </div>
-      </section>
-
-      {/* Operations & Attainment Strip */}
-      <section className="grid gap-3.5 lg:grid-cols-[1.2fr_0.9fr_1fr]">
-        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Output Attainment</p>
-            <p className="text-lg font-extrabold text-slate-900 tabular-nums">{outputAttainment}%</p>
-          </div>
-          <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-slate-100">
-            <div className={`h-full rounded-full transition-all ${outputAttainment >= 100 ? 'bg-emerald-500' : 'bg-[#f39200]'}`} style={{ width: `${Math.min(100, outputAttainment)}%` }} />
-          </div>
-          <p className="mt-2 text-xs text-slate-500 tabular-nums">{actualCompletedQuantity.toLocaleString()} of {plannedCompletedQuantity.toLocaleString()} kg completed</p>
-        </div>
-
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Live Line</p>
-            <p className="mt-1.5 text-sm font-bold text-slate-900">{lineWorkload.length ? lineWorkload.map(([line, lineOrders]) => `${line}: ${lineOrders.length}`).join(' · ') : 'No line activity'}</p>
-            <p className="mt-1 text-xs text-slate-500">{inProgressCount} running · {materialsIssuedCount} staged</p>
-          </div>
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-600"><Factory className="h-4 w-4" /></span>
-        </div>
-
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Workflow Focus</p>
-            <p className="mt-1.5 text-sm font-bold text-slate-900">{pendingCount ? `${pendingCount} batch${pendingCount === 1 ? '' : 'es'} need material issue` : activeOrders.length ? `${activeOrders.length} batch${activeOrders.length === 1 ? '' : 'es'} running on the floor` : 'No outstanding batches'}</p>
-            <p className="mt-1 text-xs text-slate-500">{activeSagePosts ? `${activeSagePosts} Sage action${activeSagePosts === 1 ? '' : 's'} processing` : 'Sage queue clear'}</p>
-          </div>
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-[#f39200]"><ArrowRight className="h-4 w-4" /></span>
-        </div>
-      </section>
 
       {/* Filter & Search Bar */}
       <div className="production-order-register overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm">
