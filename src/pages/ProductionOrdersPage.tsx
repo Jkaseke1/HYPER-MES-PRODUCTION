@@ -1693,6 +1693,10 @@ export default function ProductionOrdersPage() {
       setWorkflowError('Cannot send to Finance — no ingredients linked to this order.');
       return;
     }
+    if (!detailBomPackaging.length) {
+      setWorkflowError('Cannot send to Finance — no packaging SKU is attached to this production order.');
+      return;
+    }
     const est = computePreIssueSagePdEstimate();
     const estSummary = est.complete
       ? ` Estimated (Sage PD) BOM value: ${formatVerifiedCurrency(est.total, est.currency)}${est.syncedAt ? ` (synced ${format(new Date(est.syncedAt), 'dd MMM yyyy HH:mm')})` : ''}.`
@@ -2591,6 +2595,60 @@ export default function ProductionOrdersPage() {
                 <p className="mt-1 text-[11px] text-slate-500">Used as the Sage posting date (for catch-up runs)</p>
               </div>
             </div>
+
+            {selectedFormulation && (
+              <div className={`rounded-lg border p-3.5 transition-colors ${
+                bomPackaging.length > 0 || selectedPackagingCode
+                  ? 'border-teal-200 bg-white'
+                  : 'border-amber-300 bg-amber-50/90'
+              }`}>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <Package className="w-4 h-4 text-teal-700" />
+                    <span className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                      Packaging SKU * {bomPackaging.length > 0 ? `(Linked to ${selectedFormulation.code})` : `(Required for ${selectedFormulation.code})`}
+                    </span>
+                  </div>
+                  <span className="rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-xs font-bold text-teal-800">
+                    {Number(form.planned_bags || bagsFromKg(form.planned_qty, form.unit_size)).toLocaleString()} bags
+                  </span>
+                </div>
+                {bomPackaging.length > 0 ? (
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {bomPackaging.map((item: any) => {
+                      const expectedQty = (Number(item.expected_qty_per_tonne || 0) / 1000) * Number(form.planned_qty || 0);
+                      return (
+                        <div key={item.id} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                          <p className="font-bold text-slate-800">{item.item_code} — {item.description}</p>
+                          <p className="mt-0.5 text-slate-600">Expected: <strong>{expectedQty.toFixed(4)} {item.unit}</strong></p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <select
+                      value={selectedPackagingCode}
+                      onChange={(e) => setSelectedPackagingCode(e.target.value)}
+                      className={`${inputCls} font-semibold ${!selectedPackagingCode ? 'border-amber-400 bg-white' : 'border-teal-300'}`}
+                      required
+                    >
+                      <option value="">-- Select Packaging SKU (required to create order) --</option>
+                      {availablePackagingOptions.map((opt) => (
+                        <option key={opt.code} value={opt.code}>
+                          {opt.code} — {opt.name}
+                        </option>
+                      ))}
+                    </select>
+                    {!selectedPackagingCode && (
+                      <p className="text-[11px] font-medium text-amber-800">
+                        Pick the bag SKU for this batch before clicking Create Order.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="overflow-hidden rounded-md border border-teal-200 bg-[#f2f8f7] shadow-sm">
@@ -2796,50 +2854,6 @@ export default function ProductionOrdersPage() {
                     </>
                   );
                 })()}
-              </div>
-
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
-                <div className="mb-2 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-extrabold uppercase tracking-wide text-amber-900">Packaging linked to {selectedFormulation.code}</p>
-                    <p className="text-[11px] text-amber-800">This formula's packaging requirements scale with the production order.</p>
-                  </div>
-                  <span className="rounded-full bg-white px-2 py-1 text-xs font-bold text-amber-900">{Number(form.planned_bags || bagsFromKg(form.planned_qty, form.unit_size)).toLocaleString()} bags</span>
-                </div>
-                {bomPackaging.length ? (
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {bomPackaging.map((item: any) => {
-                      const expectedQty = (Number(item.expected_qty_per_tonne || 0) / 1000) * Number(form.planned_qty || 0);
-                      return <div key={item.id} className="rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs">
-                        <p className="font-bold text-slate-800">{item.item_code} — {item.description}</p>
-                        <p className="mt-1 text-slate-600">Expected: <strong>{expectedQty.toFixed(4)} {item.unit}</strong></p>
-                      </div>;
-                    })}
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <label className="block text-xs font-semibold text-amber-900">
-                      Select packaging SKU for this order * (required — no default linked to {selectedFormulation.code} yet)
-                    </label>
-                    <select
-                      value={selectedPackagingCode}
-                      onChange={(e) => setSelectedPackagingCode(e.target.value)}
-                      className={inputCls}
-                    >
-                      <option value="">-- Select Packaging SKU --</option>
-                      {availablePackagingOptions.map((opt) => (
-                        <option key={opt.code} value={opt.code}>
-                          {opt.code} — {opt.name}
-                        </option>
-                      ))}
-                    </select>
-                    {selectedPackagingCode && (
-                      <p className="text-xs text-amber-900">
-                        Selected: <strong>{selectedPackagingCode}</strong> • Planned: <strong>{Number(form.planned_bags || bagsFromKg(form.planned_qty, form.unit_size)).toLocaleString()} bags</strong>
-                      </p>
-                    )}
-                  </div>
-                )}
               </div>
             </div>
           )}
