@@ -55,7 +55,8 @@ function nativeBody(order, expected, units, itemCode) {
     : new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Harare' });
   return {
     processReference: order.batch_number,
-    externalReference: 'MES-PO-' + order.id,
+    externalReference: String(order.sage_mfp_external_reference || order.batch_number).trim().slice(0, 50),
+    description: String(order.formulations?.name || itemCode).trim().slice(0, 50),
     finishedGoodCode: itemCode, quantity: units, warehouseId: 19,
     transactionDate,
     inventoryReference: 'WO-' + order.batch_number,

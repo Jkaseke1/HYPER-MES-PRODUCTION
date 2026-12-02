@@ -24,7 +24,7 @@ async function handleGoodsIssue(syncEvent) {
   const orderId = syncEvent.reference_id;
   const { data: order, error: orderError } = await supabase
     .from('production_orders')
-    .select('id, batch_number, status, planned_qty, formulations(id, name, sage_code)')
+    .select('id, batch_number, status, planned_qty, planned_start, sage_mfp_external_reference, formulations(id, name, sage_code)')
     .eq('id', orderId)
     .single();
   if (orderError || !order) throw new Error(`Production order not found: ${orderId} - ${orderError?.message || 'no row returned'}`);
