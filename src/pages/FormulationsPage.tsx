@@ -652,8 +652,17 @@ export default function FormulationsPage() {
         .map((variant, index) => index === 0 ? { ...variant, batch_size: resolvedBatchSize } : variant)
         .filter(v => v.size && v.batch_size > 0);
       
+      const sourceFormula = !editId && sourceFormulaId
+        ? formulations.find(f => f.id === sourceFormulaId)
+        : null;
+      const isNewProductFromTemplate = Boolean(
+        !editId && sourceFormula && form.code.trim().toUpperCase() !== String(sourceFormula.code || '').trim().toUpperCase()
+      );
+      const resolvedSourceId = editId || (isNewProductFromTemplate ? null : (sourceFormulaId || null));
+
       const payload = {
         ...form,
+        version: isNewProductFromTemplate ? 1 : form.version,
         batch_unit: 'kg',
         unit_size_variants: validVariants.length > 0 ? validVariants : null,
         batch_size: resolvedBatchSize,
@@ -678,7 +687,7 @@ export default function FormulationsPage() {
           sort_order: idx,
         }));
       const { data: saved, error } = await supabase.rpc('save_formula_revision', {
-        p_source_id: editId || sourceFormulaId || null,
+        p_source_id: resolvedSourceId,
         p_formula: payload,
         p_bom: rows,
       });
@@ -931,12 +940,10 @@ export default function FormulationsPage() {
         </div>
       )}
 
-      <section className="formula-hero overflow-hidden rounded-2xl bg-[#0c2035] text-white shadow-lg">
+      <section className="formula-hero overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-5 px-6 py-6">
         <div>
-          <span className="inline-block border border-amber-500/50 bg-amber-400/10 px-2.5 py-1 text-xs font-bold text-amber-300">FORMULA CONTROL</span>
-          <h1 className="mt-3 text-2xl font-bold text-white">Formulations & BOM</h1>
-          <p className="mt-1 text-sm text-slate-300">Master recipes, batch quantities and approved versions</p>
+          <h1 className="text-2xl font-semibold text-slate-900">Formula register</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -954,20 +961,20 @@ export default function FormulationsPage() {
             </button>
           )}
           {isFinanceUser && (
-            <button onClick={openNew} className="flex items-center gap-2 px-5 py-3 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold transition-colors whitespace-nowrap">
+            <button onClick={openNew} className="flex items-center gap-2 rounded-lg px-4 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors whitespace-nowrap">
               <Plus className="w-4 h-4" /> New Formula
             </button>
           )}
         </div>
       </div>
 
-      <div className="formula-stat-grid grid grid-cols-2 lg:grid-cols-4 border-t border-white/10">
+      <div className="formula-stat-grid grid grid-cols-2 lg:grid-cols-4 border-t border-slate-200">
         {[
-          { label: 'Total formulas', value: totalFormulas, color: 'text-white', icon: FlaskConical },
-          { label: 'Active', value: activeCount, color: 'text-emerald-300', icon: CheckCircle2 },
-          { label: 'Draft', value: draftCount, color: 'text-amber-300', icon: FileText },
-          { label: 'Archived', value: archivedCount, color: 'text-cyan-300', icon: Archive },
-        ].map(stat => <div key={stat.label} className="formula-stat px-6 py-4 border-r border-white/10 last:border-0"><div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase text-slate-400">{stat.label}</p><stat.icon className={`h-4 w-4 ${stat.color}`} /></div><p className={`mt-2 text-3xl font-semibold tabular-nums ${stat.color}`}>{stat.value}</p></div>)}
+          { label: 'Total formulas', value: totalFormulas, color: 'text-slate-900', icon: FlaskConical },
+          { label: 'Active', value: activeCount, color: 'text-emerald-700', icon: CheckCircle2 },
+          { label: 'Draft', value: draftCount, color: 'text-amber-800', icon: FileText },
+          { label: 'Archived', value: archivedCount, color: 'text-slate-600', icon: Archive },
+        ].map(stat => <div key={stat.label} className="formula-stat px-6 py-4 border-r border-slate-200 last:border-0"><div className="flex items-center justify-between"><p className="text-xs font-medium text-slate-600">{stat.label}</p><stat.icon className={`h-4 w-4 ${stat.color}`} /></div><p className={`text-xl font-semibold tabular-nums ${stat.color}`}>{stat.value}</p></div>)}
       </div>
       </section>
 
