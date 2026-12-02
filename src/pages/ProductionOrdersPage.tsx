@@ -140,6 +140,8 @@ const emptyForm = {
   labour_force: '',
   week_number: '',
   notes: '',
+  sage_mfp_external_reference: '',
+  sage_mfp_description: '',
 };
 
 export default function ProductionOrdersPage() {
@@ -891,7 +893,11 @@ export default function ProductionOrdersPage() {
       const m = sel.name.match(/(\d+)\s*kg/i);
       if (m) inferredSize = m[1];
     }
-    if (inferredSize) setForm(f => ({ ...f, unit_size: inferredSize!, planned_qty: kgFromBags(f.planned_bags, inferredSize), unit: 'kg' }));
+    setForm(f => ({
+      ...f,
+      sage_mfp_description: sel.name || f.sage_mfp_description,
+      ...(inferredSize ? { unit_size: inferredSize, planned_qty: kgFromBags(f.planned_bags, inferredSize), unit: 'kg' } : {}),
+    }));
 
     // Check if BOM exists for this formulation
     const [bomResult, packagingResult] = await Promise.all([
@@ -1052,6 +1058,8 @@ export default function ProductionOrdersPage() {
         labour_force: form.labour_force === '' ? null : Number(form.labour_force),
         week_number: form.week_number === '' ? null : Number(form.week_number),
         notes: form.notes, 
+        sage_mfp_external_reference: form.sage_mfp_external_reference.trim() || null,
+        sage_mfp_description: form.sage_mfp_description.trim() || null,
         status: 'pending',
       }).select('id').single();
 
@@ -2214,14 +2222,26 @@ export default function ProductionOrdersPage() {
   const filtered = orders.filter((o) => {
     if (tab !== 'all' && o.status !== tab) return false;
     if (!search.trim()) return true;
-    return o.batch_number.toLowerCase().includes(search.toLowerCase());
+    const q = search.toLowerCase();
+    return o.batch_number.toLowerCase().includes(q)
+      || (o.formulations?.code || '').toLowerCase().includes(q)
+      || (o.formulations?.name || '').toLowerCase().includes(q);
   });
 
   const totalOrders = orders.length;
   const pendingCount = orders.filter(o => o.status === 'pending').length;
+  const pendingFinanceCount = orders.filter(o => o.status === 'pending_finance').length;
   const inProgressCount = orders.filter(o => o.status === 'in_progress').length;
   const completedCount = orders.filter(o => o.status === 'completed').length;
   const materialsIssuedCount = orders.filter(o => o.status === 'materials_issued').length;
+  const tabCounts: Record<TabFilter, number> = {
+    all: totalOrders,
+    pending: pendingCount,
+    pending_finance: pendingFinanceCount,
+    materials_issued: materialsIssuedCount,
+    in_progress: inProgressCount,
+    completed: completedCount,
+  };
   const activeOrders = orders.filter(o => ['materials_issued', 'in_progress'].includes(o.status));
   const plannedCompletedQuantity = orders.filter(o => o.status === 'completed').reduce((sum, order) => sum + Number(order.planned_qty || 0), 0);
   const actualCompletedQuantity = orders.filter(o => o.status === 'completed').reduce((sum, order) => sum + Number(order.actual_qty || 0), 0);
@@ -2238,53 +2258,125 @@ export default function ProductionOrdersPage() {
   const sageCompletionFailed = sageCompletionStatus?.status === 'failed';
 
   return (
-    <div className="production-orders-page p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto">
+    <div className="production-orders-page p-4 sm:p-6 space-y-4 max-w-[1600px] mx-auto">
       <StickyOperationsPanel>
-        <section className="overflow-hidden rounded-lg border border-[#0d2036] bg-[#0d2036] text-white shadow-lg shadow-slate-900/20">
-          <div className="flex flex-col gap-5 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="border border-[#f39200]/70 bg-[#f39200]/10 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-[#ffc36b]">Production control</span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300"><Radio className="h-3 w-3" /> Sage connected</span>
+        <section className="overflow-hidden rounded-2xl border border-slate-800/80 bg-gradient-to-r from-[#0b192c] via-[#0f243e] to-[#0b1f33] text-white shadow-lg shadow-slate-900/15">
+          <div className="flex flex-col gap-4 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded-md border border-[#f39200]/50 bg-[#f39200]/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#ffc36b]">
+                  Production Control
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  Sage Connected
+                </span>
+              </div>
+              <h1 className="mt-2 text-2xl font-extrabold tracking-tight">Production Orders</h1>
+              <p className="mt-0.5 text-xs sm:text-sm text-slate-300">Live execution board for batches, material staging, and finished-goods completion.</p>
             </div>
-            <h1 className="mt-3 text-2xl font-bold">Production Orders</h1>
-            <p className="mt-1 text-sm text-slate-300">Live execution board for batches, material staging, and finished-goods completion.</p>
-          </div>
-          <button onClick={openCreate} className="inline-flex shrink-0 items-center justify-center gap-2 bg-[#f39200] px-5 py-3 text-sm font-bold text-white shadow-lg shadow-black/20 transition-colors hover:bg-[#dc8500]">
-            <Plus className="w-5 h-5" /> Create Production Order
-          </button>
-          </div>
-          <div className="grid border-t border-white/10 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="border-b border-white/10 px-5 py-4 sm:border-r xl:border-b-0"><div className="flex items-center justify-between"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Order book</p><Layers className="h-4 w-4 text-teal-300" /></div><p className="mt-2 text-3xl font-bold">{totalOrders}</p><p className="mt-1 text-xs text-slate-400">Registered batches</p></div>
-          <div className="border-b border-white/10 px-5 py-4 xl:border-b-0 xl:border-r"><div className="flex items-center justify-between"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Awaiting issue</p><Clock className="h-4 w-4 text-[#ffc36b]" /></div><p className="mt-2 text-3xl font-bold text-[#ffc36b]">{pendingCount}</p><p className="mt-1 text-xs text-slate-400">Ready for material staging</p></div>
-          <div className="border-b border-white/10 px-5 py-4 sm:border-r xl:border-b-0"><div className="flex items-center justify-between"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">On the floor</p><Activity className="h-4 w-4 text-cyan-300" /></div><p className="mt-2 text-3xl font-bold text-cyan-300">{activeOrders.length}</p><p className="mt-1 text-xs text-slate-400">{materialsIssuedCount} staged · {inProgressCount} running</p></div>
-          <div className="px-5 py-4"><div className="flex items-center justify-between"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Completed</p><CheckCircle2 className="h-4 w-4 text-emerald-300" /></div><p className="mt-2 text-3xl font-bold text-emerald-300">{completedCount}</p><p className="mt-1 text-xs text-slate-400">Finished batches</p></div>
+            <button
+              onClick={openCreate}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#f39200] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-amber-950/30 transition-all hover:bg-[#e08500] active:scale-[0.99]"
+            >
+              <Plus className="w-4 h-4" /> Create Production Order
+            </button>
           </div>
         </section>
       </StickyOperationsPanel>
 
-      <section className="grid gap-3 rounded-lg border border-slate-200 bg-white p-3 shadow-sm lg:grid-cols-[1.15fr_0.9fr_1fr]">
-        <div className="border-l-4 border-[#f39200] bg-[#fffaf1] px-4 py-3"><div className="flex items-center justify-between gap-3"><p className="text-xs font-bold uppercase tracking-wide text-slate-600">Output attainment</p><p className="text-xl font-bold text-[#0d2036]">{outputAttainment}%</p></div><div className="mt-2 h-2 overflow-hidden bg-amber-100"><div className={`h-full ${outputAttainment >= 100 ? 'bg-emerald-500' : 'bg-[#f39200]'}`} style={{ width: `${Math.min(100, outputAttainment)}%` }} /></div><p className="mt-2 text-xs text-slate-600">{actualCompletedQuantity.toLocaleString()} of {plannedCompletedQuantity.toLocaleString()} kg completed</p></div>
-        <div className="flex items-center justify-between gap-4 border border-slate-100 px-4 py-3"><div><p className="text-xs font-bold uppercase tracking-wide text-slate-600">Live line</p><p className="mt-1 text-sm font-bold text-[#0d2036]">{lineWorkload.length ? lineWorkload.map(([line, lineOrders]) => `${line}: ${lineOrders.length}`).join(' · ') : 'No line activity'}</p><p className="mt-1 text-xs text-slate-500">{inProgressCount} running · {materialsIssuedCount} staged</p></div><Factory className="h-5 w-5 shrink-0 text-teal-600" /></div>
-        <div className="flex items-center justify-between gap-4 border border-slate-100 px-4 py-3"><div><p className="text-xs font-bold uppercase tracking-wide text-slate-600">Workflow focus</p><p className="mt-1 text-sm font-bold text-[#0d2036]">{pendingCount ? `${pendingCount} batch${pendingCount === 1 ? '' : 'es'} need material issue` : activeOrders.length ? `${activeOrders.length} batch${activeOrders.length === 1 ? '' : 'es'} running on the floor` : 'No outstanding batches'}</p><p className="mt-1 text-xs text-slate-500">{activeSagePosts ? `${activeSagePosts} Sage action${activeSagePosts === 1 ? '' : 's'} processing` : 'Sage queue clear'}</p></div><ArrowRight className="h-5 w-5 shrink-0 text-[#f39200]" /></div>
+      {/* KPI Summary Cards */}
+      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm hover:shadow transition-shadow">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Order Book</p>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-600"><Layers className="h-4 w-4" /></span>
+          </div>
+          <p className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">{totalOrders}</p>
+          <p className="mt-0.5 text-xs text-slate-500">Registered batches</p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm hover:shadow transition-shadow">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Awaiting Issue</p>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600"><Clock className="h-4 w-4" /></span>
+          </div>
+          <p className="mt-2 text-2xl font-extrabold text-amber-600 tabular-nums">{pendingCount + pendingFinanceCount}</p>
+          <p className="mt-0.5 text-xs text-slate-500">{pendingCount} pending · {pendingFinanceCount} finance review</p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm hover:shadow transition-shadow">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">On the Floor</p>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-50 text-cyan-600"><Activity className="h-4 w-4" /></span>
+          </div>
+          <p className="mt-2 text-2xl font-extrabold text-cyan-700 tabular-nums">{activeOrders.length}</p>
+          <p className="mt-0.5 text-xs text-slate-500">{materialsIssuedCount} staged · {inProgressCount} running</p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm hover:shadow transition-shadow">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Completed</p>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600"><CheckCircle2 className="h-4 w-4" /></span>
+          </div>
+          <p className="mt-2 text-2xl font-extrabold text-emerald-700 tabular-nums">{completedCount}</p>
+          <p className="mt-0.5 text-xs text-slate-500">Finished batches</p>
+        </div>
+      </section>
+
+      {/* Operations & Attainment Strip */}
+      <section className="grid gap-3.5 lg:grid-cols-[1.2fr_0.9fr_1fr]">
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Output Attainment</p>
+            <p className="text-lg font-extrabold text-slate-900 tabular-nums">{outputAttainment}%</p>
+          </div>
+          <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-slate-100">
+            <div className={`h-full rounded-full transition-all ${outputAttainment >= 100 ? 'bg-emerald-500' : 'bg-[#f39200]'}`} style={{ width: `${Math.min(100, outputAttainment)}%` }} />
+          </div>
+          <p className="mt-2 text-xs text-slate-500 tabular-nums">{actualCompletedQuantity.toLocaleString()} of {plannedCompletedQuantity.toLocaleString()} kg completed</p>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Live Line</p>
+            <p className="mt-1.5 text-sm font-bold text-slate-900">{lineWorkload.length ? lineWorkload.map(([line, lineOrders]) => `${line}: ${lineOrders.length}`).join(' · ') : 'No line activity'}</p>
+            <p className="mt-1 text-xs text-slate-500">{inProgressCount} running · {materialsIssuedCount} staged</p>
+          </div>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-600"><Factory className="h-4 w-4" /></span>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Workflow Focus</p>
+            <p className="mt-1.5 text-sm font-bold text-slate-900">{pendingCount ? `${pendingCount} batch${pendingCount === 1 ? '' : 'es'} need material issue` : activeOrders.length ? `${activeOrders.length} batch${activeOrders.length === 1 ? '' : 'es'} running on the floor` : 'No outstanding batches'}</p>
+            <p className="mt-1 text-xs text-slate-500">{activeSagePosts ? `${activeSagePosts} Sage action${activeSagePosts === 1 ? '' : 's'} processing` : 'Sage queue clear'}</p>
+          </div>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-[#f39200]"><ArrowRight className="h-4 w-4" /></span>
+        </div>
       </section>
 
       {/* Filter & Search Bar */}
-      <div className="production-order-register overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-100 bg-white p-3.5">
-          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-            <div className="production-order-tabs flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+      <div className="production-order-register overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm">
+        <div className="border-b border-slate-100 bg-white p-4">
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            <div className="production-order-tabs flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
               {tabs.map((t) => (
                 <button
                   key={t.key}
                   onClick={() => setTab(t.key)}
-                  className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-all shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all shrink-0 ${
                     tab === t.key
-                      ? 'bg-slate-900 text-white shadow'
-                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'bg-slate-50 border border-slate-200/80 text-slate-600 hover:bg-slate-100'
                   }`}
                 >
-                  {t.label}
+                  <span>{t.label}</span>
+                  <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${
+                    tab === t.key ? 'bg-white/20 text-white' : 'bg-slate-200/70 text-slate-600'
+                  }`}>
+                    {tabCounts[t.key]}
+                  </span>
                 </button>
               ))}
             </div>
@@ -2292,10 +2384,10 @@ export default function ProductionOrdersPage() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search batch number..."
+                placeholder="Search batch or formula..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="production-order-search w-full rounded-md border border-slate-200 bg-slate-50/50 py-2 pl-9 pr-3 text-sm focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                className="production-order-search w-full rounded-lg border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-sm focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
               />
             </div>
           </div>
@@ -2316,35 +2408,51 @@ export default function ProductionOrdersPage() {
             <div className="hidden md:block overflow-x-auto">
               <table className="production-order-table w-full text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-100/70">
-                    <th className="text-left px-4 py-3.5 font-bold text-slate-700">Batch Number</th>
-                    <th className="text-left px-4 py-3.5 font-bold text-slate-700">Formulation</th>
-                    <th className="text-left px-4 py-3.5 font-bold text-slate-700">Production Line</th>
-                    <th className="text-right px-4 py-3.5 font-bold text-slate-700">Actual Qty</th>
-                    <th className="text-left px-4 py-3.5 font-bold text-slate-700">Status</th>
-                    <th className="text-left px-4 py-3.5 font-bold text-slate-700">Sage</th>
-                    <th className="text-center px-4 py-3.5 font-bold text-slate-700">Action</th>
+                  <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] uppercase tracking-wider text-slate-500">
+                    <th className="text-left px-4 py-3 font-bold">Batch &amp; Date</th>
+                    <th className="text-left px-4 py-3 font-bold">Formulation</th>
+                    <th className="text-left px-4 py-3 font-bold">Production Line</th>
+                    <th className="text-right px-4 py-3 font-bold">Quantity</th>
+                    <th className="text-left px-4 py-3 font-bold">Status</th>
+                    <th className="text-left px-4 py-3 font-bold">Sage</th>
+                    <th className="text-center px-4 py-3 font-bold">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filtered.map((order) => (
                     <tr key={order.id} className="production-order-row hover:bg-slate-50/80 transition-colors">
                       <td className="px-4 py-3.5">
-                        <div className="font-mono font-bold text-slate-900">{order.batch_number}</div>
-                        <div className="mt-1 text-[10px] leading-4 text-slate-400">
-                          <div>{order.created_at ? format(new Date(order.created_at), 'dd MMM yyyy HH:mm') : 'Date unavailable'}</div>
-                          <div>By {order.creator?.full_name || order.creator?.email || order.profiles?.full_name || 'Unknown user'}</div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-slate-900 tabular-nums">{order.batch_number}</span>
+                          {order.planned_start && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                              Mfg {format(new Date(String(order.planned_start).slice(0, 10) + 'T00:00:00'), 'dd MMM yyyy')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 text-[11px] leading-4 text-slate-400">
+                          {order.created_at ? format(new Date(order.created_at), 'dd MMM yyyy HH:mm') : 'Date unavailable'} · {order.creator?.full_name || order.creator?.email || order.profiles?.full_name || 'Unknown user'}
                         </div>
                       </td>
                       <td className="px-4 py-3.5">
-                        <div className="font-medium text-slate-800">{order.formulations?.name || '-'}</div>
+                        <div className="font-semibold text-slate-800">{order.formulations?.name || '-'}</div>
                         <div className="text-xs text-slate-400 font-mono">{order.formulations?.code}</div>
                       </td>
                       <td className="px-4 py-3.5">
                         <div className="text-slate-700 font-medium">{order.machines?.name || '-'}</div>
                       </td>
-                      <td className="px-4 py-3.5 text-right font-mono font-medium text-slate-800">
-                        {order.actual_qty ? <>{formatBags(order.actual_qty, order.unit_size)} bags <span className="text-[10px] text-slate-400">({order.actual_qty.toLocaleString()} kg)</span></> : '-'}
+                      <td className="px-4 py-3.5 text-right font-mono tabular-nums">
+                        {order.actual_qty ? (
+                          <div>
+                            <span className="font-bold text-slate-900">{formatBags(order.actual_qty, order.unit_size)} bags</span>
+                            <span className="block text-[11px] text-slate-400">{order.actual_qty.toLocaleString()} kg actual</span>
+                          </div>
+                        ) : (
+                          <div>
+                            <span className="font-medium text-slate-600">{formatBags(order.planned_qty, order.unit_size)} bags</span>
+                            <span className="block text-[11px] text-slate-400">{Number(order.planned_qty || 0).toLocaleString()} kg planned</span>
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3.5">
                         {renderOrderStage(order)}
@@ -2593,6 +2701,30 @@ export default function ProductionOrdersPage() {
                   required
                 />
                 <p className="mt-1 text-[11px] text-slate-500">Used as the Sage posting date (for catch-up runs)</p>
+              </div>
+
+              <div>
+                <label className={labelCls}>External Reference</label>
+                <input
+                  type="text"
+                  maxLength={50}
+                  value={form.sage_mfp_external_reference}
+                  onChange={(e) => setForm({ ...form, sage_mfp_external_reference: e.target.value })}
+                  placeholder="e.g. BN134726 (defaults to Batch #)"
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+
+              <div>
+                <label className={labelCls}>Description</label>
+                <input
+                  type="text"
+                  maxLength={50}
+                  value={form.sage_mfp_description}
+                  onChange={(e) => setForm({ ...form, sage_mfp_description: e.target.value })}
+                  placeholder="e.g. Broiler Finisher Pellets 50kg"
+                  className={inputCls}
+                />
               </div>
             </div>
 
