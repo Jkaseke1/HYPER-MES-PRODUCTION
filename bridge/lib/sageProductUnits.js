@@ -9,8 +9,11 @@ async function getSageProductUnitSettings(supabase, formulationId, itemCode) {
 
   const { data, error } = await query.maybeSingle();
   if (error) throw new Error(`Could not load Sage product unit settings for ${itemCode}: ${error.message}`);
+  if (!data || data.kg_per_sage_unit == null) {
+    throw new Error(`Missing Sage unit setting (kg_per_sage_unit) for ${itemCode}. Configure sage_product_integration_settings before posting.`);
+  }
 
-  const kgPerSageUnit = Number(data?.kg_per_sage_unit || 1);
+  const kgPerSageUnit = Number(data.kg_per_sage_unit);
   if (!Number.isFinite(kgPerSageUnit) || kgPerSageUnit <= 0) {
     throw new Error(`Invalid Sage stock-unit setting for ${itemCode}.`);
   }
