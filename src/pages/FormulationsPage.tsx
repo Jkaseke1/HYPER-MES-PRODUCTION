@@ -188,10 +188,24 @@ export default function FormulationsPage() {
   const currentFormulaMaterialIds = new Set(detailIngs.map((ingredient) => ingredient.raw_material_id));
   const draftFormulaMaterialIds = new Set(ings.map((ingredient) => ingredient.raw_material_id).filter(Boolean));
 
+  function categoryLabel(formula: Formulation) {
+    const label = getFormulationCategory(formula.name, formula.category);
+    return categories.find(category =>
+      category.code.toLowerCase() === label.toLowerCase() ||
+      category.name.toLowerCase() === label.toLowerCase()
+    )?.name ?? label;
+  }
+
+  const registerCategories = [...new Map(
+    formulations.map(formula => {
+      const label = categoryLabel(formula);
+      return [label.toLowerCase(), label] as const;
+    }),
+  ).values()].sort((a, b) => a.localeCompare(b));
+
   const filtered = formulations.filter(f => {
     if (!showArchived && f.status === 'archived') return false;
-    const categoryName = getFormulationCategory(f.name, f.category);
-    if (filter !== 'All' && categoryName.toLowerCase() !== filter.toLowerCase() && f.category?.toLowerCase() !== filter.toLowerCase()) return false;
+    if (filter !== 'All' && categoryLabel(f).toLowerCase() !== filter.toLowerCase()) return false;
     if (search && !f.name.toLowerCase().includes(search.toLowerCase()) && !f.code.toLowerCase().includes(search.toLowerCase())) return false;
     
     // Filter by ingredient status
@@ -353,6 +367,18 @@ export default function FormulationsPage() {
 
   const withIngredients = formulaGroups.filter(group => (formulationIngredientCounts[group.current.id] || 0) > 0);
   const withoutIngredients = formulaGroups.filter(group => (formulationIngredientCounts[group.current.id] || 0) === 0);
+
+  function groupByCategory(groups: FormulaGroup[]) {
+    const sections = new Map<string, { label: string; formulas: FormulaGroup[] }>();
+    for (const group of groups) {
+      const label = categoryLabel(group.current);
+      const key = label.toLowerCase();
+      const section = sections.get(key) ?? { label, formulas: [] };
+      section.formulas.push(group);
+      sections.set(key, section);
+    }
+    return [...sections.values()].sort((a, b) => a.label.localeCompare(b.label));
+  }
 
   function toggleCompareSelect(f: Formulation) {
     setCompareSelected(prev => {
@@ -893,7 +919,7 @@ export default function FormulationsPage() {
   const isFinanceUser = userRole.includes('admin') || userRole.includes('finance') || userRole === 'finance_manager' || userEmail.includes('jonga') || userRole === 'administrator';
 
   return (
-    <div className="formula-page p-6 space-y-6">
+    <div className="formula-page p-4 sm:p-6 space-y-4">
       {toastMessage && (
         <div className="fixed top-5 right-5 z-50 p-4 bg-emerald-600 text-white rounded-xl shadow-2xl flex items-center gap-3 border border-emerald-500 animate-bounce">
           <CheckCircle2 className="w-5 h-5 text-emerald-200" />
@@ -921,14 +947,12 @@ export default function FormulationsPage() {
         </div>
       )}
 
-      <section className="formula-hero overflow-hidden rounded-2xl bg-[#0c2035] text-white shadow-lg">
+      <section className="formula-hero overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-5 px-6 py-6">
         <div>
-          <span className="inline-block border border-amber-500/50 bg-amber-400/10 px-2.5 py-1 text-xs font-bold text-amber-300">FORMULA CONTROL</span>
-          <h1 className="mt-3 text-2xl font-bold text-white">Formulations & BOM</h1>
-          <p className="mt-1 text-sm text-slate-300">Master recipes, batch quantities and approved versions</p>
+          <h1 className="text-2xl font-semibold text-slate-900">Formula register</h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => { setCompareMode(m => !m); setCompareSelected([]); }}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors border ${
@@ -944,20 +968,20 @@ export default function FormulationsPage() {
             </button>
           )}
           {isFinanceUser && (
-            <button onClick={openNew} className="flex items-center gap-2 px-5 py-3 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold transition-colors whitespace-nowrap">
+            <button onClick={openNew} className="flex items-center gap-2 rounded-lg px-4 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors whitespace-nowrap">
               <Plus className="w-4 h-4" /> New Formula
             </button>
           )}
         </div>
       </div>
 
-      <div className="formula-stat-grid grid grid-cols-2 lg:grid-cols-4 border-t border-white/10">
+      <div className="formula-stat-grid grid grid-cols-2 lg:grid-cols-4 border-t border-slate-200">
         {[
-          { label: 'Total formulas', value: totalFormulas, color: 'text-white', icon: FlaskConical },
-          { label: 'Active', value: activeCount, color: 'text-emerald-300', icon: CheckCircle2 },
-          { label: 'Draft', value: draftCount, color: 'text-amber-300', icon: FileText },
-          { label: 'Archived', value: archivedCount, color: 'text-cyan-300', icon: Archive },
-        ].map(stat => <div key={stat.label} className="formula-stat px-6 py-4 border-r border-white/10 last:border-0"><div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase text-slate-400">{stat.label}</p><stat.icon className={`h-4 w-4 ${stat.color}`} /></div><p className={`mt-2 text-3xl font-semibold tabular-nums ${stat.color}`}>{stat.value}</p></div>)}
+          { label: 'Total formulas', value: totalFormulas, color: 'text-slate-900', icon: FlaskConical },
+          { label: 'Active', value: activeCount, color: 'text-emerald-700', icon: CheckCircle2 },
+          { label: 'Draft', value: draftCount, color: 'text-amber-800', icon: FileText },
+          { label: 'Archived', value: archivedCount, color: 'text-slate-600', icon: Archive },
+        ].map(stat => <div key={stat.label} className="formula-stat px-6 py-4 border-r border-slate-200 last:border-0"><div className="flex items-center justify-between"><p className="text-xs font-medium text-slate-600">{stat.label}</p><stat.icon className={`h-4 w-4 ${stat.color}`} /></div><p className={`text-xl font-semibold tabular-nums ${stat.color}`}>{stat.value}</p></div>)}
       </div>
       </section>
 
@@ -1035,12 +1059,12 @@ export default function FormulationsPage() {
               <div className="formula-category-filter w-full sm:w-60">
             <select aria-label="Formula category" value={filter} onChange={e => setFilter(e.target.value)} className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
               <option value="All">All categories</option>
-              {categories.map(c => <option key={c.code} value={c.code}>{c.name}</option>)}
+              {registerCategories.map(label => <option key={label} value={label}>{label}</option>)}
             </select>
           </div>
-          <div className="relative">
+          <div className="relative w-full sm:w-72">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search formulas..." className="formula-search pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 w-64" />
+            <input aria-label="Search formulas" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search formulas..." className="formula-search pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 w-full" />
           </div>
         </div>
         
@@ -1049,19 +1073,19 @@ export default function FormulationsPage() {
             onClick={() => setIngredientFilter('all')}
             className={`formula-filter-pill px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${ingredientFilter === 'all' ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'}`}
           >
-            All Formulas
+            Any BOM status
           </button>
           <button
             onClick={() => setIngredientFilter('with')}
             className={`formula-filter-pill px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${ingredientFilter === 'with' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'}`}
           >
-            With Ingredients ({withIngredients.length})
+            With ingredients
           </button>
           <button
             onClick={() => setIngredientFilter('without')}
             className={`formula-filter-pill px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${ingredientFilter === 'without' ? 'bg-amber-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'}`}
           >
-            Without Ingredients ({withoutIngredients.length})
+            Missing ingredients
           </button>
           <button
             type="button"
@@ -1087,7 +1111,7 @@ export default function FormulationsPage() {
             <div>
               <div className="formula-section-heading flex items-center gap-2 mb-3">
                 <div className="w-3 h-3 bg-emerald-500 rounded-full"></div>
-                <h3 className="text-sm font-semibold text-slate-700">Formulas with Ingredients ({withIngredients.length})</h3>
+                <h3 className="text-sm font-semibold text-slate-700">Formulas ({withIngredients.length})</h3>
               </div>
               <div className="formula-table-card bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="overflow-x-auto">
@@ -1107,8 +1131,14 @@ export default function FormulationsPage() {
                         <th className="px-4 py-3 text-center text-xs font-semibold text-emerald-700 uppercase tracking-wider">Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {withIngredients.map(group => {
+                    {groupByCategory(withIngredients).map(section => (
+                      <tbody key={section.label} className="divide-y divide-slate-100">
+                        <tr className="formula-category-row">
+                          <th scope="rowgroup" colSpan={10 + Number(compareMode)}>
+                            {section.label} <span>{section.formulas.length}</span>
+                          </th>
+                        </tr>
+                        {section.formulas.map(group => {
                         const f = group.current;
                         return (
                         <tr 
@@ -1145,7 +1175,7 @@ export default function FormulationsPage() {
                           </td>
                           <td className="px-4 py-3">
                             <span className="text-xs font-medium text-slate-600">
-                              {getFormulationCategory(f.name, f.category)}
+                              {categoryLabel(f)}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-center">
@@ -1291,8 +1321,9 @@ export default function FormulationsPage() {
                           </td>
                         </tr>
                         );
-                      })}
-                    </tbody>
+                        })}
+                      </tbody>
+                    ))}
                   </table>
                 </div>
               </div>
@@ -1304,7 +1335,7 @@ export default function FormulationsPage() {
             <div>
               <div className="formula-section-heading flex items-center gap-2 mb-3">
                 <div className="w-3 h-3 bg-amber-500 rounded-full"></div>
-                <h3 className="text-sm font-semibold text-slate-700">Formulas without Ingredients ({withoutIngredients.length})</h3>
+                <h3 className="text-sm font-semibold text-slate-700">Missing ingredients ({withoutIngredients.length})</h3>
               </div>
               <div className="formula-table-card bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="overflow-x-auto">
@@ -1322,8 +1353,14 @@ export default function FormulationsPage() {
                         <th className="px-4 py-3 text-center text-xs font-semibold text-amber-700 uppercase tracking-wider">Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {withoutIngredients.map(group => {
+                    {groupByCategory(withoutIngredients).map(section => (
+                      <tbody key={section.label} className="divide-y divide-slate-100">
+                        <tr className="formula-category-row">
+                          <th scope="rowgroup" colSpan={8 + Number(compareMode)}>
+                            {section.label} <span>{section.formulas.length}</span>
+                          </th>
+                        </tr>
+                        {section.formulas.map(group => {
                         const f = group.current;
                         return (
                         <tr 
@@ -1360,7 +1397,7 @@ export default function FormulationsPage() {
                           </td>
                           <td className="px-4 py-3">
                             <span className={`px-2.5 py-1 text-xs rounded-full inline-block ${catColor[getFormulationCategory(f.name, f.category)] || catColor['Other']}`}>
-                              {getFormulationCategory(f.name, f.category)}
+                              {categoryLabel(f)}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-center">
@@ -1400,8 +1437,9 @@ export default function FormulationsPage() {
                           </td>
                         </tr>
                         );
-                      })}
-                    </tbody>
+                        })}
+                      </tbody>
+                    ))}
                   </table>
                 </div>
               </div>
