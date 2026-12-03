@@ -43,21 +43,58 @@ export default function FinishedGoodsPage() {
 
   const fetchData = async () => {
     setLoading(true);
-    const [stockRes, moveRes] = await Promise.all([
+    const [stockRes, moveRes, prodRes] = await Promise.all([
       supabase
-        .from('v_sage_stock_for_validation')
-        .select('*')
+        .from('sage_stock_balances')
+        .select('sage_code, warehouse_id, quantity, last_synced_at, formulations(name)')
         .is('raw_material_id', null)
-        .order('raw_material_name'),
+        .order('sage_code'),
       supabase
         .from('sage_posting_reviews')
         .select('*')
         .not('posted_at', 'is', null)
         .order('posted_at', { ascending: false })
         .limit(200),
+      supabase
+        .from('production_orders')
+        .select('id, batch_number, actual_qty, rejected_qty, sage_mfp_posting_status, sage_mfp_posted_at, sage_mfp_description, updated_at, formulations(name, sage_code)')
+        .eq('sage_mfp_posting_status', 'posted')
+        .order('sage_mfp_posted_at', { ascending: false })
+        .limit(100),
     ]);
-    setStock(stockRes.data || []);
-    setMovements(moveRes.data || []);
+
+    const mappedStock = (stockRes.data || []).map((row: any) => {
+      const formulation = Array.isArray(row.formulations) ? row.formulations[0] : row.formulations;
+      return {
+        ...row,
+        raw_material_name: formulation?.name || row.sage_code,
+        sage_quantity: Number(row.quantity || 0),
+        warehouse_name: whseName(row.warehouse_id),
+      };
+    });
+
+    const reviewMoves = moveRes.data || [];
+    const fallbackMoves = reviewMoves.length > 0
+      ? reviewMoves
+      : (prodRes.data || []).map((order: any) => {
+          const formulation = Array.isArray(order.formulations) ? order.formulations[0] : order.formulations;
+          const netKg = Math.max(0, Number(order.actual_qty || 0) - Number(order.rejected_qty || 0));
+          return {
+            id: `po-${order.id}`,
+            posted_at: order.sage_mfp_posted_at || order.updated_at,
+            event_type: 'production_completed',
+            sage_code: formulation?.sage_code || '—',
+            sage_tx_code: 'MFMF',
+            quantity: netKg,
+            warehouse_id: 19,
+            warehouse_code: 'PD',
+            reference: order.batch_number,
+            description: order.sage_mfp_description || formulation?.name || 'Native Sage manufacture',
+          };
+        });
+
+    setStock(mappedStock);
+    setMovements(fallbackMoves);
     setLoading(false);
   };
 

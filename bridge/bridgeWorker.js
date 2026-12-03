@@ -143,11 +143,35 @@ async function verifySdkConnection() {
   throw lastError;
 }
 
+let nextFgSyncOffset = 0;
+
 async function queueSageStockSync(itemCodes, reason, options = {}) {
   const run = stockSyncQueue.catch(() => undefined).then(async () => {
     const result = await syncSageStock(itemCodes, options);
     console.log(`  Sage stock sync (${reason}): ${result.synced} warehouse balance(s) refreshed for ${result.materialCount} material(s)`);
     if (result.failures.length) console.warn(`  Sage stock sync warnings: ${result.failures.slice(0, 3).join('; ')}`);
+    if (!itemCodes?.length && !options?.warehouseCodes && !options?.fullSync) {
+      try {
+        const { data: fgRows, error: fgError } = await supabase
+          .from('formulations')
+          .select('sage_code')
+          .eq('status', 'active')
+          .not('sage_code', 'is', null)
+          .order('sage_code');
+        if (!fgError && fgRows?.length) {
+          const uniqueCodes = [...new Set(fgRows.map((row) => String(row.sage_code || '').trim().toUpperCase()).filter(Boolean))];
+          const fgBatchSize = 25;
+          const batchCodes = uniqueCodes.slice(nextFgSyncOffset, nextFgSyncOffset + fgBatchSize);
+          nextFgSyncOffset = nextFgSyncOffset + fgBatchSize >= uniqueCodes.length ? 0 : nextFgSyncOffset + fgBatchSize;
+          if (batchCodes.length) {
+            const fgResult = await syncFinishedGoodsStock(batchCodes, ['PD', 'DEB']);
+            console.log(`  Sage FG stock sync (${reason}): ${fgResult.synced} warehouse balance(s) refreshed for ${fgResult.formulationCount} formulation(s)`);
+          }
+        }
+      } catch (fgErr) {
+        console.warn(`  Sage FG stock sync warning: ${fgErr.message}`);
+      }
+    }
     return result;
   });
   stockSyncQueue = run.catch(() => undefined);
