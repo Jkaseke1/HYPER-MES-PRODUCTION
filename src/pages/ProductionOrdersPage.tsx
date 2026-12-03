@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Search, Eye, Play, Check, Package, CheckCircle2, Clock, RefreshCw, Layers, AlertCircle, AlertTriangle, ArrowRight, X, Factory, FileText, CalendarDays, ClipboardList, Activity, Radio, SquarePen } from 'lucide-react';
+import { Plus, Search, Eye, Play, Check, Package, CheckCircle2, Clock, RefreshCw, Layers, AlertCircle, AlertTriangle, ArrowRight, X, Factory, FileText, CalendarDays, ClipboardList, Activity, Radio, SquarePen, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
@@ -2046,6 +2046,49 @@ export default function ProductionOrdersPage() {
     await updateStatus('completed', lines);
   }
 
+  async function handleDeletePendingOrder() {
+    if (!selected) return;
+    if (!['pending', 'pending_finance'].includes(selected.status)) {
+      setWorkflowError('Only Pending or Finance Review orders that have not posted to Sage can be deleted.');
+      return;
+    }
+    if (sageIssueStatus && ['success', 'processing'].includes(sageIssueStatus.status)) {
+      setWorkflowError('Cannot delete an order that is already posting or posted to Sage.');
+      return;
+    }
+    if (!window.confirm(`Delete ${selected.batch_number}? This cannot be undone.`)) return;
+
+    setSaving(true);
+    setWorkflowError(null);
+    try {
+      const orderId = selected.id;
+      await supabase.from('sage_manufacturing_attempts').delete().eq('production_order_id', orderId);
+      await supabase.from('sync_log').delete().eq('reference_id', orderId).eq('reference_type', 'production_orders');
+      await supabase.from('production_outputs').delete().eq('production_order_id', orderId);
+      await supabase.from('production_order_packaging').delete().eq('production_order_id', orderId);
+      await supabase.from('production_order_materials').delete().eq('production_order_id', orderId);
+      const { data: deletedRows, error: deleteError } = await supabase
+        .from('production_orders')
+        .delete()
+        .eq('id', orderId)
+        .in('status', ['pending', 'pending_finance'])
+        .select('id');
+
+      if (deleteError) throw deleteError;
+      if (!deletedRows || deletedRows.length === 0) {
+        throw new Error('Could not delete this order (permission denied or status already changed).');
+      }
+
+      toast.success(`Deleted ${selected.batch_number}`);
+      setSelected(null);
+      await fetchData();
+    } catch (err: any) {
+      setWorkflowError(err.message || 'Failed to delete production order.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   // Enforce workflow sequence (Issue 2)
   const updateStatus = async (status: string, pkgActuals: any[] = [], pkgNotes: string = '') => {
     if (!selected) return;
@@ -3419,6 +3462,17 @@ export default function ProductionOrdersPage() {
                   <span className="hidden md:inline-flex text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 px-3 py-1 rounded-lg">
                     Pending → Finance Review → Materials Issued → In Progress → Completed
                   </span>
+                  {(selected.status === 'pending' || selected.status === 'pending_finance') && (!sageIssueStatus || !['success', 'processing'].includes(sageIssueStatus.status)) && (
+                    <button
+                      onClick={handleDeletePendingOrder}
+                      disabled={saving || confirmingAction}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-all disabled:opacity-50"
+                      title="Delete unposted production order"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete Order
+                    </button>
+                  )}
                 </div>
                 {(selected.status === 'pending' || selected.status === 'pending_finance') && (
                   <div className="flex gap-2">
