@@ -65,17 +65,12 @@ const navGroups: NavGroup[] = [
       { to: '/weigh-bridge', icon: Scale, label: 'Weigh Bridge' },
       { to: '/inbound-transport', icon: Truck, label: 'Inbound Transport Costs' },
       { to: '/goods-received', icon: PackageCheck, label: 'Goods Received (GRN)' },
-      { to: '/quality-inspection', icon: ClipboardCheck, label: 'Quality Inspection' },
       { to: '/warehouse', icon: PackageIcon2, label: 'RM Warehouse' },
       { to: '/stock-take', icon: ClipboardList, label: 'Stock Take' },
       { to: '/material-transfer', icon: ArrowRightLeft, label: 'Material Transfer' },
       // Analytics
       { to: '/rm-stock-dashboard', icon: LayoutDashboard, label: 'Stock Dashboard (DRS)' },
       { to: '/reports/bulk-rm-position', icon: ClipboardList, label: 'Bulk RM Position' },
-      { to: '/rm-receipts-matrix', icon: PackageCheck, label: 'Monthly Receipts' },
-      { to: '/rm-issues-matrix', icon: ArrowRightLeft, label: 'Monthly Issues' },
-      { to: '/rm-history', icon: History, label: 'Historical Snapshots' },
-      { to: '/rm-prices', icon: DollarSign, label: 'RM Prices' },
     ],
   },
   {
@@ -94,7 +89,6 @@ const navGroups: NavGroup[] = [
       { to: '/production-warehouse', icon: Boxes, label: 'Production Warehouse' },
       { to: '/finished-goods', icon: Boxes, label: 'Finished Goods' },
       // Reporting
-      { to: '/shift-reports', icon: ClipboardType, label: 'Shift Reports' },
       { to: '/production-efficiency', icon: Gauge, label: 'Efficiency Dashboard' },
     ],
   },
