@@ -21,6 +21,29 @@ namespace SDK_Test
             public GLAccount InventoryAccount { get; set; }
         }
 
+        public static object LatestReference()
+        {
+            lock (SdkSession.OperationLock)
+            {
+                SdkSession.EnsureConnected();
+                if (DatabaseContext.DBConnection == null) SdkSession.Reconnect();
+                using (var cmd = new SqlCommand(
+                    "SELECT ISNULL(MAX(TRY_CAST(SUBSTRING(cProcessRefNumber, 4, 20) AS int)), 0) " +
+                    "FROM dbo._etblManufProcess WHERE cProcessRefNumber LIKE 'MFP[0-9]%';"))
+                {
+                    var latestNumber = Convert.ToInt32(DatabaseContext.ExecuteCommandScalar(cmd));
+                    return new
+                    {
+                        prefix = "MFP",
+                        latestNumber,
+                        nextNumber = latestNumber + 1,
+                        environment = SageRuntime.EnvironmentName,
+                        companyDatabase = SageRuntime.CompanyDatabase
+                    };
+                }
+            }
+        }
+
         public static object Run(ManufacturingProcessRequest request, bool commit, bool reserve)
         {
             var mode = reserve ? "reserve" : "complete";

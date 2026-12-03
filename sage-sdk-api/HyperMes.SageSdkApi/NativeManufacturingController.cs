@@ -7,6 +7,25 @@ namespace SDK_Test
     [RoutePrefix("api/v1/manufacturing-processes/native")]
     public class NativeManufacturingController : ApiController
     {
+        [HttpGet, Route("latest-reference")]
+        public IHttpActionResult LatestReference()
+        {
+            try
+            {
+                return Ok(NativeManufacturingService.LatestReference());
+            }
+            catch (Exception ex)
+            {
+                return Content(HttpStatusCode.BadRequest, new
+                {
+                    status = "failed",
+                    message = ex.Message,
+                    environment = SageRuntime.EnvironmentName,
+                    companyDatabase = SageRuntime.CompanyDatabase
+                });
+            }
+        }
+
         [HttpPost, Route("issue/validate")]
         public IHttpActionResult ValidateIssue(ManufacturingProcessRequest r) => Execute(r, false, true);
 

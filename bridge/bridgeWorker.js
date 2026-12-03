@@ -171,6 +171,33 @@ async function queueSageStockSync(itemCodes, reason, options = {}) {
       } catch (fgErr) {
         console.warn(`  Sage FG stock sync warning: ${fgErr.message}`);
       }
+      try {
+        const { manufacturingEndpoint } = require('./lib/manufacturingEndpoint');
+        const { requestJson } = require('./lib/manufacturingSdk');
+        const mfpEndpoint = manufacturingEndpoint('MFP000001');
+        const latest = await requestJson(`${mfpEndpoint}/api/v1/manufacturing-processes/native/latest-reference`);
+        const sageNext = Number(latest?.nextNumber);
+        if (Number.isInteger(sageNext) && sageNext >= 10403) {
+          const { data: seqRow, error: seqReadError } = await supabase
+            .from('batch_sequences')
+            .select('id, next_sequence')
+            .eq('prefix', 'MFP')
+            .eq('year', 0)
+            .maybeSingle();
+          if (!seqReadError && seqRow && sageNext > Number(seqRow.next_sequence || 0)) {
+            const { error: seqUpdateError } = await supabase
+              .from('batch_sequences')
+              .update({ next_sequence: sageNext, updated_at: new Date().toISOString() })
+              .eq('id', seqRow.id)
+              .lt('next_sequence', sageNext);
+            if (!seqUpdateError) {
+              console.log(`  Sage MFP sequence synced: batch_sequences bumped to ${sageNext} (Sage latest MFP${String(latest.latestNumber).padStart(6, '0')})`);
+            }
+          }
+        }
+      } catch (mfpErr) {
+        console.warn(`  Sage MFP sequence sync warning: ${mfpErr.message}`);
+      }
     }
     return result;
   });
