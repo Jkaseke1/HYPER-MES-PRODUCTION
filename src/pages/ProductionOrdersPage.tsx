@@ -3370,47 +3370,196 @@ export default function ProductionOrdersPage() {
       </Dialog>
 
       <Dialog open={showFinishedGoodsTransfer} onOpenChange={setShowFinishedGoodsTransfer}>
-        <DialogContent className="max-w-md p-0 overflow-hidden [&>button.absolute]:hidden">
-          <div className="bg-slate-950 px-5 py-4 text-white flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-extrabold">Transfer Finished Goods</h2>
-              <p className="text-xs text-slate-300 mt-0.5">Production (PD) to Dispatch (DEB)</p>
+        <DialogContent className="max-w-xl w-[95vw] p-0 overflow-hidden rounded-2xl border border-slate-800 shadow-2xl [&>button.absolute]:hidden">
+          <div className="relative overflow-hidden bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-6 py-4 text-white border-b border-slate-800">
+            <div className="pointer-events-none absolute -right-14 -top-14 h-36 w-36 rounded-full bg-teal-500/15 blur-2xl" />
+            <div className="relative flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 flex items-center justify-center shadow-lg shadow-teal-950/50 border border-white/15 shrink-0">
+                  <Truck className="w-5 h-5 text-white" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="border border-[#f39200]/70 bg-[#f39200]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#ffc36b]">
+                      FG Handover
+                    </span>
+                    <span className={`text-[11px] px-2 py-0.5 rounded-full border font-semibold ${
+                      financeTransferReview?.status === 'failed'
+                        ? 'bg-rose-500/20 text-rose-200 border-rose-400/30'
+                        : financeTransferReview
+                          ? 'bg-sky-500/20 text-sky-200 border-sky-400/30'
+                          : 'bg-white/10 text-emerald-300 border-white/15'
+                    }`}>
+                      {financeTransferReview?.status === 'failed'
+                        ? 'Retry Required'
+                        : financeTransferReview
+                          ? 'Step 2 · Finance Release'
+                          : 'Step 1 · Physical Count'}
+                    </span>
+                  </div>
+                  <h2 className="mt-1 text-lg font-extrabold tracking-tight text-white">Transfer Finished Goods</h2>
+                  <p className="text-xs text-slate-300 truncate">
+                    <span className="font-mono font-bold text-teal-300">{selected?.batch_number}</span>
+                    <span className="mx-1.5 text-slate-500">·</span>
+                    <span>{selected?.formulations?.name || 'Finished goods'}</span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowFinishedGoodsTransfer(false)}
+                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-rose-500/80 border border-white/15 flex items-center justify-center transition-colors shrink-0"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4 text-white" />
+              </button>
             </div>
-            <button onClick={() => setShowFinishedGoodsTransfer(false)} className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center" aria-label="Close">
-              <X className="w-4 h-4" />
-            </button>
+
+            {/* Route Strip */}
+            <div className="relative mt-3.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl border border-white/10 bg-black/20 px-3.5 py-2.5 text-xs">
+              <div className="min-w-0">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">From Source</span>
+                <span className="font-semibold text-white truncate block">Production <span className="font-mono text-teal-300">PD (19)</span></span>
+              </div>
+              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-teal-500/20 border border-teal-400/30 text-teal-300">
+                <ArrowRight className="w-3.5 h-3.5" />
+              </div>
+              <div className="min-w-0 text-right">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">To Destination</span>
+                <span className="font-semibold text-white truncate block">Dispatch <span className="font-mono text-emerald-300">DEB (17)</span></span>
+              </div>
+            </div>
           </div>
-          <div className="p-5 space-y-4">
-            <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-xs text-teal-950">
-              <div className="font-bold">{financeTransferReview?.status === 'failed' ? 'Finance retry review' : financeTransferReview ? 'Finance release review' : 'Production stock handover'}</div>
-              <p className="mt-1">{selected?.formulations?.name || 'Finished goods'} from <span className="font-mono font-bold">{selected?.batch_number}</span> moves only after the physical count is reconciled and Finance releases it.</p>
-            </div>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3"><span className="block text-slate-500">Production stock</span><strong>{Number(selected?.actual_qty || 0).toLocaleString()} kg</strong></div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3"><span className="block text-slate-500">Packed stock</span><strong>{Number(selected?.actual_bags || bagsFromKg(selected?.actual_qty || 0, selected?.unit_size)).toLocaleString()} bags</strong></div>
-            </div>
+
+          <div className="p-5 bg-slate-50/90 space-y-4">
+            {/* Production Stock Snapshot */}
             <div className="grid grid-cols-2 gap-3">
-              <div><label className={labelCls}>Physical kg for handover</label><input type="number" min="0.001" step="0.001" value={finishedGoodsTransferQty} onChange={(event) => setFinishedGoodsTransferQty(event.target.value)} className={inputCls} disabled={Boolean(financeTransferReview)} /></div>
-              <div><label className={labelCls}>Physical bag count</label><input type="number" min="0.001" step="0.001" value={finishedGoodsVerifiedBags} onChange={(event) => setFinishedGoodsVerifiedBags(event.target.value)} className={inputCls} disabled={Boolean(financeTransferReview)} /><p className="mt-1 text-[11px] text-slate-500">Expected: {bagsFromKg(Number(finishedGoodsTransferQty || 0), selected?.unit_size).toLocaleString()} bags</p></div>
+              <div className="rounded-xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs">
+                <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Production Stock</span>
+                <div className="mt-1 flex items-baseline gap-1.5">
+                  <strong className="text-lg font-extrabold text-slate-900 font-mono tabular-nums">
+                    {Number(selected?.actual_qty || 0).toLocaleString()}
+                  </strong>
+                  <span className="text-xs font-semibold text-slate-500">kg</span>
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs">
+                <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Packed Stock</span>
+                <div className="mt-1 flex items-baseline gap-1.5">
+                  <strong className="text-lg font-extrabold text-teal-700 font-mono tabular-nums">
+                    {Number(selected?.actual_bags || bagsFromKg(selected?.actual_qty || 0, selected?.unit_size)).toLocaleString()}
+                  </strong>
+                  <span className="text-xs font-semibold text-slate-500">
+                    {Number(selected?.actual_bags || bagsFromKg(selected?.actual_qty || 0, selected?.unit_size)) === 1 ? 'bag' : 'bags'}
+                  </span>
+                </div>
+              </div>
             </div>
-            <div><label className={labelCls}>Count-sheet, pallet, or variance reference</label><textarea value={finishedGoodsTransferNotes} onChange={(event) => setFinishedGoodsTransferNotes(event.target.value)} rows={2} className={inputCls} placeholder="Optional traceability note" disabled={Boolean(financeTransferReview)} /></div>
+
+            {/* Physical Handover Form Card */}
+            <div className="rounded-xl border border-slate-200/90 bg-white p-4 space-y-3.5 shadow-2xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className={labelCls}>Physical kg for handover</label>
+                  <input
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    value={finishedGoodsTransferQty}
+                    onChange={(event) => setFinishedGoodsTransferQty(event.target.value)}
+                    className={`${inputCls} font-mono font-bold tabular-nums disabled:bg-slate-50 disabled:text-slate-600`}
+                    disabled={Boolean(financeTransferReview)}
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Physical bag count</label>
+                  <input
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    value={finishedGoodsVerifiedBags}
+                    onChange={(event) => setFinishedGoodsVerifiedBags(event.target.value)}
+                    className={`${inputCls} font-mono font-bold tabular-nums disabled:bg-slate-50 disabled:text-slate-600`}
+                    disabled={Boolean(financeTransferReview)}
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+                    Expected: <strong className="font-semibold text-slate-700">{bagsFromKg(Number(finishedGoodsTransferQty || 0), selected?.unit_size).toLocaleString()}</strong> {bagsFromKg(Number(finishedGoodsTransferQty || 0), selected?.unit_size) === 1 ? 'bag' : 'bags'}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className={labelCls}>Count-sheet, pallet, or variance reference</label>
+                <textarea
+                  value={finishedGoodsTransferNotes}
+                  onChange={(event) => setFinishedGoodsTransferNotes(event.target.value)}
+                  rows={2}
+                  className={`${inputCls} resize-none disabled:bg-slate-50 disabled:text-slate-600`}
+                  placeholder="Optional traceability note (e.g. count sheet #, pallet ref, or variance reason)"
+                  disabled={Boolean(financeTransferReview)}
+                />
+              </div>
+            </div>
+
+            {/* Verification Confirmation */}
             {financeTransferReview ? (
-              <label className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs font-semibold text-blue-950 cursor-pointer">
-                <input type="checkbox" checked={financeTransferVerified} onChange={(event) => setFinanceTransferVerified(event.target.checked)} className="mt-0.5" />
-                <span>{financeTransferReview?.status === 'failed' ? 'Finance confirms the physical handover remains correct and authorizes a retry of the same Sage PD to DEB transfer.' : 'Finance confirms this physical handover agrees with the completed production quantity and authorizes Sage posting from PD to DEB.'}</span>
+              <label className="flex items-start gap-3 rounded-xl border border-sky-200 bg-sky-50/90 p-3.5 text-xs font-semibold text-sky-950 cursor-pointer hover:bg-sky-50 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={financeTransferVerified}
+                  onChange={(event) => setFinanceTransferVerified(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-sky-300 text-teal-600 focus:ring-teal-600"
+                />
+                <span className="leading-relaxed">
+                  {financeTransferReview?.status === 'failed'
+                    ? 'Finance confirms the physical handover remains correct and authorizes a retry of the same Sage PD to DEB transfer.'
+                    : 'Finance confirms this physical handover agrees with the completed production quantity and authorizes Sage posting from PD to DEB.'}
+                </span>
               </label>
             ) : (
-              <label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-950 cursor-pointer">
-                <input type="checkbox" checked={productionTransferVerified} onChange={(event) => setProductionTransferVerified(event.target.checked)} className="mt-0.5" />
-                <span>Production confirms the physical stock above is on hand in PD and ready for Finance verification.</span>
+              <label className="flex items-start gap-3 rounded-xl border border-amber-200/90 bg-amber-50/80 p-3.5 text-xs font-semibold text-amber-950 cursor-pointer hover:bg-amber-50 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={productionTransferVerified}
+                  onChange={(event) => setProductionTransferVerified(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-amber-300 text-teal-600 focus:ring-teal-600"
+                />
+                <span className="leading-relaxed">
+                  Production confirms the physical stock above is on hand in <span className="font-mono font-bold">PD</span> and ready for Finance verification before Sage posting.
+                </span>
               </label>
             )}
           </div>
-          <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
-            <button onClick={() => setShowFinishedGoodsTransfer(false)} disabled={finishedGoodsTransferSaving} className="px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg">Cancel</button>
-            <button onClick={financeTransferReview ? approveFinishedGoodsTransfer : finalizeProductionHandover} disabled={finishedGoodsTransferSaving || (financeTransferReview ? !financeTransferVerified : !productionTransferVerified)} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg disabled:opacity-50">
-              <ArrowRight className="w-4 h-4" /> {finishedGoodsTransferSaving ? 'Saving...' : financeTransferReview?.status === 'failed' ? 'Finance Approve & Retry Sage' : financeTransferReview ? 'Finance Approve & Queue Sage' : 'Finalize Production Handover'}
-            </button>
+
+          <div className="px-6 py-3.5 bg-white border-t border-slate-200 flex items-center justify-between gap-3">
+            <span className="text-[11px] font-medium text-slate-400 hidden sm:inline">
+              Sage WTrf · PD → DEB
+            </span>
+            <div className="flex items-center gap-2.5 ml-auto">
+              <button
+                type="button"
+                onClick={() => setShowFinishedGoodsTransfer(false)}
+                disabled={finishedGoodsTransferSaving}
+                className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={financeTransferReview ? approveFinishedGoodsTransfer : finalizeProductionHandover}
+                disabled={finishedGoodsTransferSaving || (financeTransferReview ? !financeTransferVerified : !productionTransferVerified)}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-teal-600 hover:bg-teal-700 rounded-xl shadow-sm transition-colors disabled:opacity-50"
+              >
+                <ArrowRight className="w-4 h-4" />
+                {finishedGoodsTransferSaving
+                  ? 'Saving...'
+                  : financeTransferReview?.status === 'failed'
+                    ? 'Finance Approve & Retry Sage'
+                    : financeTransferReview
+                      ? 'Finance Approve & Queue Sage'
+                      : 'Finalize Production Handover'}
+              </button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
