@@ -2163,22 +2163,11 @@ export default function ProductionOrdersPage() {
     setWorkflowError(null);
     try {
       const orderId = selected.id;
-      await supabase.from('sage_manufacturing_attempts').delete().eq('production_order_id', orderId);
-      await supabase.from('sync_log').delete().eq('reference_id', orderId).eq('reference_type', 'production_orders');
-      await supabase.from('production_outputs').delete().eq('production_order_id', orderId);
-      await supabase.from('production_order_packaging').delete().eq('production_order_id', orderId);
-      await supabase.from('production_order_materials').delete().eq('production_order_id', orderId);
-      const { data: deletedRows, error: deleteError } = await supabase
-        .from('production_orders')
-        .delete()
-        .eq('id', orderId)
-        .in('status', ['pending', 'pending_finance'])
-        .select('id');
+      const { error: deleteError } = await supabase.rpc('delete_unposted_production_order', {
+        p_order_id: orderId,
+      });
 
       if (deleteError) throw deleteError;
-      if (!deletedRows || deletedRows.length === 0) {
-        throw new Error('Could not delete this order (permission denied or status already changed).');
-      }
 
       toast.success(`Deleted ${selected.batch_number}`);
       setShowDetail(false);
