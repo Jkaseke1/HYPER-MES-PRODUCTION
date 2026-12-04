@@ -1,13 +1,16 @@
 import { DragEvent, FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CustomerHealthDashboard from '../components/crm/CustomerHealthDashboard';
 import { buildRhythms, internationalPhone, reorderMessage, reorderReminders, smsLink, whatsappLink, type ReorderReminder, type Rhythm } from '../lib/crmReorder';
-import { Activity, AlertTriangle, CalendarDays, GripVertical, ListChecks, Mail, MapPin, Phone, Plus, RefreshCw, Search, Target, TrendingUp, Truck, UserRound, Users, X } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowRight, BadgeDollarSign, CalendarDays, CheckCircle2, FileText, GripVertical, ListChecks, Mail, MapPin, MessageSquare, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Target, Trash2, TrendingUp, Truck, UserRound, Users, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 
-type Tab = 'pipeline' | 'overview' | 'customers' | 'activities' | 'issues';
-type Customer = { id:string; legal_name:string; trading_name:string|null; sage_customer_code:string|null; segment:string; status:string; health_status:string; area:string|null; primary_contact_name:string|null; primary_email:string|null; primary_phone:string|null; account_balance:number|null; on_hold:boolean; next_action:string|null; physical_address:string|null; delivery_address:string|null; account_owner:string|null };
+type Tab = 'overview' | 'quotations' | 'pipeline' | 'customers' | 'debtors' | 'activities' | 'issues';
+type Customer = { id:string; legal_name:string; trading_name:string|null; sage_customer_code:string|null; segment:string; lifecycle_stage:string|null; status:string; health_status:string; area:string|null; primary_contact_name:string|null; primary_email:string|null; primary_phone:string|null; account_balance:number|null; credit_limit:number|null; payment_terms:string|null; on_hold:boolean; next_action:string|null; physical_address:string|null; delivery_address:string|null; account_owner:string|null; sage_rep_name:string|null; last_purchase_at:string|null };
+type QuoteLine = { formulation_id:string|null; item_code:string; description:string; quantity:number; unit_price:number; discount_pct:number; line_total:number };
+type Quotation = { id:string; quote_number:string; revision:number; customer_id:string; rep_id:string|null; rep_name:string|null; status:string; credit_check_status:string; credit_override_reason:string|null; discount_pct:number; subtotal:number; discount_amount:number; total_amount:number; valid_until:string|null; notes:string|null; lines:QuoteLine[]; opportunity_id:string|null; created_at:string };
+type ProductOption = { id:string; code:string; name:string; sage_code:string|null };
 type CustomerSale = { invoice_date:string; sage_customer_code:string; sage_customer_name:string; sales_channel:'hq_invoiced'|'branch_pos'; document_count:number; total_sales_amount:number };
 type Stage = { id:string; name:string; stage_order:number; probability:number; stage_type:string };
 type Opportunity = { id:string; customer_id:string|null; title:string; product_interest:string|null; stage_id:string|null; estimated_value:number|null; expected_close_date:string|null; status:string; probability:number|null };
@@ -42,25 +45,28 @@ async function loadAllCustomerSales(){
  }
 }
 
-export default function CRMPage(){
- const {user}=useAuth(); const [tab,setTab]=useState<Tab>('overview'); const [customers,setCustomers]=useState<Customer[]>([]); const [sales,setSales]=useState<CustomerSale[]>([]); const [stages,setStages]=useState<Stage[]>([]); const [opportunities,setOpportunities]=useState<Opportunity[]>([]); const [activities,setActivities]=useState<CrmActivity[]>([]); const [issues,setIssues]=useState<Issue[]>([]); const [loading,setLoading]=useState(true); const [query,setQuery]=useState(''); const [selected,setSelected]=useState<Customer|null>(null); const [modal,setModal]=useState<'deal'|'customer'|'issue'|null>(null); const [editingCustomerId,setEditingCustomerId]=useState<string|null>(null); const [deal,setDeal]=useState({title:'',customer_id:'',product_interest:'feed',stage_id:'',estimated_value:'',expected_close_date:''}); const [customer,setCustomer]=useState({legal_name:'',trading_name:'',sage_customer_code:'',segment:'commercial',primary_contact_name:'',primary_email:'',primary_phone:'',area:''}); const [issue,setIssue]=useState({customer_id:'',subject:'',issue_type:'complaint',severity:'medium',reference_number:'',due_date:''}); const [dealOrders,setDealOrders]=useState<DealOrder[]>([]); const [activityText,setActivityText]=useState(''); const [activityType,setActivityType]=useState('call'); const [activityDue,setActivityDue]=useState('');
+ export default function CRMPage(){
+ const {user,profile}=useAuth(); const [tab,setTab]=useState<Tab>('overview'); const [customers,setCustomers]=useState<Customer[]>([]); const [sales,setSales]=useState<CustomerSale[]>([]); const [stages,setStages]=useState<Stage[]>([]); const [opportunities,setOpportunities]=useState<Opportunity[]>([]); const [activities,setActivities]=useState<CrmActivity[]>([]); const [issues,setIssues]=useState<Issue[]>([]); const [quotations,setQuotations]=useState<Quotation[]>([]); const [products,setProducts]=useState<ProductOption[]>([]); const [loading,setLoading]=useState(true); const [query,setQuery]=useState(''); const [selected,setSelected]=useState<Customer|null>(null); const [modal,setModal]=useState<'deal'|'customer'|'issue'|'quote'|null>(null); const [editingCustomerId,setEditingCustomerId]=useState<string|null>(null); const [deal,setDeal]=useState({title:'',customer_id:'',product_interest:'feed',stage_id:'',estimated_value:'',expected_close_date:''}); const [customer,setCustomer]=useState({legal_name:'',trading_name:'',sage_customer_code:'',segment:'commercial',primary_contact_name:'',primary_email:'',primary_phone:'',area:'',credit_limit:'',payment_terms:'',on_hold:false}); const [issue,setIssue]=useState({customer_id:'',subject:'',issue_type:'complaint',severity:'medium',reference_number:'',due_date:''}); const [quoteForm,setQuoteForm]=useState({customer_id:'',valid_until:dayKey(new Date(Date.now()+7*86400000)),notes:'',override_reason:'',lines:[{formulation_id:'',item_code:'',description:'',quantity:1,unit_price:0,discount_pct:0}]}); const [dealOrders,setDealOrders]=useState<DealOrder[]>([]); const [activityText,setActivityText]=useState(''); const [activityType,setActivityType]=useState('call'); const [activityDue,setActivityDue]=useState('');
  const [salesStatus,setSalesStatus]=useState<'loading'|'ready'|'error'>('loading');
  const [recordsError,setRecordsError]=useState(false);
  const recordsRequest=useRef(0);
  const salesRequest=useRef(0);
+ const isFinanceOrAdmin=['admin','finance','accountant'].includes((profile?.role||'').toLowerCase());
 
  const load=useCallback(async()=>{
    const request=++recordsRequest.current;
    setLoading(true);
    setRecordsError(false);
    try {
-     const [customerRows,stageRows,dealRows,activityRows,issueRows,orderRows]=await Promise.all([
+     const [customerRows,stageRows,dealRows,activityRows,issueRows,orderRows,quoteRows,productRows]=await Promise.all([
        loadAllCustomers(),
        supabase.from('crm_pipeline_stages').select('*').eq('is_active',true).order('stage_order'),
        supabase.from('crm_opportunities').select('*').order('updated_at',{ascending:false}),
        supabase.from('crm_activities').select('*').or(`completed_at.is.null,completed_at.gte.${new Date(Date.now()-30*86400000).toISOString()}`).order('activity_date',{ascending:false}).limit(1000),
        supabase.from('crm_issues').select('*').order('created_at',{ascending:false}),
        supabase.from('dispatch_orders').select('id,dispatch_number,status,crm_opportunity_id').not('crm_opportunity_id','is',null),
+       supabase.from('crm_quotations').select('*').order('created_at',{ascending:false}),
+       supabase.from('formulations').select('id,code,name,sage_code').eq('status','active').order('name'),
      ]);
      if(request!==recordsRequest.current)return;
      const error=[stageRows,dealRows,activityRows,issueRows].find(result=>result.error)?.error;
@@ -71,6 +77,8 @@ export default function CRMPage(){
      setActivities((activityRows.data||[]) as CrmActivity[]);
      setIssues((issueRows.data||[]) as Issue[]);
      if(!orderRows.error)setDealOrders((orderRows.data||[]) as DealOrder[]);
+     if(!quoteRows.error)setQuotations((quoteRows.data||[]) as Quotation[]);
+     if(!productRows.error)setProducts((productRows.data||[]) as ProductOption[]);
    } catch {
      if(request===recordsRequest.current)setRecordsError(true);
    } finally {
@@ -115,8 +123,89 @@ export default function CRMPage(){
    return {activeBuyers:buyers.size,sales30:total};
  },[sales]);
  const saveDeal=async(e:FormEvent)=>{e.preventDefault();const {error}=await supabase.from('crm_opportunities').insert({...deal,customer_id:deal.customer_id||null,stage_id:deal.stage_id||stages[0]?.id||null,estimated_value:deal.estimated_value?Number(deal.estimated_value):null,created_by:user?.id});if(error)return toast.error(error.message);toast.success('Opportunity added');setModal(null);setDeal({title:'',customer_id:'',product_interest:'feed',stage_id:'',estimated_value:'',expected_close_date:''});load()};
- const startCustomer=(existing?:Customer)=>{setEditingCustomerId(existing?.id||null);setCustomer({legal_name:existing?.legal_name||'',trading_name:existing?.trading_name||'',sage_customer_code:existing?.sage_customer_code||'',segment:existing?.segment||'commercial',primary_contact_name:existing?.primary_contact_name||'',primary_email:existing?.primary_email||'',primary_phone:existing?.primary_phone||'',area:existing?.area||''});setModal('customer')};
- const saveCustomer=async(e:FormEvent)=>{e.preventDefault();const query=editingCustomerId?supabase.from('crm_customers').update(customer).eq('id',editingCustomerId):supabase.from('crm_customers').insert({...customer,created_by:user?.id});const {error}=await query;if(error)return toast.error(error.message);toast.success(editingCustomerId?'Customer updated':'Customer created');setModal(null);setEditingCustomerId(null);load()};
+ const startCustomer=(existing?:Customer)=>{setEditingCustomerId(existing?.id||null);setCustomer({legal_name:existing?.legal_name||'',trading_name:existing?.trading_name||'',sage_customer_code:existing?.sage_customer_code||'',segment:existing?.segment||'commercial',primary_contact_name:existing?.primary_contact_name||'',primary_email:existing?.primary_email||'',primary_phone:existing?.primary_phone||'',area:existing?.area||'',credit_limit:existing?.credit_limit!=null?String(existing.credit_limit):'',payment_terms:existing?.payment_terms||'',on_hold:Boolean(existing?.on_hold)});setModal('customer')};
+ const saveCustomer=async(e:FormEvent)=>{e.preventDefault();const payload={legal_name:customer.legal_name,trading_name:customer.trading_name||null,sage_customer_code:customer.sage_customer_code||null,segment:customer.segment,primary_contact_name:customer.primary_contact_name||null,primary_email:customer.primary_email||null,primary_phone:customer.primary_phone||null,area:customer.area||null,...(isFinanceOrAdmin?{credit_limit:customer.credit_limit!==''?Number(customer.credit_limit):null,payment_terms:customer.payment_terms||null,on_hold:customer.on_hold}:{})};const query=editingCustomerId?supabase.from('crm_customers').update(payload).eq('id',editingCustomerId):supabase.from('crm_customers').insert({...payload,created_by:user?.id});const {error}=await query;if(error)return toast.error(error.message);toast.success(editingCustomerId?'Customer updated':'Customer created');setModal(null);setEditingCustomerId(null);load()};
+ const openQuoteModal=()=>{setQuoteForm({customer_id:'',valid_until:dayKey(new Date(Date.now()+7*86400000)),notes:'',override_reason:'',lines:[{formulation_id:'',item_code:'',description:'',quantity:1,unit_price:0,discount_pct:0}]});setModal('quote')};
+ const saveQuote=async(e:FormEvent)=>{
+   e.preventDefault();
+   if(!quoteForm.customer_id)return toast.error('Select a customer');
+   const validLines=quoteForm.lines.filter(l=>(l.formulation_id||l.description.trim())&&Number(l.quantity)>0&&Number(l.unit_price)>0).map(l=>{
+     const gross=Number(l.quantity)*Number(l.unit_price);
+     const disc=Math.max(0,Math.min(100,Number(l.discount_pct||0)));
+     return {...l,formulation_id:l.formulation_id||null,quantity:Number(l.quantity),unit_price:Number(l.unit_price),discount_pct:disc,line_total:Math.round(gross*(1-disc/100)*100)/100};
+   });
+   if(!validLines.length)return toast.error('Add at least one product line with quantity and unit price');
+   const cust=customers.find(c=>c.id===quoteForm.customer_id);
+   const subtotal=validLines.reduce((s,l)=>s+l.quantity*l.unit_price,0);
+   const totalAmount=validLines.reduce((s,l)=>s+l.line_total,0);
+   const discountAmount=Math.round((subtotal-totalAmount)*100)/100;
+   const maxDiscPct=Math.max(...validLines.map(l=>l.discount_pct),0);
+   const bal=Number(cust?.account_balance||0);
+   const lim=cust?.credit_limit!=null?Number(cust.credit_limit):null;
+   const creditBlocked=Boolean(cust?.on_hold)||(lim!==null&&lim>0&&(bal+totalAmount)>lim);
+   const needsApproval=creditBlocked||maxDiscPct>5;
+   const quoteNumber=`QT-${new Date().toISOString().slice(2,10).replaceAll('-','')}-${String(Math.floor(100+Math.random()*900))}`;
+   const {error}=await supabase.from('crm_quotations').insert({
+     quote_number:quoteNumber,
+     customer_id:quoteForm.customer_id,
+     rep_id:user?.id||null,
+     rep_name:profile?.full_name||user?.email?.split('@')[0]||'Rep',
+     status:needsApproval?'pending_credit_approval':'approved',
+     credit_check_status:creditBlocked?'blocked':maxDiscPct>5?'discount_review':'passed',
+     credit_override_reason:quoteForm.override_reason.trim()||null,
+     discount_pct:maxDiscPct,
+     subtotal:Math.round(subtotal*100)/100,
+     discount_amount:discountAmount,
+     total_amount:Math.round(totalAmount*100)/100,
+     valid_until:quoteForm.valid_until||null,
+     notes:quoteForm.notes.trim()||null,
+     lines:validLines,
+   });
+   if(error)return toast.error(error.message);
+   toast.success(needsApproval?`Quotation ${quoteNumber} saved — flagged for Finance/Credit approval`:`Quotation ${quoteNumber} approved`);
+   setModal(null);load();
+ };
+ const approveQuote=async(q:Quotation,withOverride=false)=>{
+   if(!isFinanceOrAdmin)return toast.error('Only Finance or Admin can approve credit/discount exceptions');
+   const reason=withOverride?(window.prompt('Enter Finance credit override reason (logged in audit trail):')||'').trim():null;
+   if(withOverride&&!reason)return;
+   const {error}=await supabase.from('crm_quotations').update({
+     status:'approved',
+     credit_check_status:withOverride?'override_approved':'passed',
+     credit_override_by:withOverride?user?.id||null:null,
+     credit_override_reason:reason||q.credit_override_reason,
+     approved_by:user?.id||null,
+     approved_at:new Date().toISOString(),
+   }).eq('id',q.id);
+   if(error)return toast.error(error.message);
+   toast.success(`Quotation ${q.quote_number} approved`);
+   load();
+ };
+ const convertQuoteToOrder=async(q:Quotation)=>{
+   const cust=customers.find(c=>c.id===q.customer_id);
+   if(cust?.on_hold)return toast.error('Account is On Hold — Finance override required before converting to order');
+   const wonStage=stages.find(s=>s.stage_type==='won')||stages[stages.length-1];
+   const {data:opp,error:oppErr}=await supabase.from('crm_opportunities').insert({
+     title:`${q.quote_number} · ${cust?.trading_name||cust?.legal_name||'Order'}`,
+     customer_id:q.customer_id,
+     product_interest:'feed',
+     stage_id:wonStage?.id||null,
+     estimated_value:q.total_amount,
+     status:wonStage?.stage_type==='won'?'won':'open',
+     probability:wonStage?.probability??100,
+     created_by:user?.id,
+   }).select('id').single();
+   if(oppErr)return toast.error(oppErr.message);
+   const {error:qErr}=await supabase.from('crm_quotations').update({status:'converted',opportunity_id:opp?.id||null}).eq('id',q.id);
+   if(qErr)return toast.error(qErr.message);
+   toast.success(`Converted ${q.quote_number} to Sales Order / Pipeline`);
+   load();
+ };
+ const notifyManagement=(c:Customer,message:string,channel:'whatsapp'|'sms')=>{
+   const phone=internationalPhone(c.primary_phone)||'';
+   const url=channel==='whatsapp'?`https://wa.me/${phone.replace(/[^\d]/g,'')}?text=${encodeURIComponent(message)}`:`sms:${phone}?body=${encodeURIComponent(message)}`;
+   window.open(url,'_blank','noopener');
+ };
  const saveIssue=async(e:FormEvent)=>{e.preventDefault();const {error}=await supabase.from('crm_issues').insert({...issue,customer_id:issue.customer_id||null,created_by:user?.id});if(error)return toast.error(error.message);toast.success('Issue logged');setModal(null);load()};
  const move=async(o:Opportunity,s:Stage)=>{const status=s.stage_type==='won'?'won':s.stage_type==='lost'?'lost':'open';const {error}=await supabase.from('crm_opportunities').update({stage_id:s.id,status,probability:s.probability}).eq('id',o.id);if(error)toast.error(error.message);else{toast.success(`Moved to ${s.name}`);load()}};
  const resolve=async(i:Issue)=>{const {error}=await supabase.from('crm_issues').update({status:'resolved',resolved_at:new Date().toISOString()}).eq('id',i.id);if(error)toast.error(error.message);else load()};
@@ -150,15 +239,16 @@ export default function CRMPage(){
    <div className="relative flex flex-wrap items-start justify-between gap-4 px-5 py-5 lg:px-6">
      <div>
        <div className="flex flex-wrap items-center gap-2">
-         <span className="border border-[#f39200]/70 bg-[#f39200]/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#ffc36b]">Customer Relationship</span>
-         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300"><span className="h-2 w-2 rounded-full bg-emerald-400"/>Sage sales connected</span>
+         <span className="border border-[#f39200]/70 bg-[#f39200]/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#ffc36b]">Order-to-Cash CRM</span>
+         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300"><span className="h-2 w-2 rounded-full bg-emerald-400"/>Sage sales & credit connected</span>
        </div>
-       <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white">CRM Workspace</h1>
-       <p className="mt-1 max-w-2xl text-xs sm:text-sm text-slate-300">Track customer buying health, sales pipeline, reorder follow-ups, and service recovery.</p>
+       <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white">CRM & Order-to-Cash Workspace</h1>
+       <p className="mt-1 max-w-2xl text-xs sm:text-sm text-slate-300">Manage leads, quotations, credit control, sales orders, dispatch tracking, and real-time debtors.</p>
      </div>
      <div className="flex flex-wrap gap-2">
        <button onClick={refresh} disabled={loading || salesStatus==='loading'} className="inline-flex disabled:opacity-60 items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition-colors"><RefreshCw className={`h-4 w-4 ${loading||salesStatus==='loading'?'animate-spin':''}`}/>Refresh</button>
-       <button onClick={()=>setModal('deal')} className="inline-flex items-center gap-2 rounded-lg bg-teal-500 px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-950 hover:bg-teal-400 transition-colors shadow-sm"><Plus className="h-4 w-4"/>New opportunity</button>
+       <button onClick={openQuoteModal} className="inline-flex items-center gap-2 rounded-lg bg-teal-500 px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-950 hover:bg-teal-400 transition-colors shadow-sm"><FileText className="h-4 w-4"/>New quotation</button>
+       <button onClick={()=>setModal('deal')} className="inline-flex items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-bold text-white hover:bg-white/15 transition-colors"><Plus className="h-4 w-4"/>New deal</button>
        <button onClick={()=>startCustomer()} className="inline-flex items-center gap-2 rounded-lg bg-[#f39200] px-3.5 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#e08500] transition-colors shadow-sm"><Users className="h-4 w-4"/>New customer</button>
      </div>
    </div>
@@ -169,15 +259,91 @@ export default function CRMPage(){
      <HeaderMetric title="Actions due" value={loading||recordsError?'—':actionCount} sub={`${myDue} assigned / reorder due`}/>
    </div>
  </section>
- <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/90 bg-slate-100/80 p-1.5">{nav('overview','Customer health',<TrendingUp className="h-4 w-4"/>)}{nav('pipeline','Pipeline',<Target className="h-4 w-4"/>,open.length)}{nav('customers','Customers',<Users className="h-4 w-4"/>,customers.length)}{nav('activities','Follow-ups',<ListChecks className="h-4 w-4"/>,myDue)}{nav('issues','Issues & service',<AlertTriangle className="h-4 w-4"/>,actionCount)}</div>
+ <div className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 shadow-2xs">
+   {[
+     ['Lead / Prospect', customers.filter(c=>['lead','prospect'].includes((c.lifecycle_stage||'').toLowerCase())||c.segment==='prospect').length],
+     ['Customers', customers.length],
+     ['Quotations', quotations.length],
+     ['Sales Orders', opportunities.filter(o=>o.status==='won'||o.status==='open').length],
+     ['Dispatched', dealOrders.length],
+     ['Debtors', customers.filter(c=>Number(c.account_balance||0)>0).length],
+   ].map(([lbl,cnt],idx,arr)=><span key={String(lbl)} className="inline-flex items-center gap-1.5 shrink-0">
+     <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-800 font-bold tabular-nums">{lbl} <span className="text-teal-700">({cnt})</span></span>
+     {idx<arr.length-1&&<ArrowRight className="h-3 w-3 text-slate-300 shrink-0"/>}
+   </span>)}
+ </div>
+ <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/90 bg-slate-100/80 p-1.5">{nav('overview','Customer health',<TrendingUp className="h-4 w-4"/>)}{nav('quotations','Quotations',<FileText className="h-4 w-4"/>,quotations.filter(q=>q.status==='pending_credit_approval').length||quotations.length)}{nav('pipeline','Pipeline',<Target className="h-4 w-4"/>,open.length)}{nav('customers','Customers',<Users className="h-4 w-4"/>,customers.length)}{nav('debtors','Debtors & credit',<BadgeDollarSign className="h-4 w-4"/>,customers.filter(c=>c.on_hold||(c.credit_limit&&Number(c.account_balance||0)>Number(c.credit_limit))).length)}{nav('activities','Follow-ups',<ListChecks className="h-4 w-4"/>,myDue)}{nav('issues','Issues & service',<AlertTriangle className="h-4 w-4"/>,actionCount)}</div>
  {recordsError&&<div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"><span>CRM records could not be refreshed.</span><button onClick={load} className="font-semibold underline">Retry records</button></div>}
  {salesStatus==='error'&&<div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span>Sales history could not be refreshed.</span><button onClick={loadSales} className="font-semibold underline">Retry sales</button></div>}
+ {tab==='quotations'&&<QuotationsBoard quotations={quotations} customers={customers} name={name} isFinanceOrAdmin={isFinanceOrAdmin} onNew={openQuoteModal} onApprove={approveQuote} onConvert={convertQuoteToOrder} onSelectCustomer={setSelected} onNotify={notifyManagement}/>}
+ {tab==='debtors'&&<DebtorsMonitor customers={customers} onSelect={setSelected} onNotify={notifyManagement}/>}
  {tab==='pipeline'&&<PipelineBoard stages={stages} opportunities={opportunities} dealOrders={dealOrders} query={query} setQuery={setQuery} name={name} loading={loading} onMove={move} onAdd={()=>setModal('deal')}/>} {tab==='overview'&&(salesStatus==='loading'&&!sales.length
    ? <section aria-busy="true" className="rounded-xl border border-slate-200 bg-white p-5"><p role="status" className="text-sm font-semibold text-slate-700">Loading sales history…</p><div aria-hidden="true" className="mt-4 grid gap-3 sm:grid-cols-3">{[0,1,2].map(i=><div key={i} className="h-20 rounded-lg bg-slate-100 motion-safe:animate-pulse"/>)}</div></section>
    : (salesStatus!=='error'||sales.length>0)&&<CustomerHealthDashboard customers={customers} sales={sales} onSelect={setSelected}/>)} {tab==='customers'&&<Customers customers={customers} onSelect={setSelected}/>} {tab==='activities'&&<ActivityList activities={activities} customers={customers} reminders={reminders} myReminders={myReminders} userId={user?.id} today={today} onSelect={setSelected} onDone={completeActivity} onReminder={handleReminder}/>} {tab==='issues'&&<Issues issues={issues} name={name} onResolve={resolve} onAdd={()=>setModal('issue')}/>}
  {selected&&<Drawer customer={selected} salesSummary={selectedSales} opportunities={opportunities.filter(x=>x.customer_id===selected.id)} activities={activities.filter(x=>x.customer_id===selected.id)} issues={issues.filter(x=>x.customer_id===selected.id&&!['resolved','closed'].includes(x.status))} onClose={()=>setSelected(null)} onEdit={()=>startCustomer(selected)} activityText={activityText} setActivityText={setActivityText} activityType={activityType} setActivityType={setActivityType} activityDue={activityDue} setActivityDue={setActivityDue} onActivity={addActivity} onDone={completeActivity} rhythm={rhythmFor(selected)} onReminder={handleReminder}/>}
  {modal==='deal'&&<Modal title="New opportunity" close={()=>setModal(null)}><form onSubmit={saveDeal} className="space-y-4"><Input title="Opportunity title *" value={deal.title} set={v=>setDeal({...deal,title:v})}/><Select title="Customer" value={deal.customer_id} set={v=>setDeal({...deal,customer_id:v})} options={[['','Select customer'],...customers.map(c=>[c.id,c.trading_name||c.legal_name])]} required/><div className="grid gap-4 md:grid-cols-2"><Select title="Product interest" value={deal.product_interest} set={v=>setDeal({...deal,product_interest:v})} options={[['feed','Feed'],['chicks','Chicks'],['feed_and_chicks','Feed + chicks'],['other','Other']]}/><Select title="Pipeline stage" value={deal.stage_id||stages[0]?.id||''} set={v=>setDeal({...deal,stage_id:v})} options={stages.map(s=>[s.id,s.name])}/><Input title="Estimated value" value={deal.estimated_value} set={v=>setDeal({...deal,estimated_value:v})} type="number"/><Input title="Expected close" value={deal.expected_close_date} set={v=>setDeal({...deal,expected_close_date:v})} type="date"/></div><Actions cancel={()=>setModal(null)}/></form></Modal>}
- {modal==='customer'&&<Modal title={editingCustomerId?'Edit customer':'New customer'} close={()=>setModal(null)}><form onSubmit={saveCustomer} className="grid gap-4 md:grid-cols-2"><Input title="Legal / registered name *" value={customer.legal_name} set={v=>setCustomer({...customer,legal_name:v})}/><Input title="Trading name" value={customer.trading_name} set={v=>setCustomer({...customer,trading_name:v})}/><Input title="Sage customer code" value={customer.sage_customer_code} set={v=>setCustomer({...customer,sage_customer_code:v})}/><Input title="Primary contact" value={customer.primary_contact_name} set={v=>setCustomer({...customer,primary_contact_name:v})}/><Input title="Email" value={customer.primary_email} set={v=>setCustomer({...customer,primary_email:v})} type="email"/><Input title="Phone" value={customer.primary_phone} set={v=>setCustomer({...customer,primary_phone:v})}/><Input title="Territory / area" value={customer.area} set={v=>setCustomer({...customer,area:v})}/><Select title="Segment" value={customer.segment} set={v=>setCustomer({...customer,segment:v})} options={['commercial','small_scale','dealer','prospect','institutional','other'].map(v=>[v,label(v)])}/><div className="md:col-span-2"><Actions cancel={()=>setModal(null)}/></div></form></Modal>}
+ {modal==='customer'&&<Modal title={editingCustomerId?'Edit customer':'New customer'} close={()=>setModal(null)}><form onSubmit={saveCustomer} className="grid gap-4 md:grid-cols-2"><Input title="Legal / registered name *" value={customer.legal_name} set={v=>setCustomer({...customer,legal_name:v})}/><Input title="Trading name" value={customer.trading_name} set={v=>setCustomer({...customer,trading_name:v})}/><Input title="Sage customer code" value={customer.sage_customer_code} set={v=>setCustomer({...customer,sage_customer_code:v})}/><Input title="Primary contact" value={customer.primary_contact_name} set={v=>setCustomer({...customer,primary_contact_name:v})}/><Input title="Email" value={customer.primary_email} set={v=>setCustomer({...customer,primary_email:v})} type="email"/><Input title="Phone" value={customer.primary_phone} set={v=>setCustomer({...customer,primary_phone:v})}/><Input title="Territory / area" value={customer.area} set={v=>setCustomer({...customer,area:v})}/><Select title="Segment" value={customer.segment} set={v=>setCustomer({...customer,segment:v})} options={['commercial','small_scale','dealer','prospect','institutional','other'].map(v=>[v,label(v)])}/>{isFinanceOrAdmin&&<><Input title="Credit limit" value={customer.credit_limit} set={v=>setCustomer({...customer,credit_limit:v})} type="number"/><Input title="Payment terms" value={customer.payment_terms} set={v=>setCustomer({...customer,payment_terms:v})}/><label className="md:col-span-2 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-bold text-rose-900 cursor-pointer"><input type="checkbox" checked={customer.on_hold} onChange={e=>setCustomer({...customer,on_hold:e.target.checked})}/>Account On Hold (blocks order conversion until Finance override)</label></>}<div className="md:col-span-2"><Actions cancel={()=>setModal(null)}/></div></form></Modal>}
+ {modal==='quote'&&(()=>{
+   const selectedCust=customers.find(c=>c.id===quoteForm.customer_id);
+   const subtotal=quoteForm.lines.reduce((s,l)=>s+Number(l.quantity||0)*Number(l.unit_price||0),0);
+   const total=quoteForm.lines.reduce((s,l)=>s+Number(l.quantity||0)*Number(l.unit_price||0)*(1-Math.max(0,Math.min(100,Number(l.discount_pct||0)))/100),0);
+   const maxDisc=Math.max(...quoteForm.lines.map(l=>Number(l.discount_pct||0)),0);
+   const bal=Number(selectedCust?.account_balance||0);
+   const lim=selectedCust?.credit_limit!=null?Number(selectedCust.credit_limit):null;
+   const overLimit=Boolean(selectedCust&&(selectedCust.on_hold||(lim!==null&&lim>0&&(bal+total)>lim)));
+   return <Modal title="New Sales Quotation" close={()=>setModal(null)}>
+     <form onSubmit={saveQuote} className="space-y-4">
+       <div className="grid gap-4 sm:grid-cols-2">
+         <Select title="Customer *" value={quoteForm.customer_id} set={v=>setQuoteForm({...quoteForm,customer_id:v})} options={[['','Select customer'],...customers.map(c=>[c.id,`${c.trading_name||c.legal_name}${c.sage_customer_code?` (${c.sage_customer_code})`:''}`])]} required/>
+         <Input title="Valid until" value={quoteForm.valid_until} set={v=>setQuoteForm({...quoteForm,valid_until:v})} type="date"/>
+       </div>
+       {selectedCust&&<div className={`rounded-xl border p-3 text-xs ${overLimit?'border-rose-300 bg-rose-50 text-rose-900':'border-emerald-200 bg-emerald-50/70 text-emerald-900'}`}>
+         <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+           <span className="inline-flex items-center gap-1.5">{overLimit?<ShieldAlert className="h-4 w-4 text-rose-600"/>:<ShieldCheck className="h-4 w-4 text-emerald-600"/>}Credit Control Validation</span>
+           <span>Balance: {amount(bal)} · Limit: {lim!=null?amount(lim):'Unlimited'}</span>
+         </div>
+         {overLimit&&<p className="mt-1">Flagged: {selectedCust.on_hold?'Customer is currently On Hold.':'Balance + Quote exceeds approved credit limit.'} Saving will queue for Finance approval.</p>}
+       </div>}
+       <div className="space-y-2">
+         <div className="flex items-center justify-between">
+           <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Product Lines (Standardized Pricing)</span>
+           <button type="button" onClick={()=>setQuoteForm({...quoteForm,lines:[...quoteForm.lines,{formulation_id:'',item_code:'',description:'',quantity:1,unit_price:0,discount_pct:0}]})} className="inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-bold text-teal-800 hover:bg-teal-100"><Plus className="h-3.5 w-3.5"/>Add line</button>
+         </div>
+         {quoteForm.lines.map((line,idx)=><div key={idx} className="grid grid-cols-12 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 items-end">
+           <div className="col-span-12 sm:col-span-5">
+             <label className="block text-[11px] font-semibold text-slate-500">Product</label>
+             <select value={line.formulation_id} onChange={e=>{const p=products.find(x=>x.id===e.target.value);const next=[...quoteForm.lines];next[idx]={...line,formulation_id:e.target.value,item_code:p?.sage_code||p?.code||'',description:p?.name||''};setQuoteForm({...quoteForm,lines:next})}} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs">
+               <option value="">Select product...</option>
+               {products.map(p=><option key={p.id} value={p.id}>{p.name} ({p.sage_code||p.code})</option>)}
+             </select>
+           </div>
+           <div className="col-span-4 sm:col-span-2">
+             <label className="block text-[11px] font-semibold text-slate-500">Qty</label>
+             <input type="number" min="0.01" step="0.01" value={line.quantity} onChange={e=>{const next=[...quoteForm.lines];next[idx]={...line,quantity:Number(e.target.value)};setQuoteForm({...quoteForm,lines:next})}} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-mono"/>
+           </div>
+           <div className="col-span-4 sm:col-span-2">
+             <label className="block text-[11px] font-semibold text-slate-500">Unit Price</label>
+             <input type="number" min="0" step="0.01" value={line.unit_price} onChange={e=>{const next=[...quoteForm.lines];next[idx]={...line,unit_price:Number(e.target.value)};setQuoteForm({...quoteForm,lines:next})}} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-mono"/>
+           </div>
+           <div className="col-span-3 sm:col-span-2">
+             <label className="block text-[11px] font-semibold text-slate-500">Disc %</label>
+             <input type="number" min="0" max="100" step="0.5" value={line.discount_pct} onChange={e=>{const next=[...quoteForm.lines];next[idx]={...line,discount_pct:Number(e.target.value)};setQuoteForm({...quoteForm,lines:next})}} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-mono"/>
+           </div>
+           <div className="col-span-1 flex justify-end">
+             <button type="button" disabled={quoteForm.lines.length===1} onClick={()=>setQuoteForm({...quoteForm,lines:quoteForm.lines.filter((_,i)=>i!==idx)})} className="rounded p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-30"><Trash2 className="h-3.5 w-3.5"/></button>
+           </div>
+         </div>)}
+       </div>
+       {maxDisc>5&&<p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">Discount exceeds 5% policy limit ({maxDisc}%) — Finance approval will be required.</p>}
+       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0c1b2a] px-4 py-3 text-white text-xs">
+         <span>Subtotal: <strong className="font-mono">{amount(subtotal)}</strong></span>
+         <span className="text-sm font-extrabold text-teal-300 font-mono">Quote Total: {amount(total)}</span>
+       </div>
+       <Input title="Notes / Override Justification" value={quoteForm.notes} set={v=>setQuoteForm({...quoteForm,notes:v})}/>
+       <Actions cancel={()=>setModal(null)}/>
+     </form>
+   </Modal>;
+ })()}
  {modal==='issue'&&<Modal title="Log customer issue" close={()=>setModal(null)}><form onSubmit={saveIssue} className="space-y-4"><Select title="Customer" value={issue.customer_id} set={v=>setIssue({...issue,customer_id:v})} options={[['','Select customer'],...customers.map(c=>[c.id,c.trading_name||c.legal_name])]} required/><Input title="Subject *" value={issue.subject} set={v=>setIssue({...issue,subject:v})}/><div className="grid gap-4 md:grid-cols-2"><Select title="Issue type" value={issue.issue_type} set={v=>setIssue({...issue,issue_type:v})} options={['complaint','delivery_failure','quality','credit','billing','stock_availability','other'].map(v=>[v,label(v)])}/><Select title="Severity" value={issue.severity} set={v=>setIssue({...issue,severity:v})} options={['low','medium','high','critical'].map(v=>[v,label(v)])}/><Input title="Reference number" value={issue.reference_number} set={v=>setIssue({...issue,reference_number:v})}/><Input title="Due date" value={issue.due_date} set={v=>setIssue({...issue,due_date:v})} type="date"/></div><Actions cancel={()=>setModal(null)}/></form></Modal>}
  </div>;
 }
@@ -451,6 +617,183 @@ function Drawer({customer,salesSummary,opportunities,activities,issues,onClose,o
  </div>
  {salesSummary&&<p className="mt-2 text-[11px] text-slate-500">Sage history: {salesSummary.docs90} invoice(s) in last 90 days · Last purchase {date(salesSummary.lastDate)}</p>}
  <div className="mt-5 space-y-2 text-sm text-slate-600">{customer.primary_contact_name&&<p className="flex gap-2"><UserRound className="h-4 w-4 text-slate-400"/>{customer.primary_contact_name}</p>}{customer.primary_phone&&<p className="flex gap-2"><Phone className="h-4 w-4 text-slate-400"/>{customer.primary_phone}</p>}{customer.primary_email&&<p className="flex gap-2"><Mail className="h-4 w-4 text-slate-400"/>{customer.primary_email}</p>}{customer.physical_address&&<p className="flex gap-2"><MapPin className="h-4 w-4 text-slate-400"/>{customer.physical_address}</p>}{customer.delivery_address&&<p className="flex gap-2"><Truck className="h-4 w-4 text-slate-400"/>Delivery: {customer.delivery_address}</p>}</div><Section title="Buying rhythm">{rhythm?<div className="flex flex-wrap items-center gap-3"><div className="min-w-0 flex-1"><p className="text-sm text-slate-700">{rhythmText(rhythm)}</p><p className={`mt-1 text-xs font-semibold ${rhythm.daysOverdue>=0?'text-emerald-700':'text-slate-500'}`}>{rhythm.daysOverdue>=0?`Reorder due${rhythm.daysOverdue>0?` · ${rhythm.daysOverdue} days late`:' today'}`:`Next order expected ${date(rhythm.expectedDate)}`} · {rhythm.purchases} purchases in Sage history</p></div><ReminderActions customer={customer} onReminder={onReminder}/></div>:<p className="text-sm text-slate-500">Not enough Sage invoice history to estimate a buying rhythm (needs 3 or more purchase days).</p>}</Section><Section title="Next action"><p className="text-sm text-slate-600">{customer.next_action||'No next action recorded.'}</p></Section><Section title="Opportunities">{opportunities.map(o=><div key={o.id} className="mt-2 border-l-2 border-teal-500 bg-slate-50 p-3"><div className="flex justify-between"><p className="text-sm font-semibold">{o.title}</p><span className="font-mono text-sm font-bold text-teal-700">{amount(o.estimated_value)}</span></div></div>)}{!opportunities.length&&<p className="text-sm text-slate-500">No opportunities.</p>}</Section><Section title="Log relationship activity"><form onSubmit={onActivity} className="space-y-2"><div className="flex gap-2"><select value={activityType} onChange={e=>setActivityType(e.target.value)} className="rounded-md border border-slate-200 bg-white px-2 py-2 text-sm">{activityTypes.map(t=><option key={t} value={t}>{label(t)}</option>)}</select><input value={activityText} onChange={e=>setActivityText(e.target.value)} placeholder="What happened or what to do next" className="min-w-0 flex-1 rounded-md border border-slate-200 px-3 py-2 text-sm"/></div><div className="flex items-center gap-2"><label className="flex flex-1 items-center gap-2 text-xs font-medium text-slate-500">Follow up on<input type="date" min={dayKey(new Date())} value={activityDue} onChange={e=>setActivityDue(e.target.value)} className="rounded-md border border-slate-200 px-2 py-1.5 text-sm text-slate-700"/></label><button className="rounded-md bg-[#0B1F36] px-3 py-2 text-sm font-bold text-white">{activityDue?'Set follow-up':'Log'}</button></div></form>{activities.slice(0,8).map(a=><div key={a.id} className="mt-2 flex gap-3 border-b border-slate-100 py-2"><Activity className={`mt-0.5 h-4 w-4 ${!a.completed_at&&a.due_date?'text-amber-600':'text-teal-600'}`}/><div className="min-w-0 flex-1"><p className="text-sm text-slate-800">{a.subject}</p><p className="text-xs text-slate-500">{label(a.activity_type||'note')} · {new Date(a.activity_date).toLocaleString()}{!a.completed_at&&a.due_date?` · due ${new Date(a.due_date).toLocaleDateString(undefined,{day:'numeric',month:'short'})}`:''}</p></div>{!a.completed_at&&a.due_date&&<button onClick={()=>onDone(a)} className="h-fit rounded-md border border-emerald-200 px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-50">Done</button>}</div>)}</Section><Section title="Open issues">{issues.map(i=><div key={i.id} className="mt-2 border-l-2 border-amber-400 bg-amber-50/50 p-3 text-sm"><p className="font-semibold">{i.subject}</p><p className="mt-1 text-xs text-slate-500">{label(i.issue_type)} · {label(i.status)}</p></div>)}{!issues.length&&<p className="text-sm text-slate-500">No open issues.</p>}</Section></div></aside></div>}
+function QuotationsBoard({quotations,customers,name,isFinanceOrAdmin,onNew,onApprove,onConvert,onSelectCustomer,onNotify}:{quotations:Quotation[];customers:Customer[];name:(id:string|null)=>string;isFinanceOrAdmin:boolean;onNew:()=>void;onApprove:(q:Quotation,withOverride?:boolean)=>void;onConvert:(q:Quotation)=>void;onSelectCustomer:(c:Customer)=>void;onNotify:(c:Customer,msg:string,ch:'whatsapp'|'sms')=>void}){
+ const [statusFilter,setStatusFilter]=useState('all');
+ const [qSearch,setQSearch]=useState('');
+ const total=quotations.length;
+ const converted=quotations.filter(q=>q.status==='converted').length;
+ const pendingCredit=quotations.filter(q=>q.status==='pending_credit_approval').length;
+ const convRate=total>0?Math.round((converted/total)*100):0;
+ const totalValue=quotations.reduce((s,q)=>s+Number(q.total_amount||0),0);
+ const repStats=useMemo(()=>{
+   const map=new Map<string,{rep:string;total:number;converted:number;value:number}>();
+   for(const q of quotations){
+     const rep=q.rep_name||'Unassigned';
+     const cur=map.get(rep)||{rep,total:0,converted:0,value:0};
+     cur.total+=1;
+     if(q.status==='converted')cur.converted+=1;
+     cur.value+=Number(q.total_amount||0);
+     map.set(rep,cur);
+   }
+   return [...map.values()].sort((a,b)=>b.value-a.value);
+ },[quotations]);
+ const filtered=quotations.filter(q=>{
+   if(statusFilter!=='all'&&q.status!==statusFilter)return false;
+   const term=qSearch.trim().toLowerCase();
+   if(!term)return true;
+   return [q.quote_number,name(q.customer_id),q.rep_name].join(' ').toLowerCase().includes(term);
+ });
+ const statusTone=(s:string)=>s==='converted'?'border-emerald-200 bg-emerald-50 text-emerald-700':s==='approved'?'border-teal-200 bg-teal-50 text-teal-800':s==='pending_credit_approval'?'border-rose-200 bg-rose-50 text-rose-700':'border-slate-200 bg-slate-100 text-slate-700';
+ return <div className="space-y-5">
+  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Quotations</p><p className="mt-1.5 text-2xl font-extrabold text-[#0c1b2a] tabular-nums">{total}</p><p className="mt-1 text-xs text-slate-500">Value: {amount(totalValue)}</p></div>
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Converted to Order</p><p className="mt-1.5 text-2xl font-extrabold text-emerald-700 tabular-nums">{converted}</p><p className="mt-1 text-xs text-slate-500">Direct quote-to-order</p></div>
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Conversion Rate</p><p className="mt-1.5 text-2xl font-extrabold text-teal-700 tabular-nums">{convRate}%</p><p className="mt-1 text-xs text-slate-500">Quotes won vs issued</p></div>
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Credit / Discount Hold</p><p className="mt-1.5 text-2xl font-extrabold text-rose-700 tabular-nums">{pendingCredit}</p><p className="mt-1 text-xs text-slate-500">Awaiting Finance review</p></div>
+  </div>
+  {repStats.length>0&&<section className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-3">Merchandiser & Rep Quotation Activity</h3>
+   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    {repStats.map(r=><div key={r.rep} className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3">
+     <p className="text-sm font-bold text-slate-900 truncate">{r.rep}</p>
+     <div className="mt-1.5 flex items-center justify-between text-xs text-slate-600">
+      <span>{r.total} quote{r.total===1?'':'s'} · {r.converted} won</span>
+      <span className="font-mono font-bold text-teal-700">{amount(r.value)}</span>
+     </div>
+    </div>)}
+   </div>
+  </section>}
+  <section className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+   <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-5 py-4">
+    <div><p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">Single source of truth</p><h2 className="mt-0.5 text-lg font-extrabold text-slate-900">Sales Quotations</h2></div>
+    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+     <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-700">
+      <option value="all">All statuses</option>
+      <option value="pending_credit_approval">Credit / Discount Hold</option>
+      <option value="approved">Approved</option>
+      <option value="converted">Converted to Order</option>
+     </select>
+     <div className="relative flex-1 sm:w-56"><Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"/><input value={qSearch} onChange={e=>setQSearch(e.target.value)} placeholder="Search quote # or rep..." className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-8 pr-3 text-xs outline-none focus:border-teal-600 focus:bg-white"/></div>
+     <button onClick={onNew} className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 px-3.5 py-2 text-xs font-bold text-white"><Plus className="h-4 w-4"/>New quotation</button>
+    </div>
+   </div>
+   <div className="hidden md:block overflow-x-auto">
+    <table className="w-full text-sm">
+     <thead className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500"><tr>{['Quote #','Customer','Rep','Total','Credit / Policy','Status','Actions'].map(h=><th key={h} className={`px-4 py-2.5 font-semibold ${h==='Total'?'text-right':'text-left'}`}>{h}</th>)}</tr></thead>
+     <tbody className="divide-y divide-slate-100">
+      {filtered.map(q=>{
+        const cust=customers.find(c=>c.id===q.customer_id);
+        return <tr key={q.id} className="hover:bg-slate-50/80">
+         <td className="px-4 py-2.5 font-mono text-xs font-bold text-slate-900">{q.quote_number}<span className="block text-[10px] font-normal text-slate-400">Rev {q.revision} · {q.lines?.length||0} line(s)</span></td>
+         <td className="px-4 py-2.5">{cust?<button onClick={()=>onSelectCustomer(cust)} className="font-semibold text-[#0B1F36] hover:text-teal-700 text-left">{name(q.customer_id)}</button>:name(q.customer_id)}</td>
+         <td className="px-4 py-2.5 text-xs text-slate-600">{q.rep_name||'Rep'}</td>
+         <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900 tabular-nums">{amount(q.total_amount)}{q.discount_pct>0&&<span className="block text-[10px] font-normal text-amber-700">-{q.discount_pct}% disc</span>}</td>
+         <td className="px-4 py-2.5 text-xs">{q.credit_check_status==='blocked'?<span className="text-rose-700 font-semibold">Credit Hold / Over Limit</span>:q.credit_check_status==='discount_review'?<span className="text-amber-700 font-semibold">Discount &gt;5%</span>:<span className="text-emerald-700 font-semibold">{label(q.credit_check_status||'passed')}</span>}</td>
+         <td className="px-4 py-2.5"><span className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold ${statusTone(q.status)}`}>{label(q.status)}</span></td>
+         <td className="px-4 py-2.5"><div className="flex flex-wrap gap-1.5">
+           {q.status==='pending_credit_approval'&&isFinanceOrAdmin&&<button onClick={()=>onApprove(q,q.credit_check_status==='blocked')} className="rounded-md bg-[#0c1b2a] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#16304b]">{q.credit_check_status==='blocked'?'Override & Approve':'Approve'}</button>}
+           {q.status==='approved'&&<button onClick={()=>onConvert(q)} className="rounded-md bg-teal-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-teal-700">Convert to Order</button>}
+           {cust&&<button onClick={()=>onNotify(cust,`Quotation ${q.quote_number} for ${cust.trading_name||cust.legal_name}: Total ${amount(q.total_amount)} (${label(q.status)}).`,'whatsapp')} className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100" title="Send via WhatsApp"><MessageSquare className="h-3.5 w-3.5"/></button>}
+         </div></td>
+        </tr>;
+      })}
+      {!filtered.length&&<tr><td colSpan={7} className="py-10 text-center text-sm text-slate-500">No quotations yet — click <strong>New quotation</strong> to create one.</td></tr>}
+     </tbody>
+    </table>
+   </div>
+   <div className="block md:hidden divide-y divide-slate-100">
+    {filtered.map(q=><div key={q.id} className="p-4 space-y-2">
+     <div className="flex items-start justify-between gap-2">
+      <div><p className="font-mono text-sm font-bold text-slate-900">{q.quote_number}</p><p className="text-xs text-slate-600">{name(q.customer_id)} · {q.rep_name||'Rep'}</p></div>
+      <div className="text-right"><p className="font-mono text-sm font-extrabold text-slate-900">{amount(q.total_amount)}</p><span className={`inline-flex rounded-md border px-2 py-0.5 text-[10px] font-semibold ${statusTone(q.status)}`}>{label(q.status)}</span></div>
+     </div>
+     <div className="flex flex-wrap gap-2 pt-1">
+      {q.status==='pending_credit_approval'&&isFinanceOrAdmin&&<button onClick={()=>onApprove(q,q.credit_check_status==='blocked')} className="rounded-md bg-[#0c1b2a] px-2.5 py-1 text-xs font-bold text-white">{q.credit_check_status==='blocked'?'Override & Approve':'Approve'}</button>}
+      {q.status==='approved'&&<button onClick={()=>onConvert(q)} className="rounded-md bg-teal-600 px-2.5 py-1 text-xs font-bold text-white">Convert to Order</button>}
+     </div>
+    </div>)}
+    {!filtered.length&&<div className="p-8 text-center text-xs text-slate-500">No quotations yet.</div>}
+   </div>
+  </section>
+ </div>;
+}
+
+function DebtorsMonitor({customers,onSelect,onNotify}:{customers:Customer[];onSelect:(c:Customer)=>void;onNotify:(c:Customer,msg:string,ch:'whatsapp'|'sms')=>void}){
+ const [filter,setFilter]=useState<'with_balance'|'over_limit'|'on_hold'|'all'>('with_balance');
+ const [q,setQ]=useState('');
+ const totalReceivables=customers.reduce((s,c)=>s+Math.max(0,Number(c.account_balance||0)),0);
+ const overLimitAccounts=customers.filter(c=>c.credit_limit!=null&&Number(c.credit_limit)>0&&Number(c.account_balance||0)>Number(c.credit_limit));
+ const onHoldAccounts=customers.filter(c=>c.on_hold);
+ const totalLimit=customers.reduce((s,c)=>s+Math.max(0,Number(c.credit_limit||0)),0);
+ const utilization=totalLimit>0?Math.round((totalReceivables/totalLimit)*100):0;
+ const visible=customers.filter(c=>{
+   const bal=Number(c.account_balance||0);
+   const lim=c.credit_limit!=null?Number(c.credit_limit):0;
+   if(filter==='with_balance'&&bal<=0)return false;
+   if(filter==='over_limit'&&!(lim>0&&bal>lim))return false;
+   if(filter==='on_hold'&&!c.on_hold)return false;
+   const term=q.trim().toLowerCase();
+   if(!term)return true;
+   return [c.legal_name,c.trading_name,c.sage_customer_code,c.sage_rep_name].join(' ').toLowerCase().includes(term);
+ }).sort((a,b)=>Number(b.account_balance||0)-Number(a.account_balance||0));
+ return <div className="space-y-5">
+  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Receivables</p><p className="mt-1.5 text-2xl font-extrabold text-[#0c1b2a] tabular-nums">{amount(totalReceivables)}</p><p className="mt-1 text-xs text-slate-500">Live Sage account balances</p></div>
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Over Credit Limit</p><p className="mt-1.5 text-2xl font-extrabold text-rose-700 tabular-nums">{overLimitAccounts.length}</p><p className="mt-1 text-xs text-slate-500">Flagged for Finance review</p></div>
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Accounts On Hold</p><p className="mt-1.5 text-2xl font-extrabold text-amber-700 tabular-nums">{onHoldAccounts.length}</p><p className="mt-1 text-xs text-slate-500">Blocked from new orders</p></div>
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Credit Utilization</p><p className="mt-1.5 text-2xl font-extrabold text-teal-700 tabular-nums">{utilization}%</p><p className="mt-1 text-xs text-slate-500">Of {amount(totalLimit)} approved limits</p></div>
+  </div>
+  <section className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+   <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-5 py-4">
+    <div><p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">Real-time debtors & credit control</p><h2 className="mt-0.5 text-lg font-extrabold text-slate-900">Debtors Ledger & Credit Limits</h2></div>
+    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+     <select value={filter} onChange={e=>setFilter(e.target.value as any)} className="h-9 rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-700">
+      <option value="with_balance">With Balance ({customers.filter(c=>Number(c.account_balance||0)>0).length})</option>
+      <option value="over_limit">Over Credit Limit ({overLimitAccounts.length})</option>
+      <option value="on_hold">On Hold ({onHoldAccounts.length})</option>
+      <option value="all">All Accounts ({customers.length})</option>
+     </select>
+     <div className="relative flex-1 sm:w-56"><Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search debtor, code, rep..." className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-8 pr-3 text-xs outline-none focus:border-teal-600 focus:bg-white"/></div>
+    </div>
+   </div>
+   <div className="hidden md:block overflow-x-auto">
+    <table className="w-full text-sm">
+     <thead className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500"><tr>{['Account','Terms / Rep','Balance','Credit Limit','Utilization','Status','Alert'].map(h=><th key={h} className={`px-4 py-2.5 font-semibold ${h==='Balance'||h==='Credit Limit'?'text-right':'text-left'}`}>{h}</th>)}</tr></thead>
+     <tbody className="divide-y divide-slate-100">
+      {visible.slice(0,100).map(c=>{
+        const bal=Number(c.account_balance||0);
+        const lim=c.credit_limit!=null?Number(c.credit_limit):0;
+        const pct=lim>0?Math.min(100,Math.round((bal/lim)*100)):0;
+        const isOver=lim>0&&bal>lim;
+        return <tr key={c.id} className="hover:bg-slate-50/80">
+         <td className="px-4 py-2.5"><button onClick={()=>onSelect(c)} className="font-semibold text-[#0B1F36] hover:text-teal-700 text-left">{c.trading_name||c.legal_name}</button><span className="block font-mono text-[11px] text-slate-500">{c.sage_customer_code||'—'}</span></td>
+         <td className="px-4 py-2.5 text-xs text-slate-600">{c.payment_terms||'—'}<span className="block text-[11px] text-slate-400">{c.sage_rep_name||'No rep'}</span></td>
+         <td className={`px-4 py-2.5 text-right font-mono font-bold tabular-nums ${isOver?'text-rose-700':'text-slate-900'}`}>{amount(bal)}</td>
+         <td className="px-4 py-2.5 text-right font-mono text-xs text-slate-600 tabular-nums">{lim>0?amount(lim):'—'}</td>
+         <td className="px-4 py-2.5 w-36">{lim>0?<div className="space-y-1"><div className="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full rounded-full ${isOver?'bg-rose-500':pct>80?'bg-amber-500':'bg-teal-500'}`} style={{width:`${pct}%`}}/></div><span className="text-[10px] font-semibold text-slate-500 tabular-nums">{pct}%</span></div>:<span className="text-xs text-slate-400">No limit</span>}</td>
+         <td className="px-4 py-2.5">{c.on_hold?<span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">On Hold</span>:isOver?<span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Over Limit</span>:<span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Active</span>}</td>
+         <td className="px-4 py-2.5"><div className="flex gap-1.5">
+           <button onClick={()=>onNotify(c,`Credit Alert: ${c.trading_name||c.legal_name} (${c.sage_customer_code||'N/A'}) balance is ${amount(bal)} against limit ${lim>0?amount(lim):'N/A'}.`,'whatsapp')} className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100" title="Send WhatsApp Alert">WA</button>
+           <button onClick={()=>onNotify(c,`Credit Alert: ${c.trading_name||c.legal_name} balance ${amount(bal)} (Limit ${lim>0?amount(lim):'N/A'}).`,'sms')} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50" title="Send SMS Alert">SMS</button>
+         </div></td>
+        </tr>;
+      })}
+      {!visible.length&&<tr><td colSpan={7} className="py-10 text-center text-sm text-slate-500">No debtor accounts match this filter.</td></tr>}
+     </tbody>
+    </table>
+   </div>
+   <div className="block md:hidden divide-y divide-slate-100">
+    {visible.slice(0,50).map(c=><div key={c.id} className="p-4 space-y-2">
+     <div className="flex items-start justify-between gap-2">
+      <button onClick={()=>onSelect(c)} className="text-left min-w-0"><p className="font-semibold text-sm text-slate-900 truncate">{c.trading_name||c.legal_name}</p><p className="text-xs font-mono text-slate-500">{c.sage_customer_code||'—'}</p></button>
+      <span className="font-mono text-sm font-extrabold text-slate-900 tabular-nums">{amount(c.account_balance)}</span>
+     </div>
+    </div>)}
+   </div>
+  </section>
+ </div>;
+}
+
 function HeaderMetric({title,value,sub}:{title:string;value:string|number;sub?:string}){return <div className="border-b border-white/10 px-5 py-4 last:border-b-0 sm:border-r lg:border-b-0 lg:last:border-r-0"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{title}</p><p className="mt-1.5 text-2xl font-extrabold tabular-nums text-white">{value}</p>{sub&&<p className="mt-0.5 text-xs text-slate-400">{sub}</p>}</div>}
 function Mini({title,value}:{title:string;value:string}){return <div className="rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{title}</p><p className="mt-1 font-bold text-sm text-slate-900 tabular-nums">{value}</p></div>}
 function Section({title,children}:{title:string;children:ReactNode}){return <section className="mt-7 border-t border-slate-200 pt-5"><h3 className="font-bold text-slate-900">{title}</h3><div className="mt-3">{children}</div></section>}
