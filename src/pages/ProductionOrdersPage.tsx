@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Search, Eye, Play, Check, Package, CheckCircle2, Clock, RefreshCw, Layers, AlertCircle, AlertTriangle, ArrowRight, X, Factory, FileText, CalendarDays, ClipboardList, Activity, Radio, SquarePen, Trash2 } from 'lucide-react';
+import { Plus, Search, Eye, Play, Check, Package, CheckCircle2, Clock, RefreshCw, Layers, AlertCircle, AlertTriangle, ArrowRight, X, Factory, FileText, CalendarDays, ClipboardList, Activity, Radio, SquarePen, Trash2, Minimize2, Maximize2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
@@ -197,6 +197,7 @@ export default function ProductionOrdersPage() {
   const [availablePackagingOptions, setAvailablePackagingOptions] = useState<{ code: string; name: string; packagingSkuId?: string | null }[]>([]);
   const [selectedPackagingCode, setSelectedPackagingCode] = useState<string>('');
   const [showPkgModal, setShowPkgModal] = useState(false);
+  const [minimizedModal, setMinimizedModal] = useState<'create' | 'detail' | null>(null);
   const [pkgBomItems, setPkgBomItems] = useState<any[]>([]);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState>({
     open: false,
@@ -822,6 +823,93 @@ export default function ProductionOrdersPage() {
     return <StatusBadge status={order.status} />;
   };
 
+  const renderRegisterStage = (order: ProductionOrder) => {
+    const transfer = finishedGoodsTransferStatuses[order.id];
+    const base = 'inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap';
+    if (order.status === 'completed') {
+      if (transfer?.status === 'posted') {
+        return <span className={`${base} border-emerald-200/90 bg-emerald-50/70 text-emerald-800`}>Transferred · DEB</span>;
+      }
+      if (transfer?.status === 'pending_finance') {
+        return <span className={`${base} border-amber-200/90 bg-amber-50/70 text-amber-800`}>Handover Review</span>;
+      }
+      if (transfer?.status === 'pending') {
+        return <span className={`${base} border-sky-200/90 bg-sky-50/70 text-sky-800`}>Transfer Queued</span>;
+      }
+      if (transfer?.status === 'failed') {
+        const errorMessage = transfer.sage_response?.message || 'Sage did not post the PD to DEB transfer.';
+        return <span className={`${base} border-rose-200/90 bg-rose-50/80 text-rose-800`} title={errorMessage}>Transfer Failed</span>;
+      }
+      return <span className={`${base} border-slate-200 bg-slate-100/80 text-slate-700`}>Completed · PD</span>;
+    }
+    if (order.status === 'pending') {
+      return <span className={`${base} border-amber-200/90 bg-amber-50/75 text-amber-800`}>Pending</span>;
+    }
+    if (order.status === 'pending_finance') {
+      return <span className={`${base} border-violet-200/90 bg-violet-50/75 text-violet-800`}>Finance Review</span>;
+    }
+    if (order.status === 'materials_issued') {
+      return <span className={`${base} border-sky-200/90 bg-sky-50/75 text-sky-800`}>Materials Issued</span>;
+    }
+    if (order.status === 'in_progress') {
+      return <span className={`${base} border-teal-200/90 bg-teal-50/75 text-teal-800`}>In Progress</span>;
+    }
+    return <StatusBadge status={order.status} />;
+  };
+
+  const renderRegisterSageSync = (order: ProductionOrder) => {
+    const status = sageIssueStatuses[order.id];
+    const mfpStatus = order.sage_mfp_posting_status;
+    if (status?.status === 'failed' || mfpStatus === 'warning') {
+      const reason = status?.error_details?.message || status?.message || 'Sage posting requires attention';
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-md border border-rose-200/90 bg-rose-50/80 px-2 py-0.5 text-xs font-semibold text-rose-700" title={reason}>
+          <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+          Failed
+        </span>
+      );
+    }
+    if (status?.status === 'processing') {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700">
+          <RefreshCw className="h-3 w-3 animate-spin text-amber-600" />
+          Posting
+        </span>
+      );
+    }
+    if (status?.status === 'pending') {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+          Pending
+        </span>
+      );
+    }
+    if (status?.status === 'success' || mfpStatus === 'posted') {
+      const reference = status?.sage_response?.materialIssue?.reference;
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700" title={reference ? `Posted to Sage (${reference})` : 'Posted to Sage'}>
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          Posted
+        </span>
+      );
+    }
+    if (['materials_issued', 'in_progress', 'completed'].includes(order.status)) {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+          Pending
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+        <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+        Not issued
+      </span>
+    );
+  };
+
   const selectedSageIssue = selected ? (sageIssueStatus || sageIssueStatuses[selected.id]) : null;
   const canStartProduction = selectedSageIssue?.status === 'success';
   useEffect(() => {
@@ -861,6 +949,7 @@ export default function ProductionOrdersPage() {
     setForm({ ...emptyForm, batch_number: batchNumber, planned_start: todayIso }); 
     setMaterials([]); 
     setWorkflowError(null);
+    setMinimizedModal(null);
     setShowCreate(true); 
   };
   const inputCls = 'w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-colors';
@@ -1148,9 +1237,20 @@ export default function ProductionOrdersPage() {
       }
 
       // BOM ingredients will be auto-loaded by the database trigger
-      setSaving(false); 
-      setShowCreate(false); 
-      fetchOrders();
+      setSaving(false);
+      setShowCreate(false);
+      setMinimizedModal(null);
+      await fetchOrders(true);
+      if (createdOrder?.id) {
+        const { data: fullOrder } = await supabase
+          .from('production_orders')
+          .select('*, creator:profiles!created_by(full_name, email), operator:profiles!operator_id(full_name, email), formulations(name, code, sage_code, batch_size, nominal_speed), machines(name, code)')
+          .eq('id', createdOrder.id)
+          .maybeSingle();
+        if (fullOrder) {
+          await openDetail(fullOrder as ProductionOrder);
+        }
+      }
     } catch (error: any) {
       console.error('Error creating order:', error);
       setWorkflowError(`Failed to create production order: ${error.message}`);
@@ -1479,6 +1579,7 @@ export default function ProductionOrdersPage() {
       overhead_cost: order.overhead_cost > 0 ? order.overhead_cost : autoOverhead,
     }));
     setWorkflowError(null);
+    setMinimizedModal(null);
     setShowDetail(true);
   };
 
@@ -2080,8 +2181,10 @@ export default function ProductionOrdersPage() {
       }
 
       toast.success(`Deleted ${selected.batch_number}`);
+      setShowDetail(false);
+      setMinimizedModal(null);
       setSelected(null);
-      await fetchData();
+      await fetchOrders();
     } catch (err: any) {
       setWorkflowError(err.message || 'Failed to delete production order.');
     } finally {
@@ -2252,9 +2355,24 @@ export default function ProductionOrdersPage() {
         });
         showSageNotification('processing', 'Finished goods queued', 'Sage is posting the finished-goods receipt. MES will complete this batch automatically once it is confirmed.');
       }
-      setSaving(false); 
-      if (status !== 'completed') setShowDetail(false);
-      fetchOrders();
+      if (status === 'materials_issued') {
+        const { data: refreshedMats } = await supabase
+          .from('production_order_materials')
+          .select('id, production_order_id, raw_material_id, planned_qty, actual_qty, wastage_qty, unit, unit_cost, total_cost, issued, issued_at, issued_by, created_at, raw_materials(id, name, code, sage_code, cost_per_unit, current_stock)')
+          .eq('production_order_id', selected.id);
+        if (refreshedMats) {
+          setDetailMaterials(normalizeRawMaterials(refreshedMats as any[]));
+        }
+      }
+
+      if (status === 'in_progress') {
+        setDetailTab('output');
+      }
+
+      setSelected((prev) => (prev ? ({ ...prev, ...updates } as ProductionOrder) : prev));
+      setOrders((prev) => prev.map((o) => (o.id === selected.id ? ({ ...o, ...updates } as ProductionOrder) : o)));
+      setSaving(false);
+      void fetchOrders(true);
     } catch (error: any) {
       console.error('Error updating status:', error);
       setWorkflowError(error.message);
@@ -2423,28 +2541,35 @@ export default function ProductionOrdersPage() {
       </StickyOperationsPanel>
 
       {/* Production Register */}
-      <div className="production-order-register overflow-hidden rounded-2xl border border-slate-200/90 bg-white">
-        <div className="border-b border-slate-200/80 bg-gradient-to-r from-slate-50/90 via-white to-slate-50/70 px-4 py-3.5 sm:px-5">
-          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-            <div className="production-order-tabs inline-flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-slate-100/80 p-1">
+      <div className="production-order-register overflow-hidden rounded-xl border border-slate-200/90 bg-white">
+        <div className="border-b border-slate-200/80 bg-white px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Filter production orders by workflow stage"
+              className="production-order-tabs flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-slate-200/90 bg-slate-100/75 p-1"
+            >
               {tabs.map((t) => {
                 const isActive = tab === t.key;
                 return (
                   <button
                     key={t.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
                     onClick={() => setTab(t.key)}
-                    className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all shrink-0 ${
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 ${
                       isActive
-                        ? 'bg-[#0c1b2a] text-white shadow-sm'
+                        ? 'bg-[#0c1b2a] text-white shadow-2xs'
                         : 'text-slate-600 hover:bg-white/80 hover:text-slate-900'
                     }`}
                   >
                     <span>{t.label}</span>
                     <span
-                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                      className={`rounded px-1.5 py-0.2 text-[11px] font-semibold tabular-nums ${
                         isActive
-                          ? 'bg-white/15 text-emerald-300'
-                          : 'bg-slate-200/80 text-slate-600'
+                          ? 'bg-white/15 text-teal-200'
+                          : 'bg-slate-200/70 text-slate-600'
                       }`}
                     >
                       {tabCounts[t.key]}
@@ -2454,50 +2579,54 @@ export default function ProductionOrdersPage() {
               })}
             </div>
 
-            <div className="flex items-center gap-2.5 w-full xl:w-auto">
-              <div className="relative flex-1 xl:w-72">
-                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <div className="flex flex-1 sm:flex-initial items-center justify-end gap-3 min-w-[220px]">
+              {(search.trim() !== '' || tab !== 'all') && (
+                <span className="text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                  Showing <strong className="font-semibold text-slate-700">{filtered.length}</strong> of {totalOrders}
+                </span>
+              )}
+              <div className="relative w-full sm:w-64 md:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                 <input
                   type="text"
                   placeholder="Search batch, code, or formula..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="production-order-search h-9.5 w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm text-slate-800 placeholder:text-slate-400 shadow-2xs transition focus:border-[#0c1b2a] focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                  className="production-order-search h-9 w-full rounded-lg border border-slate-200 bg-slate-50/60 py-1.5 pl-8.5 pr-8 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 transition-colors focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20"
                 />
                 {search && (
                   <button
                     type="button"
                     onClick={() => setSearch('')}
                     aria-label="Clear search"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 )}
-              </div>
-              <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600 shrink-0 tabular-nums">
-                <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
-                {filtered.length} {filtered.length === 1 ? 'order' : 'orders'}
               </div>
             </div>
           </div>
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="w-8 h-8 border-4 border-teal-200 border-t-teal-600 rounded-full animate-spin" />
+          <div className="flex items-center justify-center py-16">
+            <div className="w-7 h-7 border-3 border-teal-200 border-t-teal-600 rounded-full animate-spin" />
           </div>
         ) : filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-slate-400">
-            <Package className="w-12 h-12 mb-3 text-slate-300" />
-            <p className="text-sm font-medium text-slate-600">No production orders found matching filter</p>
-            {search && (
+          <div className="flex flex-col items-center justify-center py-16 text-slate-400">
+            <Package className="w-10 h-10 mb-2.5 text-slate-300" />
+            <p className="text-sm font-medium text-slate-600">No production orders match the current filter</p>
+            {(search || tab !== 'all') && (
               <button
                 type="button"
-                onClick={() => setSearch('')}
-                className="mt-2 text-xs font-semibold text-teal-700 hover:text-teal-800"
+                onClick={() => {
+                  setSearch('');
+                  setTab('all');
+                }}
+                className="mt-2 text-xs font-semibold text-teal-700 hover:text-teal-800 focus-visible:outline-none focus-visible:underline"
               >
-                Clear search filter
+                Reset filters
               </button>
             )}
           </div>
@@ -2505,89 +2634,86 @@ export default function ProductionOrdersPage() {
           <div>
             {/* Desktop Table View */}
             <div className="hidden md:block overflow-x-auto">
-              <table className="production-order-table w-full text-sm">
+              <table className="production-order-table w-full text-sm border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200/90 bg-slate-50/90 text-[11px] uppercase tracking-[0.08em] text-slate-500">
-                    <th className="text-left px-5 py-3 font-bold">Batch &amp; Schedule</th>
-                    <th className="text-left px-4 py-3 font-bold">Formulation</th>
-                    <th className="text-left px-4 py-3 font-bold">Line</th>
-                    <th className="text-right px-4 py-3 font-bold">Output Qty</th>
-                    <th className="text-left px-4 py-3 font-bold">Workflow Stage</th>
-                    <th className="text-left px-4 py-3 font-bold">Sage Sync</th>
-                    <th className="text-right px-5 py-3 font-bold">Action</th>
+                  <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500">
+                    <th scope="col" className="text-left pl-5 pr-3 py-2.5 font-semibold">Batch</th>
+                    <th scope="col" className="text-left px-3 py-2.5 font-semibold">Formulation</th>
+                    <th scope="col" className="text-left px-3 py-2.5 font-semibold">Line</th>
+                    <th scope="col" className="text-right px-3 py-2.5 font-semibold">Output</th>
+                    <th scope="col" className="text-left pl-4 pr-3 py-2.5 font-semibold">Workflow Stage</th>
+                    <th scope="col" className="text-left pl-4 pr-3 py-2.5 font-semibold border-l border-slate-200/60">Sage Sync</th>
+                    <th scope="col" className="text-right pl-3 pr-5 py-2.5 font-semibold">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filtered.map((order) => {
                     const extRef = order.sage_mfp_external_reference?.trim();
                     const showExtRef = Boolean(extRef && extRef !== order.batch_number);
+                    const mfgDateLabel = order.planned_start
+                      ? format(new Date(String(order.planned_start).slice(0, 10) + 'T00:00:00'), 'dd MMM yyyy')
+                      : null;
+                    const operatorName = order.creator?.full_name || order.creator?.email || order.profiles?.full_name || 'Unknown user';
+                    const createdLabel = order.created_at ? format(new Date(order.created_at), 'dd MMM yyyy HH:mm') : null;
+                    const hasActual = Boolean(order.actual_qty && order.actual_qty > 0);
+                    const displayKg = hasActual ? Number(order.actual_qty) : Number(order.planned_qty || 0);
+                    const bagCountText = formatBags(displayKg, order.unit_size);
+                    const bagWord = bagCountText === '1' ? 'bag' : 'bags';
+
                     return (
-                      <tr key={order.id} className="production-order-row group transition-colors">
-                        <td className="px-5 py-3.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-[13px] font-bold tracking-tight text-[#0c1b2a] tabular-nums">
-                              {order.batch_number}
-                            </span>
-                            {order.planned_start && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-slate-200/80 bg-slate-100/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                                <CalendarDays className="h-2.5 w-2.5 text-slate-500" />
-                                Mfg {format(new Date(String(order.planned_start).slice(0, 10) + 'T00:00:00'), 'dd MMM yyyy')}
-                              </span>
-                            )}
-                            {showExtRef && (
-                              <span className="rounded-md border border-amber-200/80 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800">
-                                Ref {extRef}
-                              </span>
-                            )}
+                      <tr key={order.id} className="production-order-row group">
+                        <td className="pl-5 pr-3 py-2.5 align-top">
+                          <div
+                            className="font-mono text-sm font-bold tracking-tight text-slate-950 tabular-nums"
+                            title={createdLabel ? `Created ${createdLabel}` : undefined}
+                          >
+                            {order.batch_number}
                           </div>
-                          <div className="mt-1 text-[11px] leading-4 text-slate-400">
-                            {order.created_at ? format(new Date(order.created_at), 'dd MMM yyyy HH:mm') : 'Date unavailable'} · {order.creator?.full_name || order.creator?.email || order.profiles?.full_name || 'Unknown user'}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
+                            {mfgDateLabel && <span>Mfg {mfgDateLabel}</span>}
+                            {mfgDateLabel && showExtRef && <span aria-hidden="true" className="text-slate-300">·</span>}
+                            {showExtRef && <span className="font-mono text-[11px] text-slate-600">Ref {extRef}</span>}
+                            {(mfgDateLabel || showExtRef) && <span aria-hidden="true" className="text-slate-300">·</span>}
+                            <span className="truncate max-w-[160px]">{operatorName}</span>
                           </div>
                         </td>
-                        <td className="px-4 py-3.5">
-                          <div className="font-semibold text-slate-900">{order.formulations?.name || '-'}</div>
-                          <div className="mt-1 flex items-center gap-1.5">
-                            <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
-                              {order.formulations?.code || 'N/A'}
-                            </span>
+                        <td className="px-3 py-2.5 align-top">
+                          <div className="text-sm font-semibold text-slate-900 leading-snug">
+                            {order.formulations?.name || '—'}
+                          </div>
+                          <div className="mt-0.5 font-mono text-xs text-slate-500">
+                            {order.formulations?.code || 'N/A'}
                           </div>
                         </td>
-                        <td className="px-4 py-3.5">
-                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-                            <Factory className="h-3 w-3 text-slate-400" />
-                            {order.machines?.name || '-'}
+                        <td className="px-3 py-2.5 align-top whitespace-nowrap">
+                          <span className="text-xs font-medium text-slate-600">
+                            {order.machines?.name || '—'}
                           </span>
                         </td>
-                        <td className="px-4 py-3.5 text-right font-mono tabular-nums">
-                          {order.actual_qty ? (
-                            <div>
-                              <span className="text-[13px] font-bold text-slate-900">{formatBags(order.actual_qty, order.unit_size)} bags</span>
-                              <span className="block text-[11px] text-emerald-700/80 font-sans font-medium">{order.actual_qty.toLocaleString()} kg actual</span>
-                            </div>
-                          ) : (
-                            <div>
-                              <span className="text-[13px] font-semibold text-slate-700">{formatBags(order.planned_qty, order.unit_size)} bags</span>
-                              <span className="block text-[11px] text-slate-400 font-sans">{Number(order.planned_qty || 0).toLocaleString()} kg planned</span>
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          {renderOrderStage(order)}
-                        </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap">
-                          {renderSageIssueStatus(order)}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center justify-end">
-                            <button
-                              onClick={() => openDetail(order)}
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition-all hover:border-[#0c1b2a] hover:bg-[#0c1b2a] hover:text-white"
-                              title="Manage Batch Order"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              Manage
-                            </button>
+                        <td className="px-3 py-2.5 align-top text-right tabular-nums whitespace-nowrap">
+                          <div className="text-sm font-bold text-slate-900">
+                            {bagCountText} {bagWord}
                           </div>
+                          <div className="mt-0.5 text-xs text-slate-500">
+                            {displayKg.toLocaleString()} kg · <span className={hasActual ? 'text-teal-700 font-medium' : 'text-slate-400'}>{hasActual ? 'actual' : 'planned'}</span>
+                          </div>
+                        </td>
+                        <td className="pl-4 pr-3 py-2.5 align-middle whitespace-nowrap">
+                          {renderRegisterStage(order)}
+                        </td>
+                        <td className="pl-4 pr-3 py-2.5 align-middle whitespace-nowrap border-l border-slate-100">
+                          {renderRegisterSageSync(order)}
+                        </td>
+                        <td className="pl-3 pr-5 py-2.5 align-middle text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openDetail(order)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1"
+                            title={`Manage ${order.batch_number}`}
+                          >
+                            <Eye className="w-3.5 h-3.5 text-slate-500" />
+                            Manage
+                          </button>
                         </td>
                       </tr>
                     );
@@ -2596,79 +2722,141 @@ export default function ProductionOrdersPage() {
               </table>
             </div>
 
-            {/* Mobile Card Grid View */}
+            {/* Narrow-Screen Card View */}
             <div className="block md:hidden divide-y divide-slate-100">
-              {filtered.map((order) => (
-                <div key={order.id} className="p-4 space-y-3 bg-white hover:bg-slate-50/50">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-extrabold bg-slate-900 text-white px-2.5 py-1 rounded">
-                      {order.batch_number}
-                    </span>
-                    {renderOrderStage(order, true)}
-                  </div>
+              {filtered.map((order) => {
+                const extRef = order.sage_mfp_external_reference?.trim();
+                const showExtRef = Boolean(extRef && extRef !== order.batch_number);
+                const mfgDateLabel = order.planned_start
+                  ? format(new Date(String(order.planned_start).slice(0, 10) + 'T00:00:00'), 'dd MMM yyyy')
+                  : null;
+                const operatorName = order.creator?.full_name || order.creator?.email || order.profiles?.full_name || 'Unknown user';
+                const hasActual = Boolean(order.actual_qty && order.actual_qty > 0);
+                const displayKg = hasActual ? Number(order.actual_qty) : Number(order.planned_qty || 0);
+                const bagCountText = formatBags(displayKg, order.unit_size);
+                const bagWord = bagCountText === '1' ? 'bag' : 'bags';
 
-                  <div>
-                    <h4 className="font-bold text-slate-900 text-base">{order.formulations?.name || 'Production Batch'}</h4>
-                    <p className="text-xs text-slate-500 mt-0.5">Line: {order.machines?.name || 'Main Plant'}</p>
-                  </div>
+                return (
+                  <div key={order.id} className="p-4 space-y-2.5 bg-white hover:bg-slate-50/60 transition-colors">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="font-mono text-sm font-bold text-slate-950 tabular-nums">
+                          {order.batch_number}
+                        </div>
+                        <div className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5">
+                          {mfgDateLabel && <span>Mfg {mfgDateLabel}</span>}
+                          {mfgDateLabel && showExtRef && <span aria-hidden="true" className="text-slate-300">·</span>}
+                          {showExtRef && <span className="font-mono text-[11px] text-slate-600">Ref {extRef}</span>}
+                        </div>
+                      </div>
+                      <div className="text-right tabular-nums shrink-0">
+                        <div className="text-sm font-bold text-slate-900">
+                          {bagCountText} {bagWord}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {displayKg.toLocaleString()} kg · <span className={hasActual ? 'text-teal-700 font-medium' : 'text-slate-400'}>{hasActual ? 'actual' : 'planned'}</span>
+                        </div>
+                      </div>
+                    </div>
 
-                  <div className="bg-slate-50 p-2.5 rounded-lg text-xs font-mono">
                     <div>
-                      <span className="text-slate-400 block text-[10px] uppercase">Actual Qty</span>
-                      <span className="font-bold text-slate-800">{formatBags(order.actual_qty || 0, order.unit_size)} bags <span className="text-[10px] text-slate-400">({order.actual_qty || 0} kg)</span></span>
+                      <div className="text-sm font-semibold text-slate-900">
+                        {order.formulations?.name || 'Production Batch'}
+                      </div>
+                      <div className="mt-0.5 text-xs text-slate-500">
+                        <span className="font-mono">{order.formulations?.code || 'N/A'}</span>
+                        <span aria-hidden="true" className="mx-1.5 text-slate-300">·</span>
+                        <span>{order.machines?.name || 'Main Plant'}</span>
+                        <span aria-hidden="true" className="mx-1.5 text-slate-300">·</span>
+                        <span>{operatorName}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                        {renderRegisterStage(order)}
+                        <span className="h-3.5 w-px bg-slate-200" aria-hidden="true" />
+                        {renderRegisterSageSync(order)}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openDetail(order)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 shrink-0"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-slate-500" />
+                        Manage
+                      </button>
                     </div>
                   </div>
-
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Sage material issue</span>
-                    {renderSageIssueStatus(order, true)}
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                    <span className="text-[11px] text-slate-400">
-                      {order.created_at ? `${format(new Date(order.created_at), 'dd MMM yyyy HH:mm')} · By ${order.creator?.full_name || order.creator?.email || order.profiles?.full_name || 'Unknown user'}` : ''}
-                    </span>
-                    <button
-                      onClick={() => openDetail(order)}
-                      className="inline-flex items-center gap-1 px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Manage Order
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
       </div>
 
       {/* Create Order Modal */}
-      <Dialog open={showCreate} onOpenChange={setShowCreate}>
-        <DialogContent className="max-w-[1120px] w-[96vw] h-[90vh] max-h-[900px] p-0 sm:!max-w-[1120px] flex flex-col overflow-hidden [&>button.absolute]:hidden">
-          <div className="shrink-0 border-b-2 border-orange-500 bg-slate-950 text-white px-5 py-3 relative">
-            <div className="flex items-center justify-between pr-10">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-teal-500 rounded-lg flex items-center justify-center shadow-lg">
+      <Dialog
+        open={showCreate && minimizedModal !== 'create'}
+        onOpenChange={(open) => {
+          if (!open) setShowCreate(false);
+        }}
+      >
+        <DialogContent
+          onInteractOutside={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => {
+            e.preventDefault();
+            setMinimizedModal('create');
+          }}
+          className="max-w-[1140px] w-[96vw] h-[90vh] max-h-[900px] p-0 sm:!max-w-[1140px] flex flex-col overflow-hidden rounded-2xl border border-slate-800 shadow-2xl [&>button.absolute]:hidden"
+        >
+          <div className="shrink-0 relative overflow-hidden border-b border-slate-800 bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] text-white px-6 py-4">
+            <div className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-teal-500/15 blur-2xl" />
+            <div className="relative flex items-center justify-between pr-20">
+              <div className="flex items-center gap-3.5">
+                <div className="w-11 h-11 bg-gradient-to-br from-teal-500 to-emerald-600 rounded-xl flex items-center justify-center shadow-lg shadow-teal-950/50 border border-white/15">
                   <Factory className="w-5 h-5 text-white" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold">New production order</h2>
-                  <p className="text-slate-300 text-xs">Choose the approved formula, line and batch size, then review packaging.</p>
+                  <div className="flex items-center gap-2">
+                    <span className="border border-[#f39200]/70 bg-[#f39200]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#ffc36b]">
+                      Batch Setup
+                    </span>
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-emerald-300 border border-white/15 font-semibold">
+                      Draft
+                    </span>
+                  </div>
+                  <h2 className="mt-1 text-lg font-extrabold tracking-tight text-white">New Production Order</h2>
+                  <p className="text-slate-300 text-xs">Choose the approved formula, production line, batch size, and packaging SKU.</p>
                 </div>
               </div>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-white/15 text-white border border-white/20">Draft</span>
             </div>
-            <button
-              onClick={() => setShowCreate(false)}
-              className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/20 hover:bg-white/40 flex items-center justify-center transition-colors"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4 text-white" />
-            </button>
+            <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5 z-10">
+              <button
+                type="button"
+                onClick={() => setMinimizedModal('create')}
+                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center transition-colors"
+                title="Minimize form"
+                aria-label="Minimize form"
+              >
+                <Minimize2 className="w-4 h-4 text-slate-200" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMinimizedModal(null);
+                  setShowCreate(false);
+                }}
+                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-rose-500/80 border border-white/15 flex items-center justify-center transition-colors"
+                title="Close"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4 text-white" />
+              </button>
+            </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 py-4 bg-[#e8f2f1] space-y-4">
+          <div className="flex-1 overflow-y-auto px-5 py-5 bg-slate-50 space-y-4">
           {workflowError && (
             <div className="p-3 bg-red-50 border border-red-200 rounded-xl">
               <div className="flex items-center gap-2 text-red-800">
@@ -2678,21 +2866,33 @@ export default function ProductionOrdersPage() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-x-8 gap-y-2 rounded-md border-b-2 border-orange-500 bg-[#10283d] px-4 py-3 text-sm shadow-sm">
-            <div><span className="text-teal-100/75">Planned output</span><strong className="ml-2 text-white">{Number(form.planned_qty || 0).toLocaleString()} kg</strong></div>
-            <div><span className="text-teal-100/75">Bags</span><strong className="ml-2 text-white">{Math.ceil(Number(form.planned_qty || 0) / (parseInt(form.unit_size, 10) || 50) || 0)} × {form.unit_size || 50} kg</strong></div>
-            <div><span className="text-teal-100/75">Formula items</span><strong className="ml-2 text-orange-300">{bomPreview.length}</strong></div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl border border-slate-800 bg-[#0d2137] px-5 py-3.5 text-sm shadow-sm">
+            <div className="flex items-center justify-between sm:block">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Planned Output</span>
+              <strong className="text-base font-extrabold text-white font-mono tabular-nums">{Number(form.planned_qty || 0).toLocaleString()} kg</strong>
+            </div>
+            <div className="flex items-center justify-between sm:block sm:border-l sm:border-white/10 sm:pl-4">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Target Bags</span>
+              <strong className="text-base font-extrabold text-emerald-300 font-mono tabular-nums">{Math.ceil(Number(form.planned_qty || 0) / (parseInt(form.unit_size, 10) || 50) || 0).toLocaleString()} × {form.unit_size || 50} kg</strong>
+            </div>
+            <div className="flex items-center justify-between sm:block sm:border-l sm:border-white/10 sm:pl-4">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Formula BOM Lines</span>
+              <strong className="text-base font-extrabold text-[#ffc36b] font-mono tabular-nums">{bomPreview.length}</strong>
+            </div>
           </div>
 
           {/* Core Order Setup Card */}
-          <div className="border border-teal-200 bg-[#f2f8f7] p-4 sm:p-5 space-y-4 rounded-md shadow-sm">
-            <div className="flex items-center justify-between border-b border-teal-200 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-teal-100 text-teal-800 flex items-center justify-center font-bold text-xs">1</div>
-                <h3 className="text-sm font-bold text-slate-900">Batch details</h3>
+          <div className="border border-slate-200/90 bg-white p-5 space-y-4 rounded-2xl shadow-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-lg bg-[#0c1b2a] text-white flex items-center justify-center font-bold text-xs">1</div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Batch Details</h3>
+                  <p className="text-[11px] text-slate-400">Core Sage manufacturing identity, quantity, and packaging</p>
+                </div>
               </div>
-              <span className="text-xs font-semibold text-teal-700 bg-teal-50 px-3 py-1 rounded-full border border-teal-200">
-                Auto-Sequenced
+              <span className="text-[11px] font-bold text-teal-800 bg-teal-50 px-3 py-1 rounded-full border border-teal-200/80">
+                Auto-Sequenced from Sage
               </span>
             </div>
 
@@ -2901,8 +3101,8 @@ export default function ProductionOrdersPage() {
             )}
           </div>
 
-          <div className="overflow-hidden rounded-md border border-teal-200 bg-[#f2f8f7] shadow-sm">
-            <button type="button" aria-expanded={showOptionalSchedule} onClick={() => setShowOptionalSchedule((shown) => !shown)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-teal-50">
+          <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+            <button type="button" aria-expanded={showOptionalSchedule} onClick={() => setShowOptionalSchedule((shown) => !shown)} className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-slate-50">
               <span>
                 <span className="block text-sm font-semibold text-slate-900">Schedule &amp; crew</span>
                 <span className="mt-0.5 block text-xs text-slate-500">Optional. Add a shift, operator, dates or crew size.</span>
@@ -2985,7 +3185,7 @@ export default function ProductionOrdersPage() {
           </div>
 
           {bomPreview.length > 0 && selectedFormulation && (
-            <div className="space-y-3 rounded-md border border-teal-200 bg-[#f2f8f7] shadow-sm p-4">
+            <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-white shadow-xs p-5">
               {(() => {
                 const premixLines = bomPreview.filter((ingredient: any) =>
                   /premix/i.test(`${ingredient.code || ''} ${ingredient.name || ''}`)
@@ -3109,20 +3309,34 @@ export default function ProductionOrdersPage() {
           )}
           </div>
 
-          <div className="shrink-0 flex justify-end gap-2 border-t bg-white px-5 py-3">
+          <div className="shrink-0 flex items-center justify-between gap-2 border-t border-slate-200 bg-white px-6 py-3.5">
             <button
-              onClick={() => setShowCreate(false)}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+              type="button"
+              onClick={() => setMinimizedModal('create')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
             >
-              Cancel
+              <Minimize2 className="w-3.5 h-3.5" />
+              Minimize
             </button>
-            <button
-              onClick={createOrder}
-              disabled={saving || !form.machine_id || !form.formulation_id || !(form.planned_qty > 0) || (bomPackaging.length === 0 && !selectedPackagingCode)}
-              className="px-4 py-2 text-sm font-semibold text-white bg-teal-600 rounded-lg hover:bg-teal-700 transition-colors disabled:opacity-50"
-            >
-              {saving ? 'Creating...' : 'Create Order'}
-            </button>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMinimizedModal(null);
+                  setShowCreate(false);
+                }}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={createOrder}
+                disabled={saving || !form.machine_id || !form.formulation_id || !(form.planned_qty > 0) || (bomPackaging.length === 0 && !selectedPackagingCode)}
+                className="inline-flex items-center gap-2 px-5 py-2 text-sm font-bold text-white bg-[#f39200] hover:bg-[#e08500] rounded-xl shadow-sm transition-colors disabled:opacity-50"
+              >
+                {saving ? 'Creating...' : 'Create & Open Batch'}
+              </button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
@@ -3212,25 +3426,57 @@ export default function ProductionOrdersPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Order Detail Modal - Redesigned modern layout */}
-      <Dialog open={showDetail} onOpenChange={() => setShowDetail(false)}>
-        <DialogContent className="max-w-[1280px] w-[96vw] max-h-[94vh] p-0 overflow-hidden flex flex-col sm:!max-w-[1280px] [&>button.absolute]:hidden">
+      {/* Order Detail Modal - Persistent & Minimizable Workspace */}
+      <Dialog
+        open={showDetail && minimizedModal !== 'detail'}
+        onOpenChange={(open) => {
+          if (!open) setShowDetail(false);
+        }}
+      >
+        <DialogContent
+          onInteractOutside={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => {
+            e.preventDefault();
+            setMinimizedModal('detail');
+          }}
+          className="max-w-[1280px] w-[96vw] max-h-[94vh] p-0 overflow-hidden flex flex-col rounded-2xl border border-slate-800 shadow-2xl sm:!max-w-[1280px] [&>button.absolute]:hidden"
+        >
           {/* Header */}
-          <div className="bg-gradient-to-r from-slate-950 via-slate-900 to-teal-950 text-white px-6 py-4 flex-shrink-0 relative overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-br from-teal-500/10 via-transparent to-emerald-500/5 pointer-events-none" />
-            <button
-              onClick={() => setShowDetail(false)}
-              className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 flex items-center justify-center transition-colors z-10"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4 text-white" />
-            </button>
-            <div className="relative flex items-center gap-4">
-              <div className="w-12 h-12 bg-gradient-to-br from-teal-400 to-emerald-600 rounded-xl flex items-center justify-center shadow-lg shadow-teal-500/30">
+          <div className="bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] border-b border-slate-800 text-white px-6 py-4 flex-shrink-0 relative overflow-hidden">
+            <div className="pointer-events-none absolute -right-20 -top-20 h-48 w-48 rounded-full bg-teal-500/15 blur-3xl" />
+            <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5 z-10">
+              <button
+                type="button"
+                onClick={() => setMinimizedModal('detail')}
+                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-slate-200 transition-colors"
+                title="Minimize batch workspace"
+                aria-label="Minimize batch workspace"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Minimize</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMinimizedModal(null);
+                  setShowDetail(false);
+                }}
+                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-rose-500/80 border border-white/15 flex items-center justify-center transition-colors"
+                title="Close"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4 text-white" />
+              </button>
+            </div>
+            <div className="relative flex items-center gap-4 pr-28">
+              <div className="w-12 h-12 bg-gradient-to-br from-teal-500 to-emerald-600 rounded-xl flex items-center justify-center shadow-lg shadow-teal-950/50 border border-white/15 shrink-0">
                 <Factory className="w-6 h-6 text-white" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="border border-[#f39200]/70 bg-[#f39200]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#ffc36b]">
+                    Batch Workspace
+                  </span>
                   <h2 className="text-xl font-extrabold tracking-tight font-mono">{selected?.batch_number}</h2>
                   {selected && renderOrderStage(selected)}
                   {downtimeEntries.length > 0 && (
@@ -3248,6 +3494,47 @@ export default function ProductionOrdersPage() {
                 </p>
               </div>
             </div>
+
+            {/* Live 5-Stage Workflow Progress Stepper */}
+            {selected && (() => {
+              const stages = [
+                { key: 'pending', label: '1. Created' },
+                { key: 'pending_finance', label: '2. Finance Review' },
+                { key: 'materials_issued', label: '3. Materials Issued' },
+                { key: 'in_progress', label: '4. In Progress' },
+                { key: 'completed', label: '5. Completed' },
+              ];
+              const currentIdx = Math.max(0, stages.findIndex((s) => s.key === selected.status));
+              return (
+                <div className="relative mt-3.5 pt-3 border-t border-white/10 grid grid-cols-5 gap-1.5">
+                  {stages.map((stage, idx) => {
+                    const isDone = idx < currentIdx || selected.status === 'completed';
+                    const isCurrent = idx === currentIdx && selected.status !== 'completed';
+                    return (
+                      <div
+                        key={stage.key}
+                        className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold border transition-all ${
+                          isDone
+                            ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                            : isCurrent
+                              ? 'border-[#f39200]/70 bg-[#f39200]/20 text-white shadow-xs'
+                              : 'border-white/10 bg-white/5 text-slate-400'
+                        }`}
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        ) : isCurrent ? (
+                          <span className="w-2 h-2 rounded-full bg-[#ffc36b] animate-pulse shrink-0" />
+                        ) : (
+                          <span className="w-1.5 h-1.5 rounded-full bg-slate-500 shrink-0" />
+                        )}
+                        <span className="truncate">{stage.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
 
           {selected && (
@@ -3459,101 +3746,90 @@ export default function ProductionOrdersPage() {
                       {selectedFinishedGoodsTransfer?.status === 'posted' ? 'Transferred to DEB' : selectedFinishedGoodsTransfer?.status === 'pending' ? 'Sage Transfer Queued' : selectedFinishedGoodsTransfer?.status === 'pending_finance' ? 'Finance Review Required' : selectedFinishedGoodsTransfer?.status === 'failed' ? 'Review & Retry Sage Transfer' : 'Verify Finished Goods'}
                     </button>
                   )}
-                  <span className="hidden md:inline-flex text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 px-3 py-1 rounded-lg">
-                    Pending → Finance Review → Materials Issued → In Progress → Completed
-                  </span>
-                  {(selected.status === 'pending' || selected.status === 'pending_finance') && (!sageIssueStatus || !['success', 'processing'].includes(sageIssueStatus.status)) && (
-                    <button
-                      onClick={handleDeletePendingOrder}
-                      disabled={saving || confirmingAction}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-all disabled:opacity-50"
-                      title="Delete unposted production order"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Delete Order
-                    </button>
-                  )}
                 </div>
                 {(selected.status === 'pending' || selected.status === 'pending_finance') && (
                   <div className="flex gap-2">
                     <button
                       onClick={openEditQtyModal}
                       disabled={saving}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 rounded-lg text-xs font-bold transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 rounded-xl text-xs font-bold transition-colors"
                     >
                       <FileText className="w-3.5 h-3.5" />
                       Edit Qty
                     </button>
-                    <button
-                      onClick={() => deleteOrder(selected)}
-                      disabled={saving}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 rounded-lg text-xs font-bold transition-colors"
-                    >
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      Delete
-                    </button>
+                    {(!sageIssueStatus || !['success', 'processing'].includes(sageIssueStatus.status)) && (
+                      <button
+                        onClick={handleDeletePendingOrder}
+                        disabled={saving || confirmingAction}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-colors disabled:opacity-50"
+                        title="Delete unposted production order"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete Order
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
               {/* Production Batch Summary Card Bar (Product, Bag Count & Warehouse) */}
-              <div className="mx-4 my-2.5 p-3.5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white rounded-2xl shadow-md border border-slate-700/60 flex flex-wrap items-center justify-between gap-4">
+              <div className="mx-4 my-3 p-4 bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] text-white rounded-2xl shadow-sm border border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* Product Summary */}
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-teal-500/20 border border-teal-500/40 flex items-center justify-center text-teal-300 font-bold text-base shrink-0">
-                    📦
+                  <div className="w-9 h-9 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-teal-300 shrink-0">
+                    <Package className="w-4 h-4" />
                   </div>
-                  <div>
-                    <div className="text-[10px] uppercase tracking-wider font-black text-slate-400">Product Summary</div>
-                    <div className="text-xs font-black text-white flex items-center gap-1.5 mt-0.5">
-                      <span className="text-teal-400 bg-teal-950/80 border border-teal-800 px-2 py-0.5 rounded font-mono">
+                  <div className="min-w-0">
+                    <div className="text-[10px] uppercase tracking-wider font-bold text-slate-400">Product Summary</div>
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5 mt-0.5 truncate">
+                      <span className="text-teal-300 bg-teal-950/80 border border-teal-800 px-2 py-0.5 rounded font-mono shrink-0">
                         {selected.formulations?.sage_code || selected.formulations?.code || 'FG'}
                       </span>
-                      <span className="text-slate-400">•</span>
-                      <span>{getOrderFormulationName(selected) || 'Formulation Product'}</span>
+                      <span className="text-slate-500">•</span>
+                      <span className="truncate">{getOrderFormulationName(selected) || 'Formulation Product'}</span>
                     </div>
                   </div>
                 </div>
 
                 {/* Bags Quantity Produced / Expected */}
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 font-bold text-base shrink-0">
-                    🎒
+                <div className="flex items-center gap-3 md:border-l md:border-white/10 md:pl-4">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300 shrink-0">
+                    <Layers className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="text-[10px] uppercase tracking-wider font-black text-slate-400">
+                    <div className="text-[10px] uppercase tracking-wider font-bold text-slate-400">
                       {selected.status === 'completed' ? 'Quantity Produced (Bags)' : 'Expected Quantity (Bags)'}
                     </div>
-                    <div className="text-xs font-black text-amber-300 flex items-center gap-1.5 mt-0.5 font-mono">
-                      <span className="text-sm font-extrabold text-amber-400">
+                    <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5 mt-0.5 font-mono">
+                      <span className="text-sm font-extrabold text-[#ffc36b]">
                         {Math.round((selected.actual_qty || output.actual_qty || selected.planned_qty || 0) / (parseFloat(selected.unit_size) || 50)).toLocaleString()} Bags
                       </span>
-                      <span className="text-[11px] text-slate-300 font-normal">
-                        ({selected.unit_size || '50'}kg/bag — Total {(selected.actual_qty || output.actual_qty || selected.planned_qty || 0).toLocaleString()} kg)
+                      <span className="text-[11px] text-slate-300 font-sans font-normal">
+                        ({selected.unit_size || '50'}kg/bag · {(selected.actual_qty || output.actual_qty || selected.planned_qty || 0).toLocaleString()} kg)
                       </span>
                     </div>
                   </div>
                 </div>
 
                 {/* Target Warehouse */}
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-blue-500/20 border border-blue-500/40 flex items-center justify-center text-blue-300 font-bold text-base shrink-0">
-                    🏭
+                <div className="flex items-center gap-3 md:border-l md:border-white/10 md:pl-4">
+                  <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-300 shrink-0">
+                    <Factory className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="text-[10px] uppercase tracking-wider font-black text-slate-400">Finished-Goods Location</div>
-                    <div className="text-xs font-black text-blue-300 flex items-center gap-1.5 mt-0.5">
+                    <div className="text-[10px] uppercase tracking-wider font-bold text-slate-400">Finished-Goods Location</div>
+                    <div className="text-xs font-bold text-cyan-200 flex items-center gap-1.5 mt-0.5">
                       <span>Production Warehouse</span>
-                      <span className="text-[10px] bg-blue-950 border border-blue-800 text-blue-300 px-2 py-0.5 rounded font-mono font-bold">Sage PD (19)</span>
+                      <span className="text-[10px] bg-cyan-950/90 border border-cyan-800 text-cyan-300 px-2 py-0.5 rounded font-mono font-bold">Sage PD (19)</span>
                     </div>
                   </div>
                 </div>
               </div>
 
               {/* Navigation Tabs */}
-              <div className="border-b border-slate-200 bg-white px-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1 overflow-x-auto py-1.5">
+              <div className="border-b border-slate-200 bg-white px-4 py-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="inline-flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-slate-100/80 p-1">
                     {(['materials', 'costing', 'output', 'operations', 'variance', 'downtime', 'logs'] as const).map((t) => (
                       <button
                         key={t}
@@ -3561,10 +3837,10 @@ export default function ProductionOrdersPage() {
                           setDetailTab(t);
                           if (t === 'materials') refreshSageStock();
                         }}
-                        className={`py-1.5 px-3 text-xs font-bold rounded-lg transition-all ${
+                        className={`py-1.5 px-3 text-xs font-semibold rounded-lg transition-all shrink-0 ${
                           detailTab === t
-                            ? 'bg-slate-900 text-white shadow'
-                            : 'text-slate-600 hover:bg-slate-100'
+                            ? 'bg-[#0c1b2a] text-white shadow-xs'
+                            : 'text-slate-600 hover:bg-white/80 hover:text-slate-900'
                         }`}
                         disabled={t === 'variance' && selected?.status !== 'completed'}
                       >
@@ -4662,6 +4938,76 @@ export default function ProductionOrdersPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Minimized Floating Workspace Dock */}
+      {minimizedModal === 'detail' && showDetail && selected && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-2xl border border-slate-700 bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-4 py-3 text-white shadow-2xl shadow-slate-950/40">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-500/20 border border-teal-400/30 text-teal-300">
+            <Factory className="h-4 w-4" />
+          </div>
+          <div className="min-w-0 pr-2">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-sm font-extrabold text-white">{selected.batch_number}</span>
+              {renderOrderStage(selected, true)}
+            </div>
+            <p className="text-[11px] text-slate-300 truncate max-w-[220px]">
+              {getOrderFormulationName(selected) || 'Production Batch'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMinimizedModal(null)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] hover:bg-[#e08500] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+            Restore
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMinimizedModal(null);
+              setShowDetail(false);
+            }}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white transition-colors"
+            title="Close workspace"
+            aria-label="Close workspace"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {minimizedModal === 'create' && showCreate && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-2xl border border-slate-700 bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-4 py-3 text-white shadow-2xl shadow-slate-950/40">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 border border-amber-400/30 text-amber-300">
+            <Plus className="h-4 w-4" />
+          </div>
+          <div className="min-w-0 pr-2">
+            <div className="text-xs font-extrabold text-white">New Production Order</div>
+            <p className="text-[11px] text-slate-300 font-mono">{form.batch_number || 'Draft'}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMinimizedModal(null)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] hover:bg-[#e08500] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+            Restore
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMinimizedModal(null);
+              setShowCreate(false);
+            }}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white transition-colors"
+            title="Close draft"
+            aria-label="Close draft"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

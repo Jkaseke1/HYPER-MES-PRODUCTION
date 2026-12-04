@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import { Download, Filter, RefreshCw, Scale, FileText, ArrowRightLeft } from 'lucide-react';
+import { Download, Filter, RefreshCw, Scale, FileText, ArrowRightLeft, Factory } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { supabase } from '../lib/supabase';
 import StatusBadge from '../components/ui/StatusBadge';
 
-type DocType = 'all' | 'weighbridge' | 'grn' | 'transfer';
+type DocType = 'all' | 'weighbridge' | 'grn' | 'transfer' | 'manufacturing';
 
 interface ReportRow {
   id: string;
@@ -64,7 +64,7 @@ export default function IntakeMovementReportPage() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const [ticketsRes, grnsRes, transfersRes] = await Promise.all([
+    const [ticketsRes, grnsRes, transfersRes, ordersRes] = await Promise.all([
       supabase
         .from('weigh_bridge_tickets')
         .select('id, ticket_no, vehicle_reg, product_name, product_code, nett_mass, status, created_at, supplier_id, unregistered_supplier_name, suppliers(name)')
@@ -83,9 +83,14 @@ export default function IntakeMovementReportPage() {
         .gte('transfer_date', startDate)
         .lte('transfer_date', `${endDate}T23:59:59`)
         .order('transfer_date', { ascending: false }),
+      supabase
+        .from('production_orders')
+        .select('id, batch_number, status, planned_qty, actual_qty, rejected_qty, planned_start, created_at, sage_mfp_external_reference, formulations(name, code, sage_code), machines(name)')
+        .neq('status', 'cancelled')
+        .order('created_at', { ascending: false }),
     ]);
 
-    const failure = ticketsRes.error || grnsRes.error || transfersRes.error;
+    const failure = ticketsRes.error || grnsRes.error || transfersRes.error || ordersRes.error;
     if (failure) {
       setError(failure.message || 'Could not load the intake report.');
       setRows([]);
@@ -97,20 +102,41 @@ export default function IntakeMovementReportPage() {
     const tickets = (ticketsRes.data || []) as any[];
     const grns = (grnsRes.data || []) as any[];
     const transfers = ((transfersRes.data || []) as any[]).filter((row) => inRange(row.transfer_date || row.created_at, startDate, endDate));
+    const orders = ((ordersRes.data || []) as any[]).filter((row) => inRange(row.planned_start || row.created_at, startDate, endDate));
 
-    const grnsByTicket = new Map<string, any[]>();
+    const normTicketNo = (val: any) => String(val || '').trim().toUpperCase();
+    const grnsByTicketId = new Map<string, any[]>();
+    const grnsByTicketNo = new Map<string, any[]>();
     grns.forEach((grn) => {
-      if (!grn.weigh_bridge_ticket_id) return;
-      const list = grnsByTicket.get(grn.weigh_bridge_ticket_id) || [];
-      list.push(grn);
-      grnsByTicket.set(grn.weigh_bridge_ticket_id, list);
+      if (grn.weigh_bridge_ticket_id) {
+        const list = grnsByTicketId.get(grn.weigh_bridge_ticket_id) || [];
+        list.push(grn);
+        grnsByTicketId.set(grn.weigh_bridge_ticket_id, list);
+      }
+      const tNo = normTicketNo(grn.weigh_bridge_ticket_no);
+      if (tNo) {
+        const list = grnsByTicketNo.get(tNo) || [];
+        list.push(grn);
+        grnsByTicketNo.set(tNo, list);
+      }
     });
+    const getLinkedGrns = (ticket: any) => {
+      const byId = grnsByTicketId.get(ticket.id) || [];
+      const byNo = normTicketNo(ticket.ticket_no) ? (grnsByTicketNo.get(normTicketNo(ticket.ticket_no)) || []) : [];
+      const seen = new Set<string>();
+      return [...byId, ...byNo].filter((g) => {
+        if (!g?.id || seen.has(g.id)) return false;
+        seen.add(g.id);
+        return true;
+      });
+    };
     const ticketById = new Map(tickets.map((ticket) => [ticket.id, ticket]));
+    const ticketByNo = new Map(tickets.filter((t) => normTicketNo(t.ticket_no)).map((t) => [normTicketNo(t.ticket_no), t]));
 
     const nextRows: ReportRow[] = [];
 
     tickets.forEach((ticket) => {
-      const linked = (grnsByTicket.get(ticket.id) || []).map((grn) => grn.grn_number).filter(Boolean);
+      const linked = getLinkedGrns(ticket).map((grn) => grn.grn_number).filter(Boolean);
       nextRows.push({
         id: `wb-${ticket.id}`,
         sortDate: ticket.created_at || '',
@@ -134,7 +160,7 @@ export default function IntakeMovementReportPage() {
       const material = items.length
         ? items.map((item: any) => item.raw_materials?.name || item.raw_materials?.code).filter(Boolean).join(', ')
         : '—';
-      const ticket = ticketById.get(grn.weigh_bridge_ticket_id);
+      const ticket = ticketById.get(grn.weigh_bridge_ticket_id) || ticketByNo.get(normTicketNo(grn.weigh_bridge_ticket_no));
       nextRows.push({
         id: `grn-${grn.id}`,
         sortDate: grn.received_date || '',
@@ -171,10 +197,34 @@ export default function IntakeMovementReportPage() {
       });
     });
 
+    orders.forEach((order) => {
+      const formula = Array.isArray(order.formulations) ? order.formulations[0] : order.formulations;
+      const machine = Array.isArray(order.machines) ? order.machines[0] : order.machines;
+      const mfgDay = order.planned_start ? String(order.planned_start).slice(0, 10) : '';
+      const when = mfgDay ? `${mfgDay}T00:00:00` : (order.created_at || '');
+      const netActual = Math.max(0, Number(order.actual_qty || 0) - Number(order.rejected_qty || 0));
+      const qtyKg = order.status === 'completed' && netActual > 0 ? netActual : Number(order.planned_qty || 0);
+      nextRows.push({
+        id: `mfg-${order.id}`,
+        sortDate: mfgDay || order.created_at || '',
+        dateLabel: when ? format(new Date(when), 'dd MMM yyyy') : '—',
+        type: 'manufacturing',
+        typeLabel: 'Manufacturing',
+        reference: order.batch_number || '—',
+        party: machine?.name || 'Main Plant',
+        material: formula?.name || formula?.sage_code || formula?.code || '—',
+        vehicle: '—',
+        quantity: qtyKg > 0 ? qtyKg : null,
+        unit: 'kg',
+        linked: order.sage_mfp_external_reference || 'Sage PD (19)',
+        status: order.status || 'pending',
+      });
+    });
+
     nextRows.sort((a, b) => String(b.sortDate).localeCompare(String(a.sortDate)));
 
     const nextMatches: MatchRow[] = tickets.map((ticket) => {
-      const linkedGrns = grnsByTicket.get(ticket.id) || [];
+      const linkedGrns = getLinkedGrns(ticket);
       const grnQty = linkedGrns.reduce((sum, grn) => {
         const items = Array.isArray(grn.grn_items) ? grn.grn_items : [];
         return sum + items.reduce((lineSum: number, item: any) => lineSum + Number(item.received_qty || 0), 0);
@@ -220,9 +270,11 @@ export default function IntakeMovementReportPage() {
       tickets: ofType('weighbridge').length,
       grns: ofType('grn').length,
       transfers: ofType('transfer').length,
+      manufacturing: ofType('manufacturing').length,
       ticketKg: sum('weighbridge'),
       grnKg: sum('grn'),
       transferKg: sum('transfer'),
+      manufacturingKg: sum('manufacturing'),
       unmatched: matches.filter((row) => row.grnNumbers === '—').length,
     };
   }, [filtered, matches]);
@@ -261,8 +313,8 @@ export default function IntakeMovementReportPage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Intake & movement</h1>
-          <p className="mt-1 text-sm text-slate-500">Weighbridge tickets, goods received notes, and material transfers for the selected dates.</p>
+          <h1 className="text-2xl font-bold text-slate-900">Intake &amp; Manufacturing Flow</h1>
+          <p className="mt-1 text-sm text-slate-500">End-to-end traceability across Weighbridge tickets, GRNs, RM→PD transfers, and Manufacturing batches.</p>
         </div>
         <div className="flex gap-2">
           <button onClick={load} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
@@ -291,6 +343,7 @@ export default function IntakeMovementReportPage() {
           <option value="weighbridge">Weighbridge tickets</option>
           <option value="grn">GRNs</option>
           <option value="transfer">Material transfers</option>
+          <option value="manufacturing">Manufacturing batches</option>
         </select>
         <input
           value={search}
@@ -300,11 +353,12 @@ export default function IntakeMovementReportPage() {
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {[
           { label: 'Weighbridge tickets', value: totals.tickets, note: `${qty(totals.ticketKg)} kg nett`, icon: Scale },
-          { label: 'Goods received', value: totals.grns, note: `${qty(totals.grnKg)} received`, icon: FileText },
-          { label: 'Material transfers', value: totals.transfers, note: `${qty(totals.transferKg)} moved`, icon: ArrowRightLeft },
+          { label: 'Goods received', value: totals.grns, note: `${qty(totals.grnKg)} kg received`, icon: FileText },
+          { label: 'Material transfers', value: totals.transfers, note: `${qty(totals.transferKg)} kg moved`, icon: ArrowRightLeft },
+          { label: 'Manufacturing batches', value: totals.manufacturing, note: `${qty(totals.manufacturingKg)} kg output`, icon: Factory },
           { label: 'Tickets without a GRN', value: totals.unmatched, note: 'In this date range', icon: Scale },
         ].map(({ label, value, note, icon: Icon }) => (
           <div key={label} className="rounded-xl border border-slate-200 bg-white p-4">
@@ -387,7 +441,13 @@ export default function IntakeMovementReportPage() {
                   <td className="px-4 py-3 text-slate-600">{row.dateLabel}</td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                      row.type === 'weighbridge' ? 'bg-sky-50 text-sky-700' : row.type === 'grn' ? 'bg-teal-50 text-teal-700' : 'bg-violet-50 text-violet-700'
+                      row.type === 'weighbridge'
+                        ? 'bg-sky-50 text-sky-700'
+                        : row.type === 'grn'
+                          ? 'bg-teal-50 text-teal-700'
+                          : row.type === 'manufacturing'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-violet-50 text-violet-700'
                     }`}>{row.typeLabel}</span>
                   </td>
                   <td className="px-4 py-3 font-medium text-slate-900">{row.reference}</td>

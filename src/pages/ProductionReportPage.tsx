@@ -12,6 +12,7 @@ interface ProductionRow {
   formulation_name: string;
   sage_code: string;
   batches_count: number;
+  bags_count: number;
   planned_qty: number;
   actual_qty: number;
   variance: number;
@@ -34,42 +35,50 @@ export default function ProductionReportPage() {
   async function fetchData() {
     setLoading(true);
     try {
-      const startDate = new Date(selectedYear, selectedMonth - 1, 1);
-      const endDate = new Date(selectedYear, selectedMonth, 0, 23, 59, 59);
+      const startStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-01`;
+      const daysInMonth = new Date(selectedYear, selectedMonth, 0).getDate();
+      const endStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
 
-      const { data: orders, error } = await supabase
+      const { data: allCompleted, error } = await supabase
         .from('production_orders')
-        .select(`id, planned_qty, actual_qty, created_at, formulations!inner(id, name, sage_code)`)
+        .select('id, planned_qty, actual_qty, actual_bags, rejected_qty, unit_size, planned_start, created_at, formulations!inner(id, name, code, sage_code)')
         .eq('status', 'completed')
-        .gte('created_at', startDate.toISOString())
-        .lte('created_at', endDate.toISOString())
         .order('created_at');
 
       if (error) throw error;
 
+      const orders = (allCompleted || []).filter((order: any) => {
+        const mfgDay = String(order.planned_start || order.created_at || '').slice(0, 10);
+        return mfgDay >= startStr && mfgDay <= endStr;
+      });
+
       const map = new Map<string, ProductionRow>();
       const dayMap = new Map<string, number>();
 
-      orders?.forEach(order => {
-        const f = order.formulations as any;
-        const key = f.sage_code;
-        const planned = order.planned_qty || 0;
-        const actual = order.actual_qty || 0;
+      orders.forEach((order: any) => {
+        const f = Array.isArray(order.formulations) ? order.formulations[0] : order.formulations;
+        const key = f?.sage_code || f?.code || 'UNKNOWN';
+        const planned = Number(order.planned_qty || 0);
+        const actual = Math.max(0, Number(order.actual_qty || 0) - Number(order.rejected_qty || 0));
+        const unitSize = Number(order.unit_size) || 50;
+        const bags = Number(order.actual_bags) > 0 ? Number(order.actual_bags) : (unitSize > 0 ? Math.round(actual / unitSize) : 0);
         const existing = map.get(key) || {
-          formulation_name: f.name,
+          formulation_name: f?.name || key,
           sage_code: key,
           batches_count: 0,
+          bags_count: 0,
           planned_qty: 0,
           actual_qty: 0,
           variance: 0,
           variance_pct: 0,
         };
         existing.batches_count += 1;
+        existing.bags_count += bags;
         existing.planned_qty += planned;
         existing.actual_qty += actual;
         map.set(key, existing);
 
-        const day = order.created_at.slice(0, 10);
+        const day = String(order.planned_start || order.created_at || '').slice(0, 10);
         dayMap.set(day, (dayMap.get(day) || 0) + actual / 1000);
       });
 
@@ -81,7 +90,6 @@ export default function ProductionReportPage() {
 
       setRows(processed);
 
-      const daysInMonth = new Date(selectedYear, selectedMonth, 0).getDate();
       const daily: DailyData[] = [];
       for (let d = 1; d <= daysInMonth; d++) {
         const key = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -99,6 +107,7 @@ export default function ProductionReportPage() {
   useEffect(() => { fetchData(); }, [selectedMonth, selectedYear]);
 
   const totalBatches = rows.reduce((s, r) => s + r.batches_count, 0);
+  const totalBags = rows.reduce((s, r) => s + r.bags_count, 0);
   const totalActualKg = rows.reduce((s, r) => s + r.actual_qty, 0);
   const totalTonnage = totalActualKg / 1000;
   const avgBatchSize = totalBatches > 0 ? totalActualKg / totalBatches / 1000 : 0;
@@ -111,9 +120,9 @@ export default function ProductionReportPage() {
     .map(r => ({ name: r.sage_code, tonnage: +(r.actual_qty / 1000).toFixed(2) }));
 
   const exportToCSV = () => {
-    const headers = ['Formulation Name', 'Sage Code', 'Batches', 'Planned Qty (kg)', 'Actual Qty (kg)', 'Variance (kg)', 'Variance %'];
+    const headers = ['Formulation Name', 'Sage Code', 'Batches', 'Bags', 'Planned Qty (kg)', 'Actual Qty (kg)', 'Variance (kg)', 'Variance %'];
     const csvRows = rows.map(r => [
-      `"${r.formulation_name}"`, r.sage_code, r.batches_count,
+      `"${r.formulation_name}"`, r.sage_code, r.batches_count, r.bags_count,
       r.planned_qty, r.actual_qty, r.variance, r.variance_pct.toFixed(2) + '%'
     ]);
     const csv = [headers, ...csvRows].map(row => row.join(',')).join('\n');
@@ -193,6 +202,7 @@ export default function ProductionReportPage() {
                 <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600">Formulation Name</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600">Sage Code</th>
                 <th className="px-4 py-3 text-right text-xs font-semibold text-slate-600">Batches</th>
+                <th className="px-4 py-3 text-right text-xs font-semibold text-slate-600">Bags</th>
                 <th className="px-4 py-3 text-right text-xs font-semibold text-slate-600">Planned Qty (kg)</th>
                 <th className="px-4 py-3 text-right text-xs font-semibold text-slate-600">Actual Qty (kg)</th>
                 <th className="px-4 py-3 text-right text-xs font-semibold text-slate-600">Variance (kg)</th>
@@ -202,13 +212,13 @@ export default function ProductionReportPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-20 text-center">
+                  <td colSpan={8} className="py-20 text-center">
                     <RefreshCw className="w-6 h-6 animate-spin text-teal-600 mx-auto" />
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-20 text-center text-slate-500">
+                  <td colSpan={8} className="py-20 text-center text-slate-500">
                     <Package className="w-12 h-12 mx-auto mb-3 opacity-30" />
                     <p className="text-sm">No completed production orders for {MONTH_NAMES[selectedMonth - 1]} {selectedYear}</p>
                   </td>
@@ -221,6 +231,7 @@ export default function ProductionReportPage() {
                       <span className="font-mono text-xs bg-slate-100 text-slate-700 px-2 py-1 rounded">{row.sage_code}</span>
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">{row.batches_count}</td>
+                    <td className="px-4 py-3 text-right tabular-nums font-medium text-slate-700">{row.bags_count.toLocaleString()}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{row.planned_qty.toLocaleString()}</td>
                     <td className="px-4 py-3 text-right tabular-nums font-medium">{row.actual_qty.toLocaleString()}</td>
                     <td className="px-4 py-3 text-right tabular-nums">
@@ -242,6 +253,7 @@ export default function ProductionReportPage() {
                 <tr className="bg-slate-100 border-t-2 border-slate-300 font-semibold text-slate-700">
                   <td className="px-4 py-3" colSpan={2}>TOTALS</td>
                   <td className="px-4 py-3 text-right tabular-nums">{totalBatches}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{totalBags.toLocaleString()}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{totalPlanned.toLocaleString()}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{totalActualKg.toLocaleString()}</td>
                   <td className="px-4 py-3 text-right tabular-nums">

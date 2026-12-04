@@ -197,14 +197,14 @@ export default function BulkRMPositionReportPage() {
       const openingDate = format(subDays(new Date(`${period.start}T00:00:00`), 1), 'yyyy-MM-dd');
       const endTs = `${period.end}T23:59:59`;
 
-      const [materialsRes, openingSnapsRes, physicalSnapsRes, sageRes, tickets, grns, transfers, issues, createdOrders, completedOrders, openOrders] = await Promise.all([
+      const [materialsRes, openingSnapsRes, physicalSnapsRes, sageRes, tickets, grns, transfers, allOrders] = await Promise.all([
         supabase.from('raw_materials').select('id, name, code, current_stock, cost_per_unit, currency_code, unit').eq('is_active', true).order('name'),
         supabase.from('rm_daily_snapshots').select('snapshot_date, raw_material_name, physical_stock, opening_stock').lte('snapshot_date', openingDate).order('snapshot_date', { ascending: false }).limit(4000),
         supabase.from('rm_daily_snapshots').select('snapshot_date, raw_material_name, physical_stock').lte('snapshot_date', period.end).order('snapshot_date', { ascending: false }).limit(4000),
         supabase.from('sage_stock_balances').select('*'),
         fetchPaged<any>((from, to) =>
           supabase.from('weigh_bridge_tickets')
-            .select('id, product_name, product_code, nett_mass, status, created_at')
+            .select('id, ticket_no, product_name, product_code, nett_mass, status, created_at')
             .gte('created_at', period.start)
             .lte('created_at', endTs)
             .neq('status', 'cancelled')
@@ -212,7 +212,7 @@ export default function BulkRMPositionReportPage() {
         ),
         fetchPaged<any>((from, to) =>
           supabase.from('goods_received_notes')
-            .select('id, status, received_date, grn_items(received_qty, unit_cost, raw_material_id, raw_materials(id, name, code))')
+            .select('id, status, received_date, weigh_bridge_ticket_id, weigh_bridge_ticket_no, grn_items(received_qty, unit_cost, raw_material_id, raw_materials(id, name, code))')
             .gte('received_date', period.start)
             .lte('received_date', period.end)
             .neq('status', 'rejected')
@@ -227,34 +227,9 @@ export default function BulkRMPositionReportPage() {
             .range(from, to)
         ),
         fetchPaged<any>((from, to) =>
-          supabase.from('production_order_materials')
-            .select('production_order_id, raw_material_id, planned_qty, actual_qty, unit_cost, total_cost, issued, issued_at, raw_materials(id, name, code)')
-            .eq('issued', true)
-            .gte('issued_at', period.start)
-            .lte('issued_at', endTs)
-            .range(from, to)
-        ),
-        fetchPaged<any>((from, to) =>
           supabase.from('production_orders')
-            .select('id, batch_number, status, planned_qty, actual_qty, created_at, actual_end, formulations(name, code), machines(name)')
-            .gte('created_at', period.start)
-            .lte('created_at', endTs)
+            .select('id, batch_number, status, planned_qty, actual_qty, rejected_qty, planned_start, created_at, actual_end, formulations(name, code), machines(name)')
             .neq('status', 'cancelled')
-            .range(from, to)
-        ),
-        fetchPaged<any>((from, to) =>
-          supabase.from('production_orders')
-            .select('id, batch_number, status, planned_qty, actual_qty, created_at, actual_end, formulations(name, code), machines(name)')
-            .eq('status', 'completed')
-            .gte('actual_end', period.start)
-            .lte('actual_end', endTs)
-            .range(from, to)
-        ),
-        fetchPaged<any>((from, to) =>
-          supabase.from('production_orders')
-            .select('id, batch_number, status, planned_qty, actual_qty, created_at, actual_end, formulations(name, code), machines(name)')
-            .in('status', ['pending', 'pending_finance', 'materials_issued', 'in_progress'])
-            .lte('created_at', endTs)
             .range(from, to)
         ),
       ]);
@@ -278,11 +253,31 @@ export default function BulkRMPositionReportPage() {
         (id && byId[id]) || (code && byCode[norm(code)]) || (name && byName[norm(name)]) || null;
 
       const orderMap = new Map<string, any>();
-      [...createdOrders, ...completedOrders, ...openOrders].forEach((order) => {
-        if (order?.id) orderMap.set(order.id, order);
+      allOrders.forEach((order) => {
+        if (!order?.id) return;
+        const mfgDay = String(order.planned_start || order.actual_end || order.created_at || '').slice(0, 10);
+        const inPeriod = mfgDay >= period.start && mfgDay <= period.end;
+        const isOpenUpToEnd = ['pending', 'pending_finance', 'materials_issued', 'in_progress'].includes(order.status)
+          && mfgDay <= period.end;
+        if (inPeriod || isOpenUpToEnd) {
+          orderMap.set(order.id, order);
+        }
       });
       const manufacturingOrders = Array.from(orderMap.values());
       const orderIds = manufacturingOrders.map((order) => order.id);
+
+      let issues: any[] = [];
+      for (let i = 0; i < orderIds.length; i += 200) {
+        const chunkIds = orderIds.slice(i, i + 200);
+        const chunkIssues = await fetchPaged<any>((from, to) =>
+          supabase.from('production_order_materials')
+            .select('production_order_id, raw_material_id, planned_qty, actual_qty, unit_cost, total_cost, issued, issued_at, raw_materials(id, name, code)')
+            .eq('issued', true)
+            .in('production_order_id', chunkIds)
+            .range(from, to)
+        );
+        issues = issues.concat(chunkIssues);
+      }
 
       let sageLogs: any[] = [];
       let fgTransfers: any[] = [];
@@ -339,9 +334,23 @@ export default function BulkRMPositionReportPage() {
       let missingCostLines = 0;
       const issuedByOrder: Record<string, Record<string, number>> = {};
       const unmatchedWb: Record<string, number> = {};
+      const grnMatByTicketId: Record<string, Material> = {};
+      const grnMatByTicketNo: Record<string, Material> = {};
+      grns.forEach((grn) => {
+        const items = Array.isArray(grn.grn_items) ? grn.grn_items : [];
+        if (items.length === 1) {
+          const rm = rel(items[0].raw_materials);
+          const mat = matchMaterial(items[0].raw_material_id || rm?.id, rm?.code, rm?.name);
+          if (mat) {
+            if (grn.weigh_bridge_ticket_id) grnMatByTicketId[grn.weigh_bridge_ticket_id] = mat;
+            if (grn.weigh_bridge_ticket_no) grnMatByTicketNo[norm(grn.weigh_bridge_ticket_no)] = mat;
+          }
+        }
+      });
 
       tickets.forEach((t) => {
-        const mat = matchMaterial(null, t.product_code, t.product_name);
+        const linkedMat = (t.id && grnMatByTicketId[t.id]) || (t.ticket_no && grnMatByTicketNo[norm(t.ticket_no)]) || null;
+        const mat = linkedMat || matchMaterial(null, t.product_code, t.product_name);
         const amount = n(t.nett_mass);
         if (mat) add(weighbridge, mat.id, amount);
         else add(unmatchedWb, t.product_name || t.product_code || 'Unmatched weighbridge', amount);
@@ -431,6 +440,7 @@ export default function BulkRMPositionReportPage() {
       const sageById: Record<string, number> = {};
       const sageByCode: Record<string, number> = {};
       (sageRes.data || []).forEach((row: any) => {
+        if (!row.raw_material_id && row.formulation_id) return;
         const amount = n(row.quantity ?? row.quantity_on_hand ?? row.balance);
         if (row.raw_material_id) sageById[row.raw_material_id] = (sageById[row.raw_material_id] || 0) + amount;
         [row.sage_code, row.item_code, row.code].forEach((code) => {
