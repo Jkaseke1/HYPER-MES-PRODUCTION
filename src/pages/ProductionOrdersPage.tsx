@@ -2413,7 +2413,7 @@ export default function ProductionOrdersPage() {
   const sageCompletionFailed = sageCompletionStatus?.status === 'failed';
 
   return (
-    <div className="production-orders-page p-4 sm:p-6 space-y-4 max-w-[1600px] mx-auto">
+    <div className="production-orders-page p-0 sm:p-2 space-y-4 max-w-[1600px] mx-auto">
       <StickyOperationsPanel>
         <section className="relative overflow-hidden rounded-xl border border-slate-800 bg-gradient-to-br from-[#0a1829] via-[#0d2137] to-[#0b2336] text-white shadow-xl shadow-slate-950/20">
           <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-teal-500/10 blur-3xl" />

@@ -734,7 +734,7 @@ export default function DispatchPage() {
   };
 
   return (
-    <div className="h-[calc(100vh-2rem)] flex flex-col bg-slate-50/60 p-4 md:p-6 overflow-hidden">
+    <div className="min-h-[calc(100vh-2rem)] lg:h-[calc(100vh-2rem)] flex flex-col bg-slate-50/60 p-1 sm:p-4 md:p-6 lg:overflow-hidden">
       <div className="max-w-[1600px] mx-auto w-full flex flex-col h-full space-y-4">
 
         {/* CLEAN EXECUTIVE HEADER BANNER */}
