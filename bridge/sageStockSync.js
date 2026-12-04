@@ -104,7 +104,7 @@ async function loadMaterials(itemCodes, { fullSync = false } = {}) {
       }
     }
   }
-  if (!materials.length) return materials;
+  if (!materials.length || requestedCodes !== null) return materials;
 
   // Finished goods can exist in the legacy raw_materials catalogue as well as
   // formulations. Their PD/DEB balance belongs to the formulation record; do
@@ -164,6 +164,7 @@ async function syncSageStock(itemCodes, { fullSync = false, warehouseCodes } = {
     throw new Error(`Unknown Sage warehouse requested: ${requestedWarehouses.filter((code) => !warehouses.some((warehouse) => warehouse.code === code)).join(', ')}`);
   }
   let synced = 0;
+  const syncedCodes = new Set();
   const failures = [];
 
   for (const material of materials) {
@@ -192,13 +193,14 @@ async function syncSageStock(itemCodes, { fullSync = false, warehouseCodes } = {
         if (error) throw new Error(error.message);
         await publishVerifiedPdStock(stock, itemCode, warehouse);
         synced += 1;
+        syncedCodes.add(itemCode);
       } catch (error) {
         failures.push(`${itemCode}/${warehouse.code}: ${error.message}`);
       }
     }
   }
 
-  return { materialCount: materials.length, warehouseCount: warehouses.length, synced, failures, fullSyncBatch: !itemCodes?.length && !fullSync, fullSync };
+  return { materialCount: materials.length, warehouseCount: warehouses.length, synced, syncedCodes: [...syncedCodes], failures, fullSyncBatch: !itemCodes?.length && !fullSync, fullSync };
 }
 
 async function syncFinishedGoodsStock(itemCodes, warehouseCodes) {
@@ -245,6 +247,7 @@ async function syncFinishedGoodsStock(itemCodes, warehouseCodes) {
       .map((warehouse) => ({ code: String(warehouse.sage_warehouse_code).trim().toUpperCase(), id: Number(warehouse.sage_warehouse_id) })));
   }
   let synced = 0;
+  const syncedCodes = new Set();
   const failures = [];
   for (const formulation of formulations || []) {
     const itemCode = (formulation.sage_code || '').trim().toUpperCase();
@@ -272,6 +275,7 @@ async function syncFinishedGoodsStock(itemCodes, warehouseCodes) {
         }, { onConflict: 'sage_code,warehouse_id' });
         if (error) throw new Error(error.message);
         synced += 1;
+        syncedCodes.add(itemCode);
       } catch (error) {
         failures.push(`${itemCode}/${warehouse.code}: ${error.message}`);
       }

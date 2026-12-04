@@ -229,8 +229,10 @@ async function refreshRequestedSageStock(event) {
   }
 
   const result = await queueSageStockSync(itemCodes, 'requested stock and cost refresh', { warehouseCodes });
-  if (result.failures.length || result.materialCount !== itemCodes.length || result.synced !== itemCodes.length) {
-    throw new Error(`Sage stock refresh incomplete: ${result.failures.join('; ') || 'Some requested item mappings were missing.'}`);
+  const syncedSet = new Set(result.syncedCodes || []);
+  const missingCodes = itemCodes.filter((code) => !syncedSet.has(code));
+  if (result.failures.length || missingCodes.length) {
+    throw new Error(`Sage stock refresh incomplete: ${result.failures.join('; ') || `Missing Sage item mapping(s): ${missingCodes.join(', ')}.`}`);
   }
 
   return {
