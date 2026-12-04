@@ -3432,78 +3432,179 @@ export default function ProductionOrdersPage() {
           </div>
 
           <div className="p-5 bg-slate-50/90 space-y-4">
-            {/* Production Stock Snapshot */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs">
-                <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Production Stock</span>
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <strong className="text-lg font-extrabold text-slate-900 font-mono tabular-nums">
-                    {Number(selected?.actual_qty || 0).toLocaleString()}
-                  </strong>
-                  <span className="text-xs font-semibold text-slate-500">kg</span>
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs">
-                <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Packed Stock</span>
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <strong className="text-lg font-extrabold text-teal-700 font-mono tabular-nums">
-                    {Number(selected?.actual_bags || bagsFromKg(selected?.actual_qty || 0, selected?.unit_size)).toLocaleString()}
-                  </strong>
-                  <span className="text-xs font-semibold text-slate-500">
-                    {Number(selected?.actual_bags || bagsFromKg(selected?.actual_qty || 0, selected?.unit_size)) === 1 ? 'bag' : 'bags'}
-                  </span>
-                </div>
-              </div>
-            </div>
+            {/* Batch & Stock Summary Strip */}
+            {(() => {
+              const packKg = bagSizeKg(selected?.unit_size);
+              const actualKg = Number(selected?.actual_qty || 0);
+              const actualBags = Number(selected?.actual_bags || bagsFromKg(actualKg, selected?.unit_size));
+              const plannedKg = Number(selected?.planned_qty || 0);
+              const yieldPct = plannedKg > 0 ? Math.round((actualKg / plannedKg) * 100) : 100;
+              const skuCode = selected?.formulations?.sage_code || selected?.formulations?.code || 'FG';
+              const step1Done = Boolean(financeTransferReview);
 
-            {/* Physical Handover Form Card */}
-            <div className="rounded-xl border border-slate-200/90 bg-white p-4 space-y-3.5 shadow-2xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className={labelCls}>Physical kg for handover</label>
-                  <input
-                    type="number"
-                    min="0.001"
-                    step="0.001"
-                    value={finishedGoodsTransferQty}
-                    onChange={(event) => setFinishedGoodsTransferQty(event.target.value)}
-                    className={`${inputCls} font-mono font-bold tabular-nums disabled:bg-slate-50 disabled:text-slate-600`}
-                    disabled={Boolean(financeTransferReview)}
-                  />
-                </div>
-                <div>
-                  <label className={labelCls}>Physical bag count</label>
-                  <input
-                    type="number"
-                    min="0.001"
-                    step="0.001"
-                    value={finishedGoodsVerifiedBags}
-                    onChange={(event) => setFinishedGoodsVerifiedBags(event.target.value)}
-                    className={`${inputCls} font-mono font-bold tabular-nums disabled:bg-slate-50 disabled:text-slate-600`}
-                    disabled={Boolean(financeTransferReview)}
-                  />
-                  <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
-                    Expected: <strong className="font-semibold text-slate-700">{bagsFromKg(Number(finishedGoodsTransferQty || 0), selected?.unit_size).toLocaleString()}</strong> {bagsFromKg(Number(finishedGoodsTransferQty || 0), selected?.unit_size) === 1 ? 'bag' : 'bags'}
-                  </p>
-                </div>
-              </div>
+              return (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="rounded-xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Product SKU</span>
+                        <span className="rounded bg-teal-50 border border-teal-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-800">{skuCode}</span>
+                      </div>
+                      <div className="mt-1.5 flex items-baseline gap-1.5">
+                        <strong className="text-base font-extrabold text-slate-900 font-mono tabular-nums">{packKg} kg</strong>
+                        <span className="text-xs text-slate-500">per bag</span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-400 truncate">{selected?.machines?.name || 'Main Plant'}</p>
+                    </div>
 
-              <div>
-                <label className={labelCls}>Count-sheet, pallet, or variance reference</label>
-                <textarea
-                  value={finishedGoodsTransferNotes}
-                  onChange={(event) => setFinishedGoodsTransferNotes(event.target.value)}
-                  rows={2}
-                  className={`${inputCls} resize-none disabled:bg-slate-50 disabled:text-slate-600`}
-                  placeholder="Optional traceability note (e.g. count sheet #, pallet ref, or variance reason)"
-                  disabled={Boolean(financeTransferReview)}
-                />
-              </div>
-            </div>
+                    <div className="rounded-xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Production Stock</span>
+                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 tabular-nums">{yieldPct}% yield</span>
+                      </div>
+                      <div className="mt-1.5 flex items-baseline gap-1.5">
+                        <strong className="text-lg font-extrabold text-slate-900 font-mono tabular-nums">{actualKg.toLocaleString()}</strong>
+                        <span className="text-xs font-semibold text-slate-500">kg</span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-400 tabular-nums">Planned: {plannedKg.toLocaleString()} kg</p>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Packed Stock</span>
+                        <Package className="w-3.5 h-3.5 text-teal-600" />
+                      </div>
+                      <div className="mt-1.5 flex items-baseline gap-1.5">
+                        <strong className="text-lg font-extrabold text-teal-700 font-mono tabular-nums">{actualBags.toLocaleString()}</strong>
+                        <span className="text-xs font-semibold text-slate-500">{actualBags === 1 ? 'bag' : 'bags'}</span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-400">Available in PD (19)</p>
+                    </div>
+                  </div>
+
+                  {/* 2-Step Handover Progress */}
+                  <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/90 bg-white p-2.5 shadow-2xs">
+                    <div className={`flex items-center gap-2.5 rounded-lg px-3 py-2 border ${
+                      step1Done ? 'border-emerald-200 bg-emerald-50/70' : 'border-teal-200 bg-teal-50/70'
+                    }`}>
+                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${
+                        step1Done ? 'bg-emerald-600 text-white' : 'bg-teal-600 text-white'
+                      }`}>
+                        {step1Done ? <Check className="w-3.5 h-3.5" /> : '1'}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">Production Count</div>
+                        <div className="text-[10px] font-medium text-slate-500 truncate">{step1Done ? 'Physically verified' : 'Confirming PD stock'}</div>
+                      </div>
+                    </div>
+
+                    <div className={`flex items-center gap-2.5 rounded-lg px-3 py-2 border ${
+                      step1Done ? 'border-sky-200 bg-sky-50/70' : 'border-slate-200/80 bg-slate-50/70'
+                    }`}>
+                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${
+                        step1Done ? 'bg-sky-600 text-white' : 'bg-slate-200 text-slate-600'
+                      }`}>
+                        2
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">Finance Release</div>
+                        <div className="text-[10px] font-medium text-slate-500 truncate">{step1Done ? 'Posts WTrf to Sage DEB' : 'Awaiting handover'}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Physical Count Reconciliation Card */}
+                  {(() => {
+                    const handoverKg = Number(finishedGoodsTransferQty || 0);
+                    const handoverBags = Number(finishedGoodsVerifiedBags || 0);
+                    const expectedBags = bagsFromKg(handoverKg, selected?.unit_size);
+                    const kgDiff = Math.round((handoverKg - actualKg) * 1000) / 1000;
+                    const bagDiff = Math.round((handoverBags - expectedBags) * 1000) / 1000;
+                    const isExact = handoverKg > 0 && kgDiff === 0 && bagDiff === 0;
+
+                    return (
+                      <div className="rounded-xl border border-slate-200/90 bg-white overflow-hidden shadow-2xs">
+                        <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <ClipboardList className="w-4 h-4 text-teal-700" />
+                            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">Physical Count Reconciliation</span>
+                          </div>
+                          <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                            isExact
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-amber-200 bg-amber-50 text-amber-800'
+                          }`}>
+                            {isExact ? (
+                              <>
+                                <CheckCircle2 className="w-3 h-3" /> Exact Match
+                              </>
+                            ) : (
+                              <>
+                                <AlertTriangle className="w-3 h-3" /> Variance ({kgDiff >= 0 ? `+${kgDiff}` : kgDiff} kg)
+                              </>
+                            )}
+                          </span>
+                        </div>
+
+                        <div className="p-4 space-y-3.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                              <label className={labelCls}>Physical kg for handover</label>
+                              <div className="relative">
+                                <input
+                                  type="number"
+                                  min="0.001"
+                                  step="0.001"
+                                  value={finishedGoodsTransferQty}
+                                  onChange={(event) => setFinishedGoodsTransferQty(event.target.value)}
+                                  className={`${inputCls} pr-10 font-mono font-bold tabular-nums disabled:bg-slate-50 disabled:text-slate-600`}
+                                  disabled={Boolean(financeTransferReview)}
+                                />
+                                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">kg</span>
+                              </div>
+                            </div>
+                            <div>
+                              <label className={labelCls}>Physical bag count</label>
+                              <div className="relative">
+                                <input
+                                  type="number"
+                                  min="0.001"
+                                  step="0.001"
+                                  value={finishedGoodsVerifiedBags}
+                                  onChange={(event) => setFinishedGoodsVerifiedBags(event.target.value)}
+                                  className={`${inputCls} pr-12 font-mono font-bold tabular-nums disabled:bg-slate-50 disabled:text-slate-600`}
+                                  disabled={Boolean(financeTransferReview)}
+                                />
+                                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">bags</span>
+                              </div>
+                              <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+                                Expected at {packKg} kg/bag: <strong className="font-semibold text-slate-700">{expectedBags.toLocaleString()}</strong> {expectedBags === 1 ? 'bag' : 'bags'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className={labelCls}>Count-sheet, pallet, or variance reference</label>
+                            <textarea
+                              value={finishedGoodsTransferNotes}
+                              onChange={(event) => setFinishedGoodsTransferNotes(event.target.value)}
+                              rows={2}
+                              className={`${inputCls} resize-none disabled:bg-slate-50 disabled:text-slate-600`}
+                              placeholder="Optional traceability note (e.g. count sheet #, pallet ref, or variance reason)"
+                              disabled={Boolean(financeTransferReview)}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </>
+              );
+            })()}
 
             {/* Verification Confirmation */}
             {financeTransferReview ? (
-              <label className="flex items-start gap-3 rounded-xl border border-sky-200 bg-sky-50/90 p-3.5 text-xs font-semibold text-sky-950 cursor-pointer hover:bg-sky-50 transition-colors">
+              <label className="flex items-start gap-3 rounded-xl border border-sky-200 border-l-4 border-l-sky-600 bg-sky-50/90 p-3.5 text-xs font-semibold text-sky-950 cursor-pointer hover:bg-sky-50 transition-colors">
                 <input
                   type="checkbox"
                   checked={financeTransferVerified}
@@ -3517,7 +3618,7 @@ export default function ProductionOrdersPage() {
                 </span>
               </label>
             ) : (
-              <label className="flex items-start gap-3 rounded-xl border border-amber-200/90 bg-amber-50/80 p-3.5 text-xs font-semibold text-amber-950 cursor-pointer hover:bg-amber-50 transition-colors">
+              <label className="flex items-start gap-3 rounded-xl border border-amber-200/90 border-l-4 border-l-amber-500 bg-amber-50/80 p-3.5 text-xs font-semibold text-amber-950 cursor-pointer hover:bg-amber-50 transition-colors">
                 <input
                   type="checkbox"
                   checked={productionTransferVerified}
