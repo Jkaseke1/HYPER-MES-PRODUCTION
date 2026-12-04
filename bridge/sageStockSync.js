@@ -85,11 +85,22 @@ async function loadMaterials(itemCodes, { fullSync = false } = {}) {
     if (pkgQuery) {
       const { data: packaging, error: packagingError } = await pkgQuery;
       if (packagingError) throw new Error('Could not load packaging Sage mappings: ' + packagingError.message);
+      const { data: allActiveRms, error: allActiveRmsError } = await supabase
+        .from('raw_materials')
+        .select('id, code, sage_code')
+        .eq('is_active', true);
+      if (allActiveRmsError) throw new Error('Could not resolve packaging raw materials: ' + allActiveRmsError.message);
+      const rmByCode = new Map();
+      for (const rm of allActiveRms || []) {
+        const rmCode = (rm.sage_code || rm.code || '').trim().toUpperCase();
+        if (rmCode && !rmByCode.has(rmCode)) rmByCode.set(rmCode, rm);
+      }
       for (const sku of packaging || []) {
         const code = String(sku.sage_stock_code || '').trim().toUpperCase();
-        if (code && !materials.some(material => (material.sage_code || material.code || '').trim().toUpperCase() === code)) {
-          materials.push({ id: null, code, sage_code: code });
-        }
+        if (!code || materials.some(material => (material.sage_code || material.code || '').trim().toUpperCase() === code)) continue;
+        if (requestedCodes === null && BROAD_STOCK_SYNC_EXCLUSIONS.has(code)) continue;
+        const matchedRm = rmByCode.get(code);
+        materials.push(matchedRm || { id: null, code, sage_code: code });
       }
     }
   }

@@ -695,7 +695,7 @@ export default function MaterialTransferPage() {
         .order('created_at', { ascending: false }),
       supabase
         .from('sage_stock_balances')
-        .select('raw_material_id, quantity, last_synced_at')
+        .select('raw_material_id, sage_code, quantity, last_synced_at')
         .eq('warehouse_id', 18),
       supabase
         .from('warehouse_stock_balances')
@@ -748,9 +748,18 @@ export default function MaterialTransferPage() {
     if (rmBalancesRes.data) {
       const balances: Record<string, number> = {};
       const syncedAt: Record<string, string | null> = {};
+      const materialIdBySageCode = new Map<string, string>();
+      (materialsRes.data || []).forEach((m: any) => {
+        const code = String(m.sage_code || m.code || '').trim().toUpperCase();
+        if (code && !materialIdBySageCode.has(code)) {
+          materialIdBySageCode.set(code, m.id);
+        }
+      });
       rmBalancesRes.data.forEach((b: any) => {
-        balances[b.raw_material_id] = Number(b.quantity || 0);
-        syncedAt[b.raw_material_id] = b.last_synced_at || null;
+        const materialId = b.raw_material_id || materialIdBySageCode.get(String(b.sage_code || '').trim().toUpperCase());
+        if (!materialId) return;
+        balances[materialId] = Number(b.quantity || 0);
+        syncedAt[materialId] = b.last_synced_at || null;
       });
       setRmWarehouseBalances(balances);
       setRmWarehouseSyncedAt(syncedAt);

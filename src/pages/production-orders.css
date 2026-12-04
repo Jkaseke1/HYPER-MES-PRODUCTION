@@ -3,23 +3,15 @@
 }
 
 .production-order-register {
-  border-color: rgba(203, 213, 225, 0.85);
-  border-radius: 16px;
-  box-shadow: 0 12px 32px rgba(12, 27, 42, 0.06);
+  border-color: rgba(226, 232, 240, 0.95);
+  border-radius: 14px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04);
 }
 
 .production-order-row {
-  position: relative;
-  transition: background-color 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.14s ease;
 }
 
 .production-order-row:hover {
-  background: #f8fafc;
-  box-shadow: inset 3px 0 0 #0d9488;
-}
-
-.production-order-row td {
-  padding-top: 15px;
-  padding-bottom: 15px;
-  border-color: #f1f5f9;
+  background-color: rgba(248, 250, 252, 0.85);
 }
