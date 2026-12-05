@@ -840,7 +840,7 @@ export default function ProductionOrdersPage() {
         const errorMessage = transfer.sage_response?.message || 'Sage did not post the PD to DEB transfer.';
         return <span className={`${base} border-rose-200/90 bg-rose-50/80 text-rose-800`} title={errorMessage}>Transfer Failed</span>;
       }
-      return <span className={`${base} border-slate-200 bg-slate-100/80 text-slate-700`}>Completed · PD</span>;
+      return <span className={`${base} border-teal-200/90 bg-teal-50/75 text-teal-800`}>Completed · PD</span>;
     }
     if (order.status === 'pending') {
       return <span className={`${base} border-amber-200/90 bg-amber-50/75 text-amber-800`}>Pending</span>;
@@ -2581,7 +2581,7 @@ export default function ProductionOrdersPage() {
                   placeholder="Search batch, code, or formula..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="production-order-search h-9 w-full rounded-lg border border-slate-200 bg-slate-50/60 py-1.5 pl-8.5 pr-8 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 transition-colors focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+                  className="production-order-search h-9 w-full rounded-lg border border-slate-200 bg-slate-50/60 py-1.5 pl-9 pr-8 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 transition-colors focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20"
                 />
                 {search && (
                   <button
@@ -2651,56 +2651,62 @@ export default function ProductionOrdersPage() {
 
                     return (
                       <tr key={order.id} className="production-order-row group">
-                        <td className="pl-5 pr-3 py-2.5 align-top">
-                          <div
-                            className="font-mono text-sm font-bold tracking-tight text-slate-950 tabular-nums"
-                            title={createdLabel ? `Created ${createdLabel}` : undefined}
-                          >
-                            {order.batch_number}
+                        <td className="pl-5 pr-3 py-3 align-top">
+                          <div className="flex items-center gap-2">
+                            <span className={`h-2 w-2 rounded-full shrink-0 ${order.status === 'completed' ? 'bg-teal-500' : order.status === 'in_progress' ? 'bg-cyan-500 animate-pulse' : 'bg-amber-400'}`} />
+                            <div
+                              className="font-mono text-sm font-extrabold tracking-tight text-slate-950 tabular-nums"
+                              title={createdLabel ? `Created ${createdLabel}` : undefined}
+                            >
+                              {order.batch_number}
+                            </div>
                           </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
+                          <div className="mt-1 pl-4 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
                             {mfgDateLabel && <span>Mfg {mfgDateLabel}</span>}
                             {mfgDateLabel && showExtRef && <span aria-hidden="true" className="text-slate-300">·</span>}
-                            {showExtRef && <span className="font-mono text-[11px] text-slate-600">Ref {extRef}</span>}
+                            {showExtRef && <span className="rounded bg-amber-50 border border-amber-200/80 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-amber-800">Ref {extRef}</span>}
                             {(mfgDateLabel || showExtRef) && <span aria-hidden="true" className="text-slate-300">·</span>}
                             <span className="truncate max-w-[160px]">{operatorName}</span>
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 align-top">
+                        <td className="px-3 py-3 align-top">
                           <div className="text-sm font-semibold text-slate-900 leading-snug">
                             {order.formulations?.name || '—'}
                           </div>
-                          <div className="mt-0.5 font-mono text-xs text-slate-500">
-                            {order.formulations?.code || 'N/A'}
+                          <div className="mt-1">
+                            <span className="inline-flex rounded border border-slate-200/80 bg-slate-100/80 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                              {order.formulations?.code || 'N/A'}
+                            </span>
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 align-top whitespace-nowrap">
-                          <span className="text-xs font-medium text-slate-600">
+                        <td className="px-3 py-3 align-middle whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                            <Factory className="w-3.5 h-3.5 text-teal-600" />
                             {order.machines?.name || '—'}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 align-top text-right tabular-nums whitespace-nowrap">
-                          <div className="text-sm font-bold text-slate-900">
+                        <td className="px-3 py-3 align-top text-right tabular-nums whitespace-nowrap">
+                          <div className="text-sm font-extrabold text-slate-950">
                             {bagCountText} {bagWord}
                           </div>
-                          <div className="mt-0.5 text-xs text-slate-500">
-                            {displayKg.toLocaleString()} kg · <span className={hasActual ? 'text-teal-700 font-medium' : 'text-slate-400'}>{hasActual ? 'actual' : 'planned'}</span>
+                          <div className="mt-1 text-xs text-slate-500">
+                            {displayKg.toLocaleString()} kg · <span className={hasActual ? 'text-teal-700 font-semibold' : 'text-slate-400'}>{hasActual ? 'actual' : 'planned'}</span>
                           </div>
                         </td>
-                        <td className="pl-4 pr-3 py-2.5 align-middle whitespace-nowrap">
+                        <td className="pl-4 pr-3 py-3 align-middle whitespace-nowrap">
                           {renderRegisterStage(order)}
                         </td>
-                        <td className="pl-4 pr-3 py-2.5 align-middle whitespace-nowrap border-l border-slate-100">
+                        <td className="pl-4 pr-3 py-3 align-middle whitespace-nowrap border-l border-slate-100">
                           {renderRegisterSageSync(order)}
                         </td>
-                        <td className="pl-3 pr-5 py-2.5 align-middle text-right whitespace-nowrap">
+                        <td className="pl-3 pr-5 py-3 align-middle text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => openDetail(order)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1"
                             title={`Manage ${order.batch_number}`}
                           >
-                            <Eye className="w-3.5 h-3.5 text-slate-500" />
+                            <Eye className="w-3.5 h-3.5 text-teal-600" />
                             Manage
                           </button>
                         </td>
