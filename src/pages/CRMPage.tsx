@@ -2,6 +2,7 @@ import { DragEvent, FormEvent, ReactNode, useCallback, useEffect, useMemo, useRe
 import CustomerHealthDashboard from '../components/crm/CustomerHealthDashboard';
 import { buildRhythms, internationalPhone, reorderMessage, reorderReminders, smsLink, whatsappLink, type ReorderReminder, type Rhythm } from '../lib/crmReorder';
 import { Activity, AlertTriangle, ArrowRight, BadgeDollarSign, CalendarDays, CheckCircle2, FileText, GripVertical, ListChecks, Mail, MapPin, MessageSquare, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Target, Trash2, TrendingUp, Truck, UserRound, Users, X } from 'lucide-react';
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -419,87 +420,138 @@ function DealCard({o,orders,stage,stages,customer,move,start,end}:{o:Opportunity
   </select>
  </div>;
 }
+const initials=(name:string)=>name.trim().split(/\s+/).slice(0,2).map(w=>w[0]?.toUpperCase()||'').join('')||'CU';
 function Customers({customers,onSelect}:{customers:Customer[];onSelect:(c:Customer)=>void}){
  const [q,setQ]=useState(''); const [segmentFilter,setSegmentFilter]=useState('all'); const [healthFilter,setHealthFilter]=useState('all'); const [page,setPage]=useState(1); const pageSize=50;
  const segments=useMemo(()=>Array.from(new Set(customers.map(c=>c.segment).filter(Boolean))).sort(),[customers]);
+ const healthyCount=customers.filter(c=>!c.on_hold&&['active','healthy'].includes(c.health_status)).length;
+ const watchCount=customers.filter(c=>!c.on_hold&&['watch','at_risk','dormant'].includes(c.health_status)).length;
+ const holdCount=customers.filter(c=>c.on_hold).length;
+ const creditMsg=(c:Customer,bal:number,lim:number)=>[
+   `👋 Good day ${c.trading_name||c.legal_name},`,
+   ``,
+   `🏦 This is a friendly reminder regarding your *Hyperfeeds* account (${c.sage_customer_code||'Account'}), which currently reflects:`,
+   `💳 *Outstanding Balance:* ${amount(bal)}${lim>0?`\n📊 *Approved Credit Limit:* ${amount(lim)}`:''}`,
+   ``,
+   `✅ Kindly arrange settlement at your earliest convenience so we can keep your deliveries and new orders flowing without interruption. If payment has already been made, please share your proof of payment.`,
+   ``,
+   `Thank you for your partnership.`,
+   `*Hyperfeeds Accounts & Credit Control*`,
+ ].join('\n');
  const visible=customers.filter(c=>{
    if(segmentFilter!=='all'&&c.segment!==segmentFilter)return false;
    if(healthFilter==='on_hold'&&!c.on_hold)return false;
-   if(healthFilter!=='all'&&healthFilter!=='on_hold'&&c.health_status!==healthFilter)return false;
+   if(healthFilter==='watch_dormant'&&(c.on_hold||!['watch','at_risk','dormant'].includes(c.health_status)))return false;
+   if(!['all','on_hold','watch_dormant'].includes(healthFilter)&&c.health_status!==healthFilter)return false;
    const term=q.trim().toLowerCase();
    if(!term)return true;
-   return [c.legal_name,c.trading_name,c.sage_customer_code,c.area,c.primary_contact_name,c.primary_phone].join(' ').toLowerCase().includes(term);
+   return [c.legal_name,c.trading_name,c.sage_customer_code,c.area,c.primary_contact_name,c.primary_phone,c.sage_rep_name].join(' ').toLowerCase().includes(term);
  });
  const pageCount=Math.max(1,Math.ceil(visible.length/pageSize)); const activePage=Math.min(page,pageCount); const start=(activePage-1)*pageSize; const rows=visible.slice(start,start+pageSize);
  const search=(value:string)=>{setQ(value);setPage(1)};
  const healthTone=(c:Customer)=>c.on_hold?'bg-rose-50 text-rose-700 border-rose-200':c.health_status==='active'||c.health_status==='healthy'?'bg-emerald-50 text-emerald-700 border-emerald-200':c.health_status==='watch'||c.health_status==='at_risk'?'bg-amber-50 text-amber-800 border-amber-200':'bg-slate-100 text-slate-600 border-slate-200';
- return <section className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xs">
-  <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 px-5 py-4">
-   <div>
-    <p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">Sage customer register</p>
-    <h2 className="mt-1 text-lg font-extrabold text-slate-900">Customers</h2>
-    <p className="mt-0.5 text-xs sm:text-sm text-slate-500">{customers.length.toLocaleString()} customers synced from Sage & PlantControl</p>
-   </div>
-   <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-    <select aria-label="Filter by segment" value={segmentFilter} onChange={e=>{setSegmentFilter(e.target.value);setPage(1)}} className="h-9 rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-700 focus:border-teal-600 focus:bg-white focus:outline-none">
-     <option value="all">All segments</option>
-     {segments.map(s=><option key={s} value={s}>{label(s)}</option>)}
-    </select>
-    <select aria-label="Filter by health" value={healthFilter} onChange={e=>{setHealthFilter(e.target.value);setPage(1)}} className="h-9 rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-700 focus:border-teal-600 focus:bg-white focus:outline-none">
-     <option value="all">All statuses</option>
-     <option value="healthy">Healthy</option>
-     <option value="watch">Watch</option>
-     <option value="dormant">Dormant</option>
-     <option value="on_hold">On Hold</option>
-    </select>
-    <div className="relative flex-1 sm:w-72">
-     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"/>
-     <input value={q} onChange={e=>search(e.target.value)} placeholder="Search name, Sage code, territory, phone..." className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-xs sm:text-sm outline-none focus:border-teal-600 focus:bg-white"/>
-    </div>
-   </div>
-  </div>
-  <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 px-5 py-2.5 text-xs text-slate-500 border-b border-slate-100">
-   <span>{visible.length===customers.length?`Showing all ${customers.length.toLocaleString()} customers`:`Showing ${visible.length.toLocaleString()} of ${customers.length.toLocaleString()} customers`}</span>
-   {visible.length>0&&<span className="tabular-nums">Rows {start+1}–{Math.min(start+pageSize,visible.length)} of {visible.length.toLocaleString()}</span>}
-  </div>
-  <div className="hidden md:block overflow-x-auto">
-   <table className="w-full text-sm">
-    <thead className="border-b border-slate-200/80 bg-slate-50/60 text-[11px] uppercase tracking-wider text-slate-500">
-     <tr>{['Customer','Sage code','Segment','Territory','Contact','Balance','Health','Next action'].map(h=><th key={h} className={`px-4 py-2.5 font-semibold ${h==='Balance'?'text-right':'text-left'}`}>{h}</th>)}</tr>
-    </thead>
-    <tbody className="divide-y divide-slate-100">
-     {rows.map(c=><tr key={c.id} onClick={()=>onSelect(c)} className="cursor-pointer transition-colors hover:bg-slate-50/85">
-      <td className="px-4 py-2.5"><p className="font-semibold text-slate-900">{c.trading_name||c.legal_name}</p>{c.trading_name&&c.trading_name!==c.legal_name&&<p className="text-xs text-slate-500">{c.legal_name}</p>}</td>
-      <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{c.sage_customer_code||'—'}</td>
-      <td className="px-4 py-2.5"><span className="rounded-md border border-teal-200/80 bg-teal-50/70 px-2 py-0.5 text-xs font-medium text-teal-800">{label(c.segment)}</span></td>
-      <td className="px-4 py-2.5 text-xs text-slate-600">{c.area||'—'}</td>
-      <td className="px-4 py-2.5 text-xs text-slate-700"><p>{c.primary_contact_name||'No contact'}</p>{c.primary_phone&&<p className="text-[11px] text-slate-400 font-mono">{c.primary_phone}</p>}</td>
-      <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums text-slate-800">{amount(c.account_balance)}</td>
-      <td className="px-4 py-2.5"><span className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-medium ${healthTone(c)}`}>{c.on_hold?'On Hold':label(c.health_status)}</span></td>
-      <td className="px-4 py-2.5 text-xs text-slate-600 max-w-[200px] truncate">{c.next_action||'—'}</td>
-     </tr>)}
-     {!rows.length&&<tr><td colSpan={8} className="p-10 text-center text-slate-500">No customer records match this filter.</td></tr>}
-    </tbody>
-   </table>
-  </div>
-  <div className="block md:hidden divide-y divide-slate-100">
-   {rows.map(c=><button key={c.id} type="button" onClick={()=>onSelect(c)} className="w-full text-left p-4 space-y-2 hover:bg-slate-50/80 transition-colors">
-    <div className="flex items-start justify-between gap-2">
-     <div className="min-w-0">
-      <p className="font-semibold text-sm text-slate-900 truncate">{c.trading_name||c.legal_name}</p>
-      <p className="text-xs font-mono text-slate-500">{c.sage_customer_code||'No Sage code'} · {c.area||'No area'}</p>
-     </div>
-     <span className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${healthTone(c)}`}>{c.on_hold?'On Hold':label(c.health_status)}</span>
-    </div>
-    <div className="flex items-center justify-between text-xs text-slate-600">
-     <span>{label(c.segment)}{c.primary_phone?` · ${c.primary_phone}`:''}</span>
-     <span className="font-mono font-bold text-slate-900 tabular-nums">{amount(c.account_balance)}</span>
-    </div>
+ return <div className="space-y-4">
+  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+   {[
+     {key:'all',lbl:'Registered Accounts',val:customers.length,sub:'Synced with Sage',tone:'text-[#0c1b2a]'},
+     {key:'healthy',lbl:'Healthy / Active',val:healthyCount,sub:'In good standing',tone:'text-emerald-700'},
+     {key:'watch_dormant',lbl:'Watch & Dormant',val:watchCount,sub:'Needs rep outreach',tone:'text-amber-700'},
+     {key:'on_hold',lbl:'On Hold',val:holdCount,sub:'Credit / account hold',tone:'text-rose-700'},
+   ].map(card=><button key={card.key} type="button" onClick={()=>{setHealthFilter(card.key);setPage(1)}} className={`rounded-xl border bg-white p-4 text-left shadow-2xs transition-all hover:border-teal-300 ${healthFilter===card.key?'border-teal-500 ring-2 ring-teal-500/20':'border-slate-200/90'}`}>
+    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{card.lbl}</p>
+    <p className={`mt-1.5 text-2xl font-extrabold tabular-nums ${card.tone}`}>{card.val.toLocaleString()}</p>
+    <p className="mt-0.5 text-xs text-slate-500">{card.sub}</p>
    </button>)}
-   {!rows.length&&<div className="p-8 text-center text-xs text-slate-500">No customer records match this filter.</div>}
   </div>
-  {pageCount>1&&<div className="flex items-center justify-between border-t border-slate-200 px-5 py-3"><button onClick={()=>setPage(activePage-1)} disabled={activePage===1} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40">Previous</button><span className="text-xs text-slate-600 tabular-nums">Page {activePage} of {pageCount}</span><button onClick={()=>setPage(activePage+1)} disabled={activePage===pageCount} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40">Next</button></div>}
- </section>;
+  <section className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+   <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 px-5 py-4">
+    <div>
+     <p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">Sage customer register</p>
+     <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">Customers</h2>
+    </div>
+    <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+     <select aria-label="Filter by segment" value={segmentFilter} onChange={e=>{setSegmentFilter(e.target.value);setPage(1)}} className="h-9 rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-700 focus:border-teal-600 focus:bg-white focus:outline-none">
+      <option value="all">All segments</option>
+      {segments.map(s=><option key={s} value={s}>{label(s)}</option>)}
+     </select>
+     <select aria-label="Filter by health" value={healthFilter} onChange={e=>{setHealthFilter(e.target.value);setPage(1)}} className="h-9 rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-700 focus:border-teal-600 focus:bg-white focus:outline-none">
+      <option value="all">All statuses</option>
+      <option value="healthy">Healthy</option>
+      <option value="watch">Watch</option>
+      <option value="dormant">Dormant</option>
+      <option value="watch_dormant">Watch & Dormant</option>
+      <option value="on_hold">On Hold</option>
+     </select>
+     <div className="relative flex-1 sm:w-72">
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"/>
+      <input value={q} onChange={e=>search(e.target.value)} placeholder="Search name, Sage code, rep, phone..." className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-xs sm:text-sm outline-none focus:border-teal-600 focus:bg-white"/>
+     </div>
+    </div>
+   </div>
+   <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 px-5 py-2.5 text-xs text-slate-500 border-b border-slate-100">
+    <span>{visible.length===customers.length?`Showing all ${customers.length.toLocaleString()} customers`:`Showing ${visible.length.toLocaleString()} of ${customers.length.toLocaleString()} customers`}</span>
+    {visible.length>0&&<span className="tabular-nums">Rows {start+1}–{Math.min(start+pageSize,visible.length)} of {visible.length.toLocaleString()}</span>}
+   </div>
+   <div className="hidden md:block overflow-x-auto">
+    <table className="w-full text-sm">
+     <thead className="border-b border-slate-200/80 bg-slate-50/60 text-[11px] uppercase tracking-wider text-slate-500">
+      <tr>{['Customer','Sage code','Segment','Territory / Rep','Contact','Balance','Health','Quick Actions'].map(h=><th key={h} className={`px-4 py-2.5 font-semibold ${h==='Balance'?'text-right':h==='Quick Actions'?'text-right':'text-left'}`}>{h}</th>)}</tr>
+     </thead>
+     <tbody className="divide-y divide-slate-100">
+      {rows.map(c=>{
+        const displayName=c.trading_name||c.legal_name;
+        const phone=internationalPhone(c.primary_phone);
+        return <tr key={c.id} onClick={()=>onSelect(c)} className="cursor-pointer transition-colors hover:bg-slate-50/85">
+         <td className="px-4 py-2.5">
+          <div className="flex items-center gap-3">
+           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0c1b2a]/5 border border-slate-200 font-mono text-[11px] font-extrabold text-[#0c1b2a]">{initials(displayName)}</span>
+           <div className="min-w-0">
+            <p className="font-semibold text-slate-900 truncate max-w-[240px]">{displayName}</p>
+            {c.trading_name&&c.trading_name!==c.legal_name&&<p className="text-[11px] text-slate-500 truncate max-w-[240px]">{c.legal_name}</p>}
+           </div>
+          </div>
+         </td>
+         <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{c.sage_customer_code||'—'}</td>
+         <td className="px-4 py-2.5"><span className="rounded-md border border-teal-200/80 bg-teal-50/70 px-2 py-0.5 text-xs font-medium text-teal-800">{label(c.segment)}</span></td>
+         <td className="px-4 py-2.5 text-xs text-slate-600">{c.area||'—'}{c.sage_rep_name&&<span className="block text-[11px] text-slate-400">{c.sage_rep_name}</span>}</td>
+         <td className="px-4 py-2.5 text-xs text-slate-700"><p>{c.primary_contact_name||'No contact'}</p>{c.primary_phone&&<p className="text-[11px] text-slate-400 font-mono">{c.primary_phone}</p>}</td>
+         <td className="px-4 py-2.5 text-right font-mono text-xs font-bold tabular-nums text-slate-900">{amount(c.account_balance)}</td>
+         <td className="px-4 py-2.5"><span className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-medium ${healthTone(c)}`}>{c.on_hold?'On Hold':label(c.health_status)}</span></td>
+         <td className="px-4 py-2.5 text-right" onClick={e=>e.stopPropagation()}>
+          <div className="inline-flex items-center gap-1.5">
+           {phone&&<a href={`tel:${c.primary_phone?.replace(/[^+\d]/g,'')}`} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-teal-700 hover:bg-teal-50" title={`Call ${c.primary_phone}`}><Phone className="h-3.5 w-3.5"/></a>}
+           {phone&&<a href={`https://wa.me/${phone.replace(/[^\d]/g,'')}`} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="WhatsApp"><MessageSquare className="h-3.5 w-3.5"/></a>}
+           <button type="button" onClick={()=>onSelect(c)} className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-900">360°</button>
+          </div>
+         </td>
+        </tr>;
+      })}
+      {!rows.length&&<tr><td colSpan={8} className="p-10 text-center text-slate-500">No customer records match this filter.</td></tr>}
+     </tbody>
+    </table>
+   </div>
+   <div className="block md:hidden divide-y divide-slate-100">
+    {rows.map(c=><button key={c.id} type="button" onClick={()=>onSelect(c)} className="w-full text-left p-4 space-y-2 hover:bg-slate-50/80 transition-colors">
+     <div className="flex items-start justify-between gap-2">
+      <div className="flex items-center gap-2.5 min-w-0">
+       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0c1b2a]/5 border border-slate-200 font-mono text-[11px] font-extrabold text-[#0c1b2a]">{initials(c.trading_name||c.legal_name)}</span>
+       <div className="min-w-0">
+        <p className="font-semibold text-sm text-slate-900 truncate">{c.trading_name||c.legal_name}</p>
+        <p className="text-xs font-mono text-slate-500">{c.sage_customer_code||'No Sage code'} · {c.area||'No area'}</p>
+       </div>
+      </div>
+      <span className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${healthTone(c)}`}>{c.on_hold?'On Hold':label(c.health_status)}</span>
+     </div>
+     <div className="flex items-center justify-between text-xs text-slate-600 pl-10">
+      <span>{label(c.segment)}{c.primary_phone?` · ${c.primary_phone}`:''}</span>
+      <span className="font-mono font-bold text-slate-900 tabular-nums">{amount(c.account_balance)}</span>
+     </div>
+    </button>)}
+    {!rows.length&&<div className="p-8 text-center text-xs text-slate-500">No customer records match this filter.</div>}
+   </div>
+   {pageCount>1&&<div className="flex items-center justify-between border-t border-slate-200 px-5 py-3"><button onClick={()=>setPage(activePage-1)} disabled={activePage===1} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40">Previous</button><span className="text-xs text-slate-600 tabular-nums">Page {activePage} of {pageCount}</span><button onClick={()=>setPage(activePage+1)} disabled={activePage===pageCount} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40">Next</button></div>}
+  </section>
+ </div>;
 }
 function ReminderActions({customer,onReminder}:{customer:Customer;onReminder:(c:Customer,channel:'whatsapp'|'sms'|'done')=>void}){const reachable=Boolean(internationalPhone(customer.primary_phone));return <div className="flex shrink-0 gap-1.5">{reachable&&<button onClick={()=>onReminder(customer,'whatsapp')} title="Open a pre-written WhatsApp reminder" className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100">WhatsApp</button>}{reachable&&<button onClick={()=>onReminder(customer,'sms')} title="Open a pre-written SMS reminder" className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50">SMS</button>}<button onClick={()=>onReminder(customer,'done')} title="Called or otherwise handled" className="rounded-md border border-teal-200 px-2.5 py-1 text-xs font-bold text-teal-700 hover:bg-teal-50">Done</button></div>}
 const rhythmText=(r:Rhythm)=>`Usually orders every ${r.typicalGapDays} days · last bought ${r.daysSince} days ago`;
@@ -511,34 +563,76 @@ function ActivityList({activities,customers,reminders,myReminders,userId,today,o
  const week=dayKey(new Date(Date.now()+7*86400000));
  const overdueItems=open.filter(a=>dayKey(a.due_date!)<today);
  const todayItems=open.filter(a=>dayKey(a.due_date!)===today);
- const groups:[string,string,CrmActivity[]][]=[['Overdue','text-rose-700',overdueItems],['Today','text-amber-700',todayItems],['Next 7 days','text-teal-700',open.filter(a=>dayKey(a.due_date!)>today&&dayKey(a.due_date!)<=week)],['Later','text-slate-600',open.filter(a=>dayKey(a.due_date!)>week)]];
- const done=scoped.filter(a=>a.completed_at).sort((a,b)=>b.completed_at!.localeCompare(a.completed_at!)).slice(0,15);
+ const groups:[string,string,string,CrmActivity[]][]=[['Overdue','text-rose-700','border-l-rose-500',overdueItems],['Today','text-amber-700','border-l-amber-500',todayItems],['Next 7 days','text-teal-700','border-l-teal-500',open.filter(a=>dayKey(a.due_date!)>today&&dayKey(a.due_date!)<=week)],['Later','text-slate-600','border-l-slate-300',open.filter(a=>dayKey(a.due_date!)>week)]];
+ const done=scoped.filter(a=>a.completed_at).sort((a,b)=>b.completed_at!.localeCompare(a.completed_at!)).slice(0,12);
  const customer=(id:string)=>customers.find(c=>c.id===id);
- const row=(a:CrmActivity,showDone:boolean)=>{const c=customer(a.customer_id);return <div key={a.id} className="flex items-center gap-3 py-3"><button onClick={()=>onSelect(c||null)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><div className={`rounded-lg p-2 ${a.completed_at?'bg-emerald-50':'bg-amber-50'}`}><Activity className={`h-4 w-4 ${a.completed_at?'text-emerald-600':'text-amber-600'}`}/></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-900">{a.subject}</p><p className="truncate text-xs text-slate-500">{c?.trading_name||c?.legal_name||'Unknown customer'} · {label(a.activity_type||'note')}{c?.primary_phone?` · ${c.primary_phone}`:''}</p></div></button><span className="shrink-0 text-xs font-medium text-slate-500 tabular-nums">{a.completed_at?`Done ${new Date(a.completed_at).toLocaleDateString(undefined,{day:'numeric',month:'short'})}`:`Due ${new Date(a.due_date!).toLocaleDateString(undefined,{day:'numeric',month:'short'})}`}</span>{showDone&&<button onClick={()=>onDone(a)} className="shrink-0 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100">Done</button>}</div>};
- return <section className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs">
-  <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-5 py-4">
-   <div>
-    <p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">Action queue</p>
-    <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">Daily follow-ups & reorder reminders</h2>
-    <p className="mt-0.5 text-xs sm:text-sm text-slate-500">Scheduled customer follow-ups and automated Sage buying-rhythm alerts.</p>
+ const row=(a:CrmActivity,showDone:boolean,accent='border-l-slate-200')=>{const c=customer(a.customer_id);return <div key={a.id} className={`flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-xl border border-slate-200/80 border-l-4 ${accent} bg-white px-3.5 py-3 shadow-2xs transition-colors hover:border-teal-300`}>
+  <button onClick={()=>onSelect(c||null)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+   <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-extrabold ${a.completed_at?'bg-emerald-50 text-emerald-700':'bg-[#0c1b2a]/5 text-[#0c1b2a]'}`}>{initials(c?.trading_name||c?.legal_name||'CU')}</span>
+   <div className="min-w-0 flex-1">
+    <p className="truncate text-sm font-bold text-slate-900">{a.subject}</p>
+    <p className="truncate text-xs text-slate-500">{c?.trading_name||c?.legal_name||'Unknown customer'} · <span className="font-semibold text-slate-600">{label(a.activity_type||'note')}</span>{c?.primary_phone?` · ${c.primary_phone}`:''}</p>
    </div>
-   <div className="flex rounded-lg border border-slate-200 bg-slate-100/80 p-1 text-xs font-bold">
-    {[[true,'My follow-ups'],[false,'Everyone']].map(([v,t])=><button key={String(v)} onClick={()=>setMine(v as boolean)} className={`rounded-md px-3 py-1.5 transition-colors ${mine===v?'bg-[#0c1b2a] text-white':'text-slate-600 hover:text-slate-900'}`}>{t as string}</button>)}
-   </div>
+  </button>
+  <div className="flex items-center gap-2 ml-auto shrink-0">
+   <span className="text-xs font-semibold text-slate-500 tabular-nums">{a.completed_at?`Done ${new Date(a.completed_at).toLocaleDateString(undefined,{day:'numeric',month:'short'})}`:`Due ${new Date(a.due_date!).toLocaleDateString(undefined,{day:'numeric',month:'short'})}`}</span>
+   {c?.primary_phone&&showDone&&<a href={`tel:${c.primary_phone.replace(/[^+\d]/g,'')}`} className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-teal-700 hover:bg-teal-50" title={`Call ${c.primary_phone}`}><Phone className="h-3.5 w-3.5"/></a>}
+   {showDone&&<button onClick={()=>onDone(a)} className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100">Done</button>}
   </div>
-  <div className="grid grid-cols-2 sm:grid-cols-4 border-b border-slate-200 bg-slate-50/70 divide-x divide-slate-200/80">
-   <div className="px-4 py-3"><span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Reorder Due</span><p className="mt-0.5 text-lg font-extrabold text-emerald-700 tabular-nums">{reorder.length}</p></div>
-   <div className="px-4 py-3"><span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Overdue</span><p className="mt-0.5 text-lg font-extrabold text-rose-700 tabular-nums">{overdueItems.length}</p></div>
-   <div className="px-4 py-3"><span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Due Today</span><p className="mt-0.5 text-lg font-extrabold text-amber-700 tabular-nums">{todayItems.length}</p></div>
-   <div className="px-4 py-3"><span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Completed (30d)</span><p className="mt-0.5 text-lg font-extrabold text-slate-700 tabular-nums">{done.length}</p></div>
+ </div>};
+ return <div className="space-y-5">
+  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Reorder Due</p><p className="mt-1 text-2xl font-extrabold text-emerald-700 tabular-nums">{reorder.length}</p><p className="text-xs text-slate-500">Sage rhythm alerts</p></div>
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Overdue</p><p className="mt-1 text-2xl font-extrabold text-rose-700 tabular-nums">{overdueItems.length}</p><p className="text-xs text-slate-500">Needs immediate action</p></div>
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Due Today</p><p className="mt-1 text-2xl font-extrabold text-amber-700 tabular-nums">{todayItems.length}</p><p className="text-xs text-slate-500">Scheduled for today</p></div>
+   <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Completed (30d)</p><p className="mt-1 text-2xl font-extrabold text-slate-700 tabular-nums">{done.length}</p><p className="text-xs text-slate-500">Closed follow-ups</p></div>
   </div>
-  <div className="p-5">
-   {reorder.length>0&&<div className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-4"><p className="pt-3 text-xs font-extrabold uppercase tracking-wider text-emerald-800">Reorder due · {reorder.length}</p><p className="text-[11px] text-emerald-900/70">Customers past their usual buying rhythm from Sage invoices.</p><div className="divide-y divide-emerald-100">{reorder.map(({customer:c,rhythm:r})=><div key={c.id} className="flex flex-wrap items-center gap-3 py-3"><button onClick={()=>onSelect(c)} className="min-w-0 flex-1 text-left"><p className="truncate text-sm font-semibold text-slate-900">{c.trading_name||c.legal_name}</p><p className="truncate text-xs text-slate-600">{rhythmText(r)}{r.daysOverdue>0?` · ${r.daysOverdue} days late`:' · due today'}{c.primary_phone?` · ${c.primary_phone}`:' · no phone in CRM'}</p></button><ReminderActions customer={c} onReminder={onReminder}/></div>)}</div></div>}
-   {groups.map(([title,color,items])=>items.length>0&&<div key={title} className="mt-5"><p className={`text-xs font-extrabold uppercase tracking-wider ${color}`}>{title} · {items.length}</p><div className="divide-y divide-slate-100">{items.map(a=>row(a,true))}</div></div>)}
-   {!open.length&&!reorder.length&&<p className="mt-2 rounded-xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">No open follow-ups. Open a customer and log an activity with a follow-up date.</p>}
-   {done.length>0&&<div className="mt-6 border-t border-slate-200 pt-4"><p className="text-xs font-extrabold uppercase tracking-wider text-slate-400">Recently completed</p><div className="divide-y divide-slate-100">{done.map(a=>row(a,false))}</div></div>}
+  <div className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)]">
+   <section className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+     <div><p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">Action queue</p><h2 className="mt-0.5 text-lg font-extrabold text-slate-900">Scheduled Follow-ups</h2></div>
+     <div className="flex rounded-lg border border-slate-200 bg-slate-100/80 p-1 text-xs font-bold">
+      {[[true,'My follow-ups'],[false,'Everyone']].map(([v,t])=><button key={String(v)} onClick={()=>setMine(v as boolean)} className={`rounded-md px-3 py-1.5 transition-colors ${mine===v?'bg-[#0c1b2a] text-white':'text-slate-600 hover:text-slate-900'}`}>{t as string}</button>)}
+     </div>
+    </div>
+    <div className="p-4 sm:p-5 space-y-5 bg-slate-50/50">
+     {groups.map(([title,color,accent,items])=>items.length>0&&<div key={title} className="space-y-2">
+      <p className={`text-xs font-extrabold uppercase tracking-wider ${color}`}>{title} · {items.length}</p>
+      <div className="space-y-2">{items.map(a=>row(a,true,accent))}</div>
+     </div>)}
+     {!open.length&&<p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-sm text-slate-500">No open follow-ups. Open a customer and log an activity with a follow-up date.</p>}
+     {done.length>0&&<div className="border-t border-slate-200 pt-4 space-y-2">
+      <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400">Recently completed</p>
+      <div className="space-y-2">{done.map(a=>row(a,false,'border-l-emerald-400'))}</div>
+     </div>}
+    </div>
+   </section>
+
+   <section className="overflow-hidden rounded-xl border border-emerald-200/90 bg-white shadow-2xs h-fit">
+    <div className="border-b border-emerald-100 bg-gradient-to-r from-emerald-50/90 to-teal-50/60 px-5 py-4">
+     <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">Automated Sage Alerts</p>
+     <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">Reorder Due · {reorder.length}</h2>
+     <p className="mt-0.5 text-xs text-slate-600">Customers past their usual buying rhythm — reach out before they buy elsewhere.</p>
+    </div>
+    <div className="divide-y divide-slate-100 max-h-[600px] overflow-y-auto">
+     {reorder.map(({customer:c,rhythm:r})=><div key={c.id} className="p-4 space-y-2.5 hover:bg-slate-50/70 transition-colors">
+      <div className="flex items-start justify-between gap-2">
+       <button onClick={()=>onSelect(c)} className="text-left min-w-0 flex-1">
+        <p className="truncate text-sm font-bold text-slate-900 hover:text-teal-700">{c.trading_name||c.legal_name}</p>
+        <p className="mt-0.5 text-xs text-slate-500">{rhythmText(r)}</p>
+       </button>
+       <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold ${r.daysOverdue>0?'border-amber-200 bg-amber-50 text-amber-800':'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{r.daysOverdue>0?`${r.daysOverdue}d late`:'Due today'}</span>
+      </div>
+      <div className="flex items-center justify-between gap-2">
+       <span className="text-[11px] font-mono text-slate-400">{c.primary_phone||'No phone in CRM'}</span>
+       <ReminderActions customer={c} onReminder={onReminder}/>
+      </div>
+     </div>)}
+     {!reorder.length&&<p className="p-8 text-center text-xs text-slate-500">All buying accounts are within their normal reorder cadence.</p>}
+    </div>
+   </section>
   </div>
- </section>;
+ </div>;
 }
 function Issues({issues,name,onResolve,onAdd}:{issues:Issue[];name:(id:string|null)=>string;onResolve:(i:Issue)=>void;onAdd:()=>void}){
  const [statusFilter,setStatusFilter]=useState<'open'|'resolved'|'all'>('open');
@@ -643,6 +737,21 @@ function QuotationsBoard({quotations,customers,name,isFinanceOrAdmin,onNew,onApp
    if(!term)return true;
    return [q.quote_number,name(q.customer_id),q.rep_name].join(' ').toLowerCase().includes(term);
  });
+ const quoteMsg=(q:Quotation,cust:Customer)=>{
+   const itemSummary=(q.lines||[]).slice(0,3).map(l=>`• ${l.description||l.item_code} × ${l.quantity}`).join('\n');
+   return [
+     `👋 Good day ${cust.trading_name||cust.legal_name},`,
+     ``,
+     `📄 Please find your *Hyperfeeds* quotation *${q.quote_number}* (Rev ${q.revision}):`,
+     itemSummary||`• ${q.lines?.length||0} product line(s)`,
+     `💰 *Total:* ${amount(q.total_amount)}${q.valid_until?`\n📅 *Valid until:* ${date(q.valid_until)}`:''}`,
+     ``,
+     `🚚 Once you confirm, we will process your sales order and schedule dispatch immediately.`,
+     ``,
+     `Kind regards,`,
+     `*${q.rep_name||'Hyperfeeds Sales Team'}*`,
+   ].join('\n');
+ };
  const statusTone=(s:string)=>s==='converted'?'border-emerald-200 bg-emerald-50 text-emerald-700':s==='approved'?'border-teal-200 bg-teal-50 text-teal-800':s==='pending_credit_approval'?'border-rose-200 bg-rose-50 text-rose-700':'border-slate-200 bg-slate-100 text-slate-700';
  return <div className="space-y-5">
   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -693,7 +802,7 @@ function QuotationsBoard({quotations,customers,name,isFinanceOrAdmin,onNew,onApp
          <td className="px-4 py-2.5"><div className="flex flex-wrap gap-1.5">
            {q.status==='pending_credit_approval'&&isFinanceOrAdmin&&<button onClick={()=>onApprove(q,q.credit_check_status==='blocked')} className="rounded-md bg-[#0c1b2a] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#16304b]">{q.credit_check_status==='blocked'?'Override & Approve':'Approve'}</button>}
            {q.status==='approved'&&<button onClick={()=>onConvert(q)} className="rounded-md bg-teal-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-teal-700">Convert to Order</button>}
-           {cust&&<button onClick={()=>onNotify(cust,`Quotation ${q.quote_number} for ${cust.trading_name||cust.legal_name}: Total ${amount(q.total_amount)} (${label(q.status)}).`,'whatsapp')} className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100" title="Send via WhatsApp"><MessageSquare className="h-3.5 w-3.5"/></button>}
+           {cust&&<button onClick={()=>onNotify(cust,quoteMsg(q,cust),'whatsapp')} className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100" title="Send formatted quote via WhatsApp"><MessageSquare className="h-3.5 w-3.5"/></button>}
          </div></td>
         </tr>;
       })}
@@ -710,6 +819,7 @@ function QuotationsBoard({quotations,customers,name,isFinanceOrAdmin,onNew,onApp
      <div className="flex flex-wrap gap-2 pt-1">
       {q.status==='pending_credit_approval'&&isFinanceOrAdmin&&<button onClick={()=>onApprove(q,q.credit_check_status==='blocked')} className="rounded-md bg-[#0c1b2a] px-2.5 py-1 text-xs font-bold text-white">{q.credit_check_status==='blocked'?'Override & Approve':'Approve'}</button>}
       {q.status==='approved'&&<button onClick={()=>onConvert(q)} className="rounded-md bg-teal-600 px-2.5 py-1 text-xs font-bold text-white">Convert to Order</button>}
+      {(()=>{const cust=customers.find(c=>c.id===q.customer_id);return cust?<button onClick={()=>onNotify(cust,quoteMsg(q,cust),'whatsapp')} className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700"><MessageSquare className="h-3.5 w-3.5"/>WhatsApp</button>:null;})()}
      </div>
     </div>)}
     {!filtered.length&&<div className="p-8 text-center text-xs text-slate-500">No quotations yet.</div>}
@@ -724,8 +834,28 @@ function DebtorsMonitor({customers,onSelect,onNotify}:{customers:Customer[];onSe
  const totalReceivables=customers.reduce((s,c)=>s+Math.max(0,Number(c.account_balance||0)),0);
  const overLimitAccounts=customers.filter(c=>c.credit_limit!=null&&Number(c.credit_limit)>0&&Number(c.account_balance||0)>Number(c.credit_limit));
  const onHoldAccounts=customers.filter(c=>c.on_hold);
+ const nearLimitAccounts=customers.filter(c=>!c.on_hold&&c.credit_limit!=null&&Number(c.credit_limit)>0&&Number(c.account_balance||0)<=Number(c.credit_limit)&&(Number(c.account_balance||0)/Number(c.credit_limit))>=0.8);
+ const withinLimitAccounts=customers.filter(c=>!c.on_hold&&Number(c.account_balance||0)>0&&(c.credit_limit==null||Number(c.credit_limit)===0||(Number(c.account_balance||0)/Number(c.credit_limit))<0.8));
  const totalLimit=customers.reduce((s,c)=>s+Math.max(0,Number(c.credit_limit||0)),0);
  const utilization=totalLimit>0?Math.round((totalReceivables/totalLimit)*100):0;
+ const riskPie=[
+   {name:'Within Limit',value:withinLimitAccounts.length,color:'#0d9488'},
+   {name:'Near Limit (80%+)',value:nearLimitAccounts.length,color:'#f59e0b'},
+   {name:'Over Limit',value:overLimitAccounts.length,color:'#e11d48'},
+   {name:'On Hold',value:onHoldAccounts.length,color:'#64748b'},
+ ].filter(d=>d.value>0);
+ const topDebtors=useMemo(()=>[...customers].filter(c=>Number(c.account_balance||0)>0).sort((a,b)=>Number(b.account_balance||0)-Number(a.account_balance||0)).slice(0,6),[customers]);
+ const creditMsg=(c:Customer,bal:number,lim:number)=>[
+   `👋 Good day ${c.trading_name||c.legal_name},`,
+   ``,
+   `🏦 This is a friendly reminder regarding your *Hyperfeeds* account (${c.sage_customer_code||'Account'}), which currently reflects:`,
+   `💳 *Outstanding Balance:* ${amount(bal)}${lim>0?`\n📊 *Approved Credit Limit:* ${amount(lim)}`:''}`,
+   ``,
+   `✅ Kindly arrange settlement at your earliest convenience so we can keep your deliveries and new orders flowing without interruption. If payment has already been made, please share your proof of payment.`,
+   ``,
+   `Thank you for your partnership.`,
+   `*Hyperfeeds Accounts & Credit Control*`,
+ ].join('\n');
  const visible=customers.filter(c=>{
    const bal=Number(c.account_balance||0);
    const lim=c.credit_limit!=null?Number(c.credit_limit):0;
@@ -743,6 +873,50 @@ function DebtorsMonitor({customers,onSelect,onNotify}:{customers:Customer[];onSe
    <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Accounts On Hold</p><p className="mt-1.5 text-2xl font-extrabold text-amber-700 tabular-nums">{onHoldAccounts.length}</p><p className="mt-1 text-xs text-slate-500">Blocked from new orders</p></div>
    <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Credit Utilization</p><p className="mt-1.5 text-2xl font-extrabold text-teal-700 tabular-nums">{utilization}%</p><p className="mt-1 text-xs text-slate-500">Of {amount(totalLimit)} approved limits</p></div>
   </div>
+  <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+   <section className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+    <h3 className="text-sm font-extrabold text-[#0B1F36]">Top Debtors Exposure</h3>
+    <p className="text-xs text-slate-500">Highest open balances vs approved credit limits (click to open 360°)</p>
+    <div className="mt-4 space-y-3">
+     {topDebtors.map(c=>{
+       const bal=Number(c.account_balance||0);
+       const maxBal=Number(topDebtors[0]?.account_balance||1);
+       const lim=c.credit_limit!=null?Number(c.credit_limit):0;
+       const isOver=lim>0&&bal>lim;
+       return <button key={c.id} type="button" onClick={()=>onSelect(c)} className="w-full text-left group">
+        <div className="flex items-center justify-between text-xs">
+         <span className="font-semibold text-slate-800 group-hover:text-teal-700 truncate max-w-[260px]">{c.trading_name||c.legal_name}</span>
+         <span className={`font-mono font-bold tabular-nums ${isOver?'text-rose-700':'text-slate-900'}`}>{amount(bal)}{lim>0?` / ${amount(lim)}`:''}</span>
+        </div>
+        <div className="mt-1.5 h-2 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full rounded-full ${c.on_hold||isOver?'bg-rose-500':'bg-teal-500'}`} style={{width:`${Math.max(4,Math.round((bal/maxBal)*100))}%`}}/></div>
+       </button>;
+     })}
+     {!topDebtors.length&&<p className="py-6 text-center text-xs text-slate-400">No open debtor balances recorded.</p>}
+    </div>
+   </section>
+   <section className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+    <h3 className="text-sm font-extrabold text-[#0B1F36]">Credit Risk Breakdown</h3>
+    <p className="text-xs text-slate-500">Active debtor accounts by credit status</p>
+    <div className="mt-4 grid grid-cols-[130px_1fr] items-center gap-4">
+     <div className="h-[130px] w-[130px]">
+      <ResponsiveContainer width="100%" height="100%">
+       <PieChart>
+        <Pie data={riskPie} dataKey="value" nameKey="name" innerRadius={36} outerRadius={56} paddingAngle={3}>
+         {riskPie.map(entry=><Cell key={entry.name} fill={entry.color}/>)}
+        </Pie>
+        <Tooltip contentStyle={{borderRadius:8,fontSize:11}}/>
+       </PieChart>
+      </ResponsiveContainer>
+     </div>
+     <div className="space-y-2 text-xs">
+      {riskPie.map(item=><div key={item.name} className="flex items-center justify-between gap-2">
+       <span className="flex items-center gap-1.5 text-slate-600"><span className="h-2.5 w-2.5 rounded-full" style={{backgroundColor:item.color}}/>{item.name}</span>
+       <strong className="font-bold text-slate-900 tabular-nums">{item.value}</strong>
+      </div>)}
+     </div>
+    </div>
+   </section>
+  </div>
   <section className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs">
    <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-5 py-4">
     <div><p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">Real-time debtors & credit control</p><h2 className="mt-0.5 text-lg font-extrabold text-slate-900">Debtors Ledger & Credit Limits</h2></div>
@@ -753,7 +927,7 @@ function DebtorsMonitor({customers,onSelect,onNotify}:{customers:Customer[];onSe
       <option value="on_hold">On Hold ({onHoldAccounts.length})</option>
       <option value="all">All Accounts ({customers.length})</option>
      </select>
-     <div className="relative flex-1 sm:w-56"><Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search debtor, code, rep..." className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-8 pr-3 text-xs outline-none focus:border-teal-600 focus:bg-white"/></div>
+     <div className="relative flex-1 sm:w-56"><Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search debtor, code, rep..." className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-xs outline-none focus:border-teal-600 focus:bg-white"/></div>
     </div>
    </div>
    <div className="hidden md:block overflow-x-auto">
@@ -766,15 +940,15 @@ function DebtorsMonitor({customers,onSelect,onNotify}:{customers:Customer[];onSe
         const pct=lim>0?Math.min(100,Math.round((bal/lim)*100)):0;
         const isOver=lim>0&&bal>lim;
         return <tr key={c.id} className="hover:bg-slate-50/80">
-         <td className="px-4 py-2.5"><button onClick={()=>onSelect(c)} className="font-semibold text-[#0B1F36] hover:text-teal-700 text-left">{c.trading_name||c.legal_name}</button><span className="block font-mono text-[11px] text-slate-500">{c.sage_customer_code||'—'}</span></td>
+         <td className="px-4 py-2.5"><div className="flex items-center gap-2.5"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#0c1b2a]/5 font-mono text-[10px] font-extrabold text-[#0c1b2a]">{initials(c.trading_name||c.legal_name)}</span><div><button onClick={()=>onSelect(c)} className="font-semibold text-[#0B1F36] hover:text-teal-700 text-left">{c.trading_name||c.legal_name}</button><span className="block font-mono text-[11px] text-slate-500">{c.sage_customer_code||'—'}</span></div></div></td>
          <td className="px-4 py-2.5 text-xs text-slate-600">{c.payment_terms||'—'}<span className="block text-[11px] text-slate-400">{c.sage_rep_name||'No rep'}</span></td>
          <td className={`px-4 py-2.5 text-right font-mono font-bold tabular-nums ${isOver?'text-rose-700':'text-slate-900'}`}>{amount(bal)}</td>
          <td className="px-4 py-2.5 text-right font-mono text-xs text-slate-600 tabular-nums">{lim>0?amount(lim):'—'}</td>
          <td className="px-4 py-2.5 w-36">{lim>0?<div className="space-y-1"><div className="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full rounded-full ${isOver?'bg-rose-500':pct>80?'bg-amber-500':'bg-teal-500'}`} style={{width:`${pct}%`}}/></div><span className="text-[10px] font-semibold text-slate-500 tabular-nums">{pct}%</span></div>:<span className="text-xs text-slate-400">No limit</span>}</td>
          <td className="px-4 py-2.5">{c.on_hold?<span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">On Hold</span>:isOver?<span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Over Limit</span>:<span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Active</span>}</td>
          <td className="px-4 py-2.5"><div className="flex gap-1.5">
-           <button onClick={()=>onNotify(c,`Credit Alert: ${c.trading_name||c.legal_name} (${c.sage_customer_code||'N/A'}) balance is ${amount(bal)} against limit ${lim>0?amount(lim):'N/A'}.`,'whatsapp')} className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100" title="Send WhatsApp Alert">WA</button>
-           <button onClick={()=>onNotify(c,`Credit Alert: ${c.trading_name||c.legal_name} balance ${amount(bal)} (Limit ${lim>0?amount(lim):'N/A'}).`,'sms')} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50" title="Send SMS Alert">SMS</button>
+           <button onClick={()=>onNotify(c,creditMsg(c,bal,lim),'whatsapp')} className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100" title="Send WhatsApp Reminder">WA</button>
+           <button onClick={()=>onNotify(c,creditMsg(c,bal,lim),'sms')} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50" title="Send SMS Reminder">SMS</button>
          </div></td>
         </tr>;
       })}
@@ -783,12 +957,16 @@ function DebtorsMonitor({customers,onSelect,onNotify}:{customers:Customer[];onSe
     </table>
    </div>
    <div className="block md:hidden divide-y divide-slate-100">
-    {visible.slice(0,50).map(c=><div key={c.id} className="p-4 space-y-2">
+    {visible.slice(0,50).map(c=>{const bal=Number(c.account_balance||0);const lim=c.credit_limit!=null?Number(c.credit_limit):0;return <div key={c.id} className="p-4 space-y-2">
      <div className="flex items-start justify-between gap-2">
       <button onClick={()=>onSelect(c)} className="text-left min-w-0"><p className="font-semibold text-sm text-slate-900 truncate">{c.trading_name||c.legal_name}</p><p className="text-xs font-mono text-slate-500">{c.sage_customer_code||'—'}</p></button>
       <span className="font-mono text-sm font-extrabold text-slate-900 tabular-nums">{amount(c.account_balance)}</span>
      </div>
-    </div>)}
+     <div className="flex gap-1.5 pt-1">
+      <button onClick={()=>onNotify(c,creditMsg(c,bal,lim),'whatsapp')} className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">WhatsApp</button>
+      <button onClick={()=>onNotify(c,creditMsg(c,bal,lim),'sms')} className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700">SMS</button>
+     </div>
+    </div>})}
    </div>
   </section>
  </div>;

@@ -65,7 +65,17 @@ export function internationalPhone(phone: string | null): string | null {
 }
 
 export function reorderMessage(customerName: string, rhythm: Rhythm): string {
-  return `Hello ${customerName}, this is Hyperfeeds. It has been ${rhythm.daysSince} days since your last order. Would you like us to prepare your next feed order? Reply to this message or call us and we will arrange it.`;
+  return [
+    `👋 Good day ${customerName},`,
+    ``,
+    `🌾 Thank you for your continued business with *Hyperfeeds*.`,
+    `📦 It has been *${rhythm.daysSince} days* since your last feed order — we are checking in to see how your stock is holding up and whether you would like us to prepare your next order or quotation.`,
+    ``,
+    `📞 Reply with your required products & quantities, or give us a call and our team will arrange delivery promptly.`,
+    ``,
+    `Kind regards,`,
+    `*Hyperfeeds Sales Team*`,
+  ].join('\n');
 }
 
 export const whatsappLink = (phone: string, message: string) => `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
