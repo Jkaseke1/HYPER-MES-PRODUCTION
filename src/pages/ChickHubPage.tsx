@@ -41,6 +41,12 @@ interface ChickBooking {
   notes: string | null;
   requested_by_name: string | null;
   created_at: string;
+  sold_qty?: number;
+  sage_sync_status?: string | null;
+  sage_route?: string | null;
+  sage_grv_number?: string | null;
+  sage_ibt_reference?: string | null;
+  sage_sync_error?: string | null;
 }
 
 interface ChickPrice {
@@ -61,6 +67,7 @@ interface ChickBranch {
 }
 
 const DIRECT_GRV_BRANCHES = new Set(['BIN', 'BUL', 'GWE', 'AMT', 'RM']);
+const CHICK_SAGE_WRITE_ENABLED = false;
 
 const CHICK_SKUS = [
   { code: 'DOC', name: 'Broiler Day Old Chicks' },
@@ -74,7 +81,7 @@ const chickModules = [
     title: 'Purchase Orders',
     description: 'Create and manage chick purchase orders with branch demand and supplier bookings.',
     icon: FileText,
-    to: '/chick/purchase-orders',
+    to: '/chick-bookings',
     tone: 'bg-blue-50 text-blue-700 border-blue-200',
   },
   {
@@ -396,6 +403,40 @@ export default function ChickHubPage() {
     await fetchAll();
   }
 
+  async function queueSageSync(b: ChickBooking) {
+    if (!CHICK_SAGE_WRITE_ENABLED) {
+      return toast('Sage write posting for Chicks is currently paused (read-only POS sync active)');
+    }
+    if (!b.paid_confirmed) return toast.error('Confirm payment before posting to Sage');
+    const refNo = `CHK-${b.branch_code}-${b.weekending_date}`;
+    await supabase
+      .from('chick_branch_bookings')
+      .update({ sage_sync_status: 'pending', sage_sync_error: null, updated_at: new Date().toISOString() })
+      .eq('id', b.id);
+    const { error } = await supabase.from('sync_log').insert({
+      event_type: 'chick_booking_sage_sync',
+      reference_id: b.id,
+      reference_number: refNo,
+      status: 'pending',
+      details: { branch_code: b.branch_code, sku_code: b.sku_code, booked_qty: b.booked_qty },
+    });
+    if (error) return toast.error(error.message);
+    toast.success(`Queued ${refNo} for Sage ${DIRECT_GRV_BRANCHES.has(b.branch_code.toUpperCase()) ? 'Direct GRV' : 'RM → IBT'}`);
+    await fetchAll();
+  }
+
+  async function syncSageSales() {
+    const { error } = await supabase.from('sync_log').insert({
+      event_type: 'chick_sales_refresh',
+      reference_id: '00000000-0000-0000-0000-000000000000',
+      reference_number: `CHICK-SALES-${new Date().toISOString().slice(0, 10)}`,
+      status: 'pending',
+    });
+    if (error) return toast.error(error.message);
+    toast.success('Queued live Sage POS chick sales sync');
+    setTimeout(() => { fetchAll(); }, 3000);
+  }
+
   function shareWhatsAppSummary() {
     const lines = [
       `🐥 *Hyperfeeds Chick Bookings Summary*`,
@@ -442,6 +483,14 @@ export default function ChickHubPage() {
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
               Refresh
+            </button>
+            <button
+              type="button"
+              onClick={syncSageSales}
+              className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition-colors"
+            >
+              <BarChart3 className="h-4 w-4 text-teal-300" />
+              Sync Sage POS
             </button>
             {isManager && (
               <button
@@ -632,8 +681,8 @@ export default function ChickHubPage() {
                     <th className="px-4 py-2.5 text-left font-semibold">Branch & Route</th>
                     <th className="px-4 py-2.5 text-left font-semibold">Weekending</th>
                     <th className="px-4 py-2.5 text-left font-semibold">Supplier / SKU</th>
-                    <th className="px-4 py-2.5 text-right font-semibold">Booked</th>
-                    <th className="px-4 py-2.5 text-left font-semibold">Payment</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">Booked / Sold</th>
+                    <th className="px-4 py-2.5 text-left font-semibold">Payment & Sage</th>
                     <th className="px-4 py-2.5 text-left font-semibold">Leftover</th>
                     <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
                   </tr>
@@ -660,10 +709,11 @@ export default function ChickHubPage() {
                           <span className="font-semibold text-slate-800">{b.supplier_name}</span>
                           <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">{b.sku_code}</span>
                         </td>
-                        <td className="px-4 py-2.5 text-right font-mono text-sm font-extrabold text-slate-950 tabular-nums">
-                          {b.booked_qty.toLocaleString()}
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                          <div className="text-sm font-extrabold text-slate-950">{b.booked_qty.toLocaleString()}</div>
+                          <div className="text-[11px] font-semibold text-teal-700">Sold: {(b.sold_qty || 0).toLocaleString()}</div>
                         </td>
-                        <td className="px-4 py-2.5 text-xs">
+                        <td className="px-4 py-2.5 text-xs space-y-1">
                           {b.paid_confirmed ? (
                             <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
                               <ShieldCheck className="h-3.5 w-3.5" />
@@ -674,6 +724,17 @@ export default function ChickHubPage() {
                               <Clock className="h-3.5 w-3.5" />
                               Unpaid Hold
                             </span>
+                          )}
+                          {b.sage_sync_status === 'posted' && (
+                            <div className="font-mono text-[10px] font-bold text-teal-700">
+                              Sage: {b.sage_grv_number || 'GRV'}{b.sage_ibt_reference ? ` + ${b.sage_ibt_reference}` : ''}
+                            </div>
+                          )}
+                          {b.sage_sync_status === 'pending' && (
+                            <div className="text-[10px] font-semibold text-amber-700">Sage sync queued...</div>
+                          )}
+                          {b.sage_sync_status === 'failed' && (
+                            <div className="text-[10px] font-semibold text-rose-600" title={b.sage_sync_error || ''}>Sage sync failed</div>
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-xs">
@@ -695,6 +756,15 @@ export default function ChickHubPage() {
                                   className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700"
                                 >
                                   Confirm Paid
+                                </button>
+                              )}
+                              {CHICK_SAGE_WRITE_ENABLED && b.paid_confirmed && b.sage_sync_status !== 'posted' && (
+                                <button
+                                  type="button"
+                                  onClick={() => queueSageSync(b)}
+                                  className="rounded-md bg-teal-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-teal-700"
+                                >
+                                  Post to Sage
                                 </button>
                               )}
                               <button

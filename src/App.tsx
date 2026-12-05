@@ -186,6 +186,7 @@ export default function App() {
               <Route path="production-warehouse" element={<ProductionWarehousePage />} />
               <Route path="chick" element={<ChickHubPage />} />
               <Route path="chick-bookings" element={<ChickPurchaseOrders />} />
+              <Route path="chick/purchase-orders" element={<ChickPurchaseOrders />} />
               <Route path="chick-distribution" element={<ChickDistributionPage />} />
               <Route path="chick/night-intake" element={<ChickNightIntake />} />
               <Route path="chick/delivery-declaration" element={<ChickDeliveryDeclaration />} />

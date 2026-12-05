@@ -176,6 +176,54 @@ export default function ChickPurchaseOrders() {
     ]);
   }
 
+  async function pullPaidBranchBookings() {
+    const selectedSup = suppliers.find((s) => s.id === supplierId);
+    let query = supabase
+      .from('chick_branch_bookings')
+      .select('branch_code, supplier_name, sku_code, booked_qty, payment_ref, weekending_date')
+      .eq('paid_confirmed', true)
+      .neq('status', 'cancelled');
+
+    if (selectedSup?.name) {
+      query = query.ilike('supplier_name', `%${selectedSup.name}%`);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      toast.error(`Failed loading paid bookings: ${error.message}`);
+      return;
+    }
+    if (!data || data.length === 0) {
+      toast('No paid branch bookings found for this supplier');
+      return;
+    }
+
+    const byBranch = new Map<string, { qty: number; refs: string[] }>();
+    for (const row of data) {
+      const code = String(row.branch_code || '').trim().toUpperCase();
+      if (!code) continue;
+      const cur = byBranch.get(code) || { qty: 0, refs: [] };
+      cur.qty += Number(row.booked_qty || 0);
+      if (row.payment_ref) cur.refs.push(row.payment_ref);
+      byBranch.set(code, cur);
+    }
+
+    const pulledLines: Omit<POLine, 'id'>[] = Array.from(byBranch.entries()).map(([code, agg]) => {
+      const branch = branches.find((b) => b.branch_code.toUpperCase() === code);
+      return {
+        branch_code: code,
+        delivery_type: branch?.delivery_type || 'LOCAL',
+        booked_qty: agg.qty,
+        wish_qty: 0,
+        chick_type: chickType,
+        notes: agg.refs.length ? `POP: ${agg.refs.slice(0, 3).join(', ')}` : 'Paid Hub booking',
+      };
+    });
+
+    setLines(pulledLines);
+    toast.success(`Loaded ${pulledLines.length} branch(es) from paid bookings`);
+  }
+
   function removeLine(index: number) {
     setLines(lines.filter((_, i) => i !== index));
   }
@@ -587,12 +635,17 @@ export default function ChickPurchaseOrders() {
                   <code className="block mt-1 bg-red-100 rounded px-2 py-1 text-xs font-mono">20260518_chick_seed_data.sql</code>
                 </div>
               )}
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <Label className="text-base font-semibold">Branch Demand</Label>
-                <Button type="button" variant="outline" size="sm" onClick={addLine} disabled={branches.length === 0}>
-                  <Plus className="h-4 w-4 mr-1" />
-                  Add Branch
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={pullPaidBranchBookings}>
+                    Pull Paid Bookings
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={addLine} disabled={branches.length === 0}>
+                    <Plus className="h-4 w-4 mr-1" />
+                    Add Branch
+                  </Button>
+                </div>
               </div>
 
               {lines.length === 0 ? (

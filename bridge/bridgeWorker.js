@@ -12,6 +12,7 @@ const { handleMaterialTransferToProduction } = require('./materialTransferSdkAut
 const { handleMaterialTransferReturnToRm } = require('./materialTransferReturnSdkAuto');
 const { handleFinishedGoodsTransfer } = require('./finishedGoodsTransferSdkAuto');
 const { handleRmCostUpdated } = require('./rmCostUpdatedAuto');
+const { handleChickBookingSageSync, handleChickSalesRefresh } = require('./chickBookingSyncAuto');
 const { syncSageStock, syncFinishedGoodsStock } = require('./sageStockSync');
 const { syncRawMaterials } = require('./syncMasterData');
 const { syncPendingTransportersFromSage } = require('./syncTransportersFromSage');
@@ -64,7 +65,7 @@ const MFP010440_ORDER_ID = '844df5c9-362b-49af-8876-eab663d1358d';
 const MFP010440_PREFLIGHT = process.env.BRIDGE_MFP010440_PREFLIGHT === 'true';
 // A targeted stock refresh is read-only in Sage. It is always allowed through
 // the queue so a transfer can validate against a current Sage snapshot.
-const READ_ONLY_EVENT_TYPES = new Set(['sage_stock_refresh']);
+const READ_ONLY_EVENT_TYPES = new Set(['sage_stock_refresh', 'chick_sales_refresh']);
 let stockSyncQueue = Promise.resolve();
 let eventProcessingInProgress = false;
 let crmCustomerSyncInProgress = false;
@@ -586,6 +587,12 @@ async function processPendingEvents() {
           break;
         case 'sage_stock_refresh':
           handlerResult = await refreshRequestedSageStock(event);
+          break;
+        case 'chick_booking_sage_sync':
+          handlerResult = await handleChickBookingSageSync(event);
+          break;
+        case 'chick_sales_refresh':
+          handlerResult = await handleChickSalesRefresh(event);
           break;
         default:
           console.log(`  ⚠️  Unknown event type: ${event.event_type} — skipping`);
