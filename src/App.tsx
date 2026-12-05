@@ -52,6 +52,7 @@ const FleetManagementPage = lazy(() => import('./pages/FleetManagementPage'));
 const ChickReconciliationPage = lazy(() => import('./pages/chick/ChickReconciliationPage'));
 const StockTakePage = lazy(() => import('./pages/StockTakePage'));
 const StockTakeDetailPage = lazy(() => import('./pages/StockTakeDetailPage'));
+const MaintenanceOverviewPage = lazy(() => import('./pages/maintenance/MaintenanceOverviewPage'));
 const MaintenanceSparesPage = lazy(() => import('./pages/maintenance/MaintenanceSparesPage'));
 const MaintenanceTransactionsPage = lazy(() => import('./pages/maintenance/MaintenanceTransactionsPage'));
 const MaintenanceLowStockPage = lazy(() => import('./pages/maintenance/MaintenanceLowStockPage'));
@@ -179,6 +180,7 @@ export default function App() {
               <Route path="admin/users" element={<AdminUsersPage />} />
               <Route path="weigh-bridge" element={<WeighBridgePage />} />
               <Route path="inbound-transport" element={<InboundTransportPage />} />
+              <Route path="maintenance" element={<MaintenanceOverviewPage />} />
               <Route path="maintenance-procurement" element={<MaintenanceProcurementPage />} />
               <Route path="finished-goods" element={<FinishedGoodsPage />} />
               <Route path="production-warehouse" element={<ProductionWarehousePage />} />

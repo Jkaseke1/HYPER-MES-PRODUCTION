@@ -33,6 +33,7 @@ const pageTitles: Record<string, string> = {
   '/reports': 'Reports & Analytics',
   '/reports/intake-movement': 'Intake & Movement',
   '/reports/bulk-rm-position': 'Bulk RM Position',
+  '/maintenance': 'Maintenance Overview',
   '/maintenance-work-orders': 'Maintenance Work Orders',
   '/maintenance-schedules': 'PM Schedules',
   '/spare-parts': 'Spare Parts',
