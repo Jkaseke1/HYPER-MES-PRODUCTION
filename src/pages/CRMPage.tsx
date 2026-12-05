@@ -261,15 +261,15 @@ async function loadAllCustomerSales(){
    </div>
  </section>
  <div className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 shadow-2xs">
-   {[
-     ['Lead / Prospect', customers.filter(c=>['lead','prospect'].includes((c.lifecycle_stage||'').toLowerCase())||c.segment==='prospect').length],
-     ['Customers', customers.length],
-     ['Quotations', quotations.length],
-     ['Sales Orders', opportunities.filter(o=>o.status==='won'||o.status==='open').length],
-     ['Dispatched', dealOrders.length],
-     ['Debtors', customers.filter(c=>Number(c.account_balance||0)>0).length],
-   ].map(([lbl,cnt],idx,arr)=><span key={String(lbl)} className="inline-flex items-center gap-1.5 shrink-0">
-     <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-800 font-bold tabular-nums">{lbl} <span className="text-teal-700">({cnt})</span></span>
+   {([
+     ['Lead / Prospect', customers.filter(c=>['lead','prospect'].includes((c.lifecycle_stage||'').toLowerCase())||c.segment==='prospect').length, 'customers'],
+     ['Customers', customers.length, 'customers'],
+     ['Quotations', quotations.length, 'quotations'],
+     ['Sales Orders', opportunities.filter(o=>o.status==='won'||o.status==='open').length, 'pipeline'],
+     ['Dispatched', dealOrders.length, 'pipeline'],
+     ['Debtors', customers.filter(c=>Number(c.account_balance||0)>0).length, 'debtors'],
+   ] as [string,number,Tab][]).map(([lbl,cnt,targetTab],idx,arr)=><span key={lbl} className="inline-flex items-center gap-1.5 shrink-0">
+     <button type="button" onClick={()=>setTab(targetTab)} className={`rounded-md px-2.5 py-1 font-bold tabular-nums transition-colors ${tab===targetTab?'bg-[#0c1b2a] text-white':'bg-slate-100 text-slate-800 hover:bg-teal-50 hover:text-teal-900'}`}>{lbl} <span className={tab===targetTab?'text-teal-300':'text-teal-700'}>({cnt})</span></button>
      {idx<arr.length-1&&<ArrowRight className="h-3 w-3 text-slate-300 shrink-0"/>}
    </span>)}
  </div>
@@ -624,7 +624,7 @@ function ActivityList({activities,customers,reminders,myReminders,userId,today,o
        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold ${r.daysOverdue>0?'border-amber-200 bg-amber-50 text-amber-800':'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{r.daysOverdue>0?`${r.daysOverdue}d late`:'Due today'}</span>
       </div>
       <div className="flex items-center justify-between gap-2">
-       <span className="text-[11px] font-mono text-slate-400">{c.primary_phone||'No phone in CRM'}</span>
+       {c.primary_phone?<span className="text-[11px] font-mono text-slate-500">{c.primary_phone}</span>:<button type="button" onClick={()=>onSelect(c)} className="text-[11px] font-semibold text-teal-700 hover:underline">+ Add phone in CRM</button>}
        <ReminderActions customer={c} onReminder={onReminder}/>
       </div>
      </div>)}
