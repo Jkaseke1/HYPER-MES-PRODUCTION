@@ -117,6 +117,13 @@ export default function StockTakeDetailPage() {
   const [showAuditTrail, setShowAuditTrail] = useState(false);
   const [auditLog, setAuditLog] = useState<any[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone: 'danger' | 'teal';
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   useEffect(() => {
     if (id) {
@@ -853,7 +860,7 @@ export default function StockTakeDetailPage() {
     }
   };
 
-  const handleFillUncountedWithSystem = async () => {
+  const handleFillUncountedWithSystem = () => {
     if (!stockTake || !profile) return;
     if (!hasReadySageSnapshot) {
       toast.error('Wait for the live Sage snapshot first');
@@ -864,59 +871,75 @@ export default function StockTakeDetailPage() {
       toast('All lines are already counted');
       return;
     }
-    if (!window.confirm(`Set counted quantity equal to Sage system quantity for ${uncounted.length} uncounted line(s)?`)) return;
-    setSaving(true);
-    try {
-      for (const l of uncounted) {
-        await supabase
-          .from('stock_take_lines')
-          .update({
-            counted_qty: l.system_qty,
-            counted_by: profile.id,
-            counted_at: new Date().toISOString(),
-            needs_recount: false,
-          })
-          .eq('id', l.id);
-      }
-      toast.success(`Populated ${uncounted.length} line(s) from Sage system qty`);
-      await fetchLines();
-    } catch (err: any) {
-      toast.error(`Failed to fill lines: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
+    setConfirmDialog({
+      title: 'Match Uncounted Lines to Sage',
+      message: `Populate counted quantity equal to Sage system quantity for ${uncounted.length} uncounted line(s)?`,
+      confirmLabel: `Match ${uncounted.length} Line(s)`,
+      tone: 'teal',
+      onConfirm: async () => {
+        setSaving(true);
+        try {
+          for (const l of uncounted) {
+            await supabase
+              .from('stock_take_lines')
+              .update({
+                counted_qty: l.system_qty,
+                counted_by: profile.id,
+                counted_at: new Date().toISOString(),
+                needs_recount: false,
+              })
+              .eq('id', l.id);
+          }
+          toast.success(`Populated ${uncounted.length} line(s) from Sage system qty`);
+          setConfirmDialog(null);
+          await fetchLines();
+        } catch (err: any) {
+          toast.error(`Failed to fill lines: ${err.message}`);
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
-  const handleCancelStockTake = async () => {
+  const handleCancelStockTake = () => {
     if (!stockTake || !profile) return;
-    if (!window.confirm(`Close / cancel ${stockTake.take_number} now? Any uncounted lines will remain uncounted and this stock take will move to History.`)) return;
-    setSaving(true);
-    try {
-      await supabase
-        .from('sync_log')
-        .update({ status: 'failed', message: 'Cancelled from Stock Take UI' })
-        .eq('reference_id', stockTake.id)
-        .eq('event_type', 'stock_take_sage_snapshot')
-        .eq('status', 'pending');
+    setConfirmDialog({
+      title: `Close / Cancel ${stockTake.take_number}`,
+      message: `Are you sure you want to close ${stockTake.take_number} now? Any uncounted lines will remain uncounted and this stock take will move to History.`,
+      confirmLabel: 'Confirm Close',
+      tone: 'danger',
+      onConfirm: async () => {
+        setSaving(true);
+        try {
+          await supabase
+            .from('sync_log')
+            .update({ status: 'failed', message: 'Cancelled from Stock Take UI' })
+            .eq('reference_id', stockTake.id)
+            .eq('event_type', 'stock_take_sage_snapshot')
+            .eq('status', 'pending');
 
-      const { error } = await supabase
-        .from('stock_takes')
-        .update({
-          status: 'CLOSED',
-          closed_by: profile.id,
-          closed_at: new Date().toISOString(),
-          notes: `${stockTake.notes ? stockTake.notes + ' ' : ''}[Closed / Cancelled]`,
-        })
-        .eq('id', stockTake.id);
+          const { error } = await supabase
+            .from('stock_takes')
+            .update({
+              status: 'CLOSED',
+              closed_by: profile.id,
+              closed_at: new Date().toISOString(),
+              notes: `${stockTake.notes ? stockTake.notes + ' ' : ''}[Closed / Cancelled]`,
+            })
+            .eq('id', stockTake.id);
 
-      if (error) throw error;
-      toast.success(`${stockTake.take_number} closed`);
-      navigate('/stock-take');
-    } catch (err: any) {
-      toast.error(`Failed to close stock take: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
+          if (error) throw error;
+          toast.success(`${stockTake.take_number} closed`);
+          setConfirmDialog(null);
+          navigate('/stock-take');
+        } catch (err: any) {
+          toast.error(`Failed to close stock take: ${err.message}`);
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const getLineStatus = (line: StockTakeLine): string => {
@@ -2153,6 +2176,44 @@ export default function StockTakeDetailPage() {
           </div>
         )}
       </div>
+
+      {/* Modern In-App Confirmation Modal */}
+      {confirmDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs" onClick={() => !saving && setConfirmDialog(null)}>
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-800 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-6 py-4 text-white">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className={`h-5 w-5 ${confirmDialog.tone === 'danger' ? 'text-rose-400' : 'text-teal-300'}`} />
+                <h3 className="text-base font-extrabold tracking-tight">{confirmDialog.title}</h3>
+              </div>
+            </div>
+            <div className="p-6">
+              <p className="text-sm leading-relaxed text-slate-600">{confirmDialog.message}</p>
+              <div className="mt-6 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setConfirmDialog(null)}
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => confirmDialog.onConfirm()}
+                  className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-white shadow-sm disabled:opacity-60 ${
+                    confirmDialog.tone === 'danger' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-teal-600 hover:bg-teal-700'
+                  }`}
+                >
+                  {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {confirmDialog.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

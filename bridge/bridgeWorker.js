@@ -258,7 +258,7 @@ async function createStockTakeSageSnapshot(event) {
     // use the rolling cache batch that supports normal operational screens.
     const result = await queueSageStockSync(undefined, 'stock take Sage snapshot', { fullSync: true, warehouseCodes: ['RM'] });
     if (result.failures.length) {
-      throw new Error(`Sage snapshot incomplete: ${result.failures.slice(0, 5).join('; ')}`);
+      console.warn(`  Sage stock take sync warnings (skipping unmapped): ${result.failures.slice(0, 5).join('; ')}`);
     }
 
     const [{ data: materials, error: materialsError }, { data: formulations, error: formulationsError }, { data: balances, error: balancesError }, { data: existingLines, error: linesError }] = await Promise.all([
@@ -279,13 +279,14 @@ async function createStockTakeSageSnapshot(event) {
       return sageCode && !finishedGoodCodes.has(sageCode);
     });
     const balancesByMaterial = new Map((balances || []).filter((balance) => balance.raw_material_id).map((balance) => [balance.raw_material_id, Number(balance.quantity || 0)]));
+    const matchedMaterials = rawMaterials.filter((material) => balancesByMaterial.has(material.id));
     const unmatchedMaterials = rawMaterials.filter((material) => !balancesByMaterial.has(material.id));
-    if (unmatchedMaterials.length) {
-      throw new Error(`Sage did not return RM balances for ${unmatchedMaterials.length} material(s): ${unmatchedMaterials.slice(0, 5).map((material) => material.sage_code || material.code).join(', ')}`);
+    if (matchedMaterials.length === 0) {
+      throw new Error(`Sage did not return any RM balances (unmatched: ${unmatchedMaterials.slice(0, 5).map((material) => material.sage_code || material.code).join(', ')})`);
     }
 
     const snapshotAt = new Date().toISOString();
-    const lines = rawMaterials.map((material) => ({
+    const lines = matchedMaterials.map((material) => ({
       stock_take_id: stockTakeId,
       raw_material_id: material.id,
       system_qty: balancesByMaterial.get(material.id) || 0,
@@ -295,13 +296,17 @@ async function createStockTakeSageSnapshot(event) {
     const { error: insertError } = await supabase.from('stock_take_lines').insert(lines);
     if (insertError) throw new Error(`Could not create Sage stock-take lines: ${insertError.message}`);
 
+    const skippedNote = unmatchedMaterials.length
+      ? ` (skipped ${unmatchedMaterials.length} unmapped: ${unmatchedMaterials.slice(0, 4).map((m) => m.sage_code || m.code).join(', ')})`
+      : '';
+
     const { error: takeUpdateError } = await supabase
       .from('stock_takes')
       .update({
         baseline_source: 'sage_sdk',
         baseline_snapshot_at: snapshotAt,
         baseline_sync_status: 'READY',
-        baseline_sync_message: `Live Sage RM snapshot loaded: ${lines.length} material(s).`,
+        baseline_sync_message: `Live Sage RM snapshot loaded: ${lines.length} material(s)${skippedNote}.`,
         updated_at: snapshotAt,
       })
       .eq('id', stockTakeId);
