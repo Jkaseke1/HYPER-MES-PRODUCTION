@@ -38,6 +38,8 @@ export default function RMStockDashboardPage() {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [latestAvailableDate, setLatestAvailableDate] = useState<string | null>(null);
+  const [autoRebuiltDates, setAutoRebuiltDates] = useState<Record<string, boolean>>({});
   const { profile } = useAuth();
   const canRefreshReporting = ['admin', 'finance', 'accountant', 'raw_material_manager', 'warehouse_manager']
     .includes(profile?.role || '');
@@ -50,7 +52,35 @@ export default function RMStockDashboardPage() {
       .eq('snapshot_date', date)
       .order('raw_material_name');
 
-    setRows(((data as SnapshotRow[]) || []).sort((a, b) => a.raw_material_name.localeCompare(b.raw_material_name)));
+    let fetched = (data as SnapshotRow[]) || [];
+    if (fetched.length === 0 && canRefreshReporting && !autoRebuiltDates[date]) {
+      setAutoRebuiltDates((prev) => ({ ...prev, [date]: true }));
+      const { error } = await supabase.rpc('refresh_rm_stock_dashboard', { p_to_date: date });
+      if (!error) {
+        const retry = await supabase
+          .from('rm_daily_snapshots')
+          .select('*')
+          .eq('snapshot_date', date)
+          .order('raw_material_name');
+        fetched = (retry.data as SnapshotRow[]) || [];
+      } else {
+        setRefreshError(error.message);
+      }
+    }
+
+    if (fetched.length === 0) {
+      const { data: latestRow } = await supabase
+        .from('rm_daily_snapshots')
+        .select('snapshot_date')
+        .order('snapshot_date', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      setLatestAvailableDate(latestRow?.snapshot_date || null);
+    } else {
+      setLatestAvailableDate(null);
+    }
+
+    setRows(fetched.sort((a, b) => a.raw_material_name.localeCompare(b.raw_material_name)));
     setLoading(false);
   };
 
@@ -205,6 +235,19 @@ export default function RMStockDashboardPage() {
         <div className="flex items-center gap-2 border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 rounded-lg">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>Reporting refresh failed: {refreshError}</span>
+        </div>
+      )}
+
+      {!loading && rows.length === 0 && latestAvailableDate && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800 rounded-lg">
+          <span>No RM daily snapshot exists for <strong>{date}</strong> yet. Latest available snapshot is <strong>{latestAvailableDate}</strong>.</span>
+          <button
+            type="button"
+            onClick={() => setDate(latestAvailableDate)}
+            className="rounded-md bg-amber-700 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-800"
+          >
+            View {latestAvailableDate}
+          </button>
         </div>
       )}
 

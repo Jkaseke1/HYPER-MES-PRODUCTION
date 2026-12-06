@@ -142,17 +142,30 @@ export default function StockTakeDetailPage() {
     try {
       const { data: take, error: takeError } = await supabase
         .from('stock_takes')
-        .select(`
-          *,
-          started_by_profile:started_by(full_name),
-          frozen_by_profile:frozen_by(full_name),
-          closed_by_profile:closed_by(full_name)
-        `)
+        .select('*')
         .eq('id', id)
         .single();
 
       if (takeError) throw takeError;
-      setStockTake(take);
+
+      const profileIds = [take.started_by, take.frozen_by, take.closed_by].filter(Boolean) as string[];
+      let profileMap: Record<string, { full_name: string }> = {};
+      if (profileIds.length > 0) {
+        const { data: profs } = await supabase
+          .from('profiles')
+          .select('id, full_name')
+          .in('id', [...new Set(profileIds)]);
+        for (const p of profs || []) {
+          profileMap[p.id] = { full_name: p.full_name };
+        }
+      }
+
+      setStockTake({
+        ...take,
+        started_by_profile: take.started_by ? profileMap[take.started_by] : undefined,
+        frozen_by_profile: take.frozen_by ? profileMap[take.frozen_by] : undefined,
+        closed_by_profile: take.closed_by ? profileMap[take.closed_by] : undefined,
+      });
 
       await fetchLines();
 

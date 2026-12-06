@@ -65,7 +65,7 @@ const MFP010440_ORDER_ID = '844df5c9-362b-49af-8876-eab663d1358d';
 const MFP010440_PREFLIGHT = process.env.BRIDGE_MFP010440_PREFLIGHT === 'true';
 // A targeted stock refresh is read-only in Sage. It is always allowed through
 // the queue so a transfer can validate against a current Sage snapshot.
-const READ_ONLY_EVENT_TYPES = new Set(['sage_stock_refresh', 'chick_sales_refresh']);
+const READ_ONLY_EVENT_TYPES = new Set(['sage_stock_refresh', 'chick_sales_refresh', 'stock_take_sage_snapshot']);
 let stockSyncQueue = Promise.resolve();
 let eventProcessingInProgress = false;
 let crmCustomerSyncInProgress = false;
