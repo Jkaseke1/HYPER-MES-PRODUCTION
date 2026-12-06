@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { format } from 'date-fns';
 import {
-  Area, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Line, ComposedChart,
+  Area, Bar, BarChart, Cell, Pie, PieChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Line, ComposedChart,
 } from 'recharts';
 import {
   AlertTriangle, RefreshCw, Activity, Gauge,
   Layers, Scale, Sparkles, Factory, Truck,
-  Clock, ArrowRight, Package, ClipboardList, FlaskConical
+  Clock, ArrowRight, Package, ClipboardList, FlaskConical, ShieldCheck, BarChart3
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import type { ProductionOrder, RawMaterial, MonthlyTrendRow, InventoryForecastRow, DispatchOrder } from '../types/database';
@@ -20,6 +20,10 @@ interface DashboardStats {
   formulationCount: number;
   pendingDispatches: number;
   efficiency: number;
+  completedCount: number;
+  inProgressCount: number;
+  pendingCount: number;
+  pendingFinanceCount: number;
 }
 
 import { Link } from 'react-router-dom';
@@ -28,7 +32,9 @@ export default function DashboardPage() {
   const [stats, setStats] = useState<DashboardStats>({
     totalProduction: 0, activeOrders: 0, rawMaterialCount: 0,
     formulationCount: 0, pendingDispatches: 0, efficiency: 0,
+    completedCount: 0, inProgressCount: 0, pendingCount: 0, pendingFinanceCount: 0,
   });
+  const [trendRange, setTrendRange] = useState<'6m' | '12m'>('6m');
   const [recentOrders, setRecentOrders] = useState<ProductionOrder[]>([]);
   const [lowStockItems, setLowStockItems] = useState<RawMaterial[]>([]);
   const [sageStockByMatId, setSageStockByMatId] = useState<Record<string, number>>({});
@@ -86,6 +92,10 @@ export default function DashboardPage() {
       formulationCount: formulationsRes.count || 0,
       pendingDispatches: dispatchRes.count || 0,
       efficiency,
+      completedCount: completed.length,
+      inProgressCount: orders.filter((o) => o.status === 'in_progress' || o.status === 'materials_issued').length,
+      pendingCount: orders.filter((o) => o.status === 'pending').length,
+      pendingFinanceCount: orders.filter((o) => o.status === 'pending_finance').length,
     });
     setRecentOrders((recentRes.data as ProductionOrder[]) || []);
     setRecentDispatches((recentDispatchRes.data as DispatchOrder[]) || []);
@@ -250,15 +260,50 @@ export default function DashboardPage() {
       .filter(({ alertInfo }) => alertInfo.severity !== 'healthy');
   }, [lowStockItems, getStockAlertInfo]);
 
-  const trendChartData = trends.map((row) => ({
-    month: format(new Date(row.month), 'MMM yyyy'),
-    production: Number(row.production_t || 0),
-    consumption: Math.abs(Number(row.consumption_t || 0)),
-    dispatch: Number(row.dispatch_t || 0),
-  }));
+  const trendChartData = useMemo(() => {
+    const mapped = trends.map((row) => ({
+      month: format(new Date(row.month), 'MMM yyyy'),
+      shortMonth: format(new Date(row.month), 'MMM yy'),
+      production: Number(row.production_t || 0),
+      consumption: Math.abs(Number(row.consumption_t || 0)),
+      dispatch: Number(row.dispatch_t || 0),
+    }));
+    return trendRange === '6m' ? mapped.slice(-6) : mapped;
+  }, [trends, trendRange]);
+
+  const topStockComparison = useMemo(() => {
+    return lowStockItems
+      .filter((item) => item.is_active !== false)
+      .map((item) => {
+        const info = getStockAlertInfo(item);
+        return {
+          name: item.name.length > 14 ? `${item.name.slice(0, 13)}…` : item.name,
+          fullName: item.name,
+          mes: Math.round(info.mesStock),
+          sage: Math.round(info.sageStock ?? 0),
+        };
+      })
+      .filter((r) => r.sage > 0 || r.mes > 0)
+      .sort((a, b) => b.sage - a.sage)
+      .slice(0, 6);
+  }, [lowStockItems, getStockAlertInfo]);
+
+  const orderMixData = useMemo(() => [
+    { name: 'Completed', value: stats.completedCount, color: '#0d9488' },
+    { name: 'In Progress', value: stats.inProgressCount, color: '#0284c7' },
+    { name: 'Pending', value: stats.pendingCount, color: '#f59e0b' },
+    { name: 'Pending Finance', value: stats.pendingFinanceCount, color: '#8b5cf6' },
+  ].filter((d) => d.value > 0), [stats]);
 
   const todayLabel = format(new Date(), 'EEEE, d MMMM yyyy');
   const latestTrend = trendChartData[trendChartData.length - 1];
+  const productionTonnes = (stats.totalProduction / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 });
+
+  const formatCompact = (v: number) => {
+    if (Math.abs(v) >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+    if (Math.abs(v) >= 1_000) return `${(v / 1_000).toFixed(0)}k`;
+    return String(v);
+  };
 
   if (loading) {
     return (
@@ -282,35 +327,63 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div className="-mx-4 -mt-4 bg-[#e8eef3] sm:-mx-6 sm:-mt-6">
-      <section className="relative overflow-hidden bg-[#07111f] text-white">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-teal-400/15 blur-3xl" />
-        <div className="relative px-4 py-3 sm:px-5">
-          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+    <div className="-mx-4 -mt-4 bg-[#eef2f6] sm:-mx-6 sm:-mt-6">
+      <section className="relative overflow-hidden bg-gradient-to-br from-[#07111f] via-[#0b1b30] to-[#0b2336] text-white shadow-lg">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-teal-400/15 blur-3xl" />
+        <div className="pointer-events-none absolute -left-12 bottom-0 h-40 w-40 rounded-full bg-[#f39200]/10 blur-3xl" />
+        <div className="relative px-4 py-4 sm:px-6">
+          <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
             <div className="min-w-0 shrink-0">
-              <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-teal-300">PlantControl · {todayLabel}</p>
-              <h1 className="text-lg font-semibold tracking-tight">Operations floor</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="border border-teal-400/40 bg-teal-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-teal-300">
+                  Operations Command
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  <ShieldCheck className="h-3 w-3" /> Sage Live
+                </span>
+              </div>
+              <h1 className="mt-1.5 text-xl font-extrabold tracking-tight text-white">Operations floor</h1>
+              <p className="text-xs text-slate-400">{todayLabel} · {stats.rawMaterialCount} raw materials · {stats.formulationCount} active formulas</p>
             </div>
-            <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-4 xl:max-w-3xl">
-              {[
-                { label: 'Active orders', value: stats.activeOrders.toLocaleString(), note: stats.activeOrders > 0 ? 'In the queue' : 'No active runs', icon: Activity },
-                { label: 'Production', value: stats.totalProduction.toLocaleString(), note: 'Completed tonnes', icon: Scale },
-                { label: 'Dispatch', value: stats.pendingDispatches.toLocaleString(), note: stats.pendingDispatches > 0 ? 'Trips waiting' : 'All dispatched', icon: Truck },
-                { label: 'Efficiency', value: `${stats.efficiency}%`, note: 'Target 85%', icon: Gauge },
-              ].map(({ label, value, note, icon: Icon }) => (
-                <div key={label} className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[10px] font-medium uppercase tracking-[0.12em] text-slate-400">{label}</span>
-                    <Icon className="h-3.5 w-3.5 shrink-0 text-teal-300" />
-                  </div>
-                  <p className="mt-1 text-xl font-semibold tabular-nums leading-none tracking-tight">{value}</p>
-                  <p className="mt-1 truncate text-[11px] text-slate-400">{note}</p>
+            <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-4 xl:max-w-3xl">
+              <Link to="/production-orders" className="rounded-xl border border-white/10 bg-white/[0.06] px-3.5 py-2.5 hover:bg-white/[0.1] transition-colors">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">Active runs</span>
+                  <Activity className="h-3.5 w-3.5 shrink-0 text-teal-300" />
                 </div>
-              ))}
+                <p className="mt-1 text-2xl font-extrabold tabular-nums leading-none tracking-tight">{stats.activeOrders.toLocaleString()}</p>
+                <p className="mt-1 truncate text-[11px] text-slate-400">{stats.activeOrders > 0 ? `${stats.inProgressCount} running · ${stats.pendingCount} queued` : 'No active runs'}</p>
+              </Link>
+              <Link to="/production-orders" className="rounded-xl border border-white/10 bg-white/[0.06] px-3.5 py-2.5 hover:bg-white/[0.1] transition-colors">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">Completed output</span>
+                  <Scale className="h-3.5 w-3.5 shrink-0 text-teal-300" />
+                </div>
+                <p className="mt-1 text-2xl font-extrabold tabular-nums leading-none tracking-tight">{productionTonnes} <span className="text-xs font-semibold text-teal-300">t</span></p>
+                <p className="mt-1 truncate text-[11px] text-slate-400">{stats.totalProduction.toLocaleString()} kg · {stats.completedCount} batches</p>
+              </Link>
+              <Link to="/dispatch" className="rounded-xl border border-white/10 bg-white/[0.06] px-3.5 py-2.5 hover:bg-white/[0.1] transition-colors">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">Dispatch queue</span>
+                  <Truck className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                </div>
+                <p className="mt-1 text-2xl font-extrabold tabular-nums leading-none tracking-tight">{stats.pendingDispatches.toLocaleString()}</p>
+                <p className="mt-1 truncate text-[11px] text-slate-400">{stats.pendingDispatches > 0 ? 'Trips waiting' : 'All dispatched'}</p>
+              </Link>
+              <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3.5 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">Yield efficiency</span>
+                  <Gauge className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                </div>
+                <p className="mt-1 text-2xl font-extrabold tabular-nums leading-none tracking-tight">{stats.efficiency}%</p>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div className="h-full rounded-full bg-emerald-400" style={{ width: `${Math.min(100, stats.efficiency)}%` }} />
+                </div>
+              </div>
             </div>
             <button
               onClick={() => { fetchLiveOrders(); fetchDashboardData(false); }}
-              className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/15"
+              className="inline-flex w-fit shrink-0 items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/15"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Refresh · {format(lastUpdated, 'HH:mm')}
@@ -408,25 +481,43 @@ export default function DashboardPage() {
 
       <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-3">
         <div className="space-y-3 xl:col-span-2">
-          <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-            <div className="mb-1 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-sm font-semibold tracking-tight text-slate-900">Twelve-month movement</h2>
-                <p className="text-[11px] text-slate-500">Tonnes produced, consumed, and dispatched</p>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold tracking-tight text-slate-900">Production &amp; Consumption Movement</h2>
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setTrendRange('6m')}
+                      className={`rounded-md px-2 py-0.5 ${trendRange === '6m' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
+                    >
+                      6M
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTrendRange('12m')}
+                      className={`rounded-md px-2 py-0.5 ${trendRange === '12m' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
+                    >
+                      12M
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">Monthly output, raw material consumption, and dispatch volume (kg)</p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
                 {latestTrend && (
-                  <span className="font-medium text-slate-700">
-                    {latestTrend.month}: {Number(latestTrend.production).toLocaleString()} produced · {Number(latestTrend.consumption).toLocaleString()} consumed · {Number(latestTrend.dispatch).toLocaleString()} dispatched
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                    {latestTrend.month}: {formatCompact(latestTrend.production)} prod · {formatCompact(latestTrend.consumption)} cons
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-teal-600" /> Production</span>
-                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-sky-300" /> Consumption</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-sky-400" /> Consumption</span>
                 <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 rounded-full bg-amber-500" /> Dispatch</span>
               </div>
             </div>
             <div className="-mx-1">
-              <ResponsiveContainer width="100%" height={168}>
+              <ResponsiveContainer width="100%" height={210}>
                 <ComposedChart data={trendChartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
                   <defs>
                     <linearGradient id="prodFill" x1="0" y1="0" x2="0" y2="1">
@@ -435,17 +526,87 @@ export default function DashboardPage() {
                     </linearGradient>
                   </defs>
                   <CartesianGrid stroke="#eef2f6" vertical={false} />
-                  <XAxis dataKey="month" stroke="#e2e8f0" tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis stroke="#e2e8f0" tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <XAxis dataKey="shortMonth" stroke="#e2e8f0" tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis stroke="#e2e8f0" tickFormatter={formatCompact} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip
+                    formatter={(val: any) => Number(val || 0).toLocaleString()}
                     contentStyle={{ backgroundColor: '#0f172a', color: '#fff', border: 'none', borderRadius: '10px', fontSize: '12px', padding: '10px 12px' }}
                     cursor={{ fill: 'rgba(148, 163, 184, 0.08)' }}
                   />
-                  <Area type="monotone" dataKey="production" stroke="#0f766e" fill="url(#prodFill)" strokeWidth={2.5} name="Production (t)" />
-                  <Bar dataKey="consumption" fill="#7dd3fc" radius={[4, 4, 0, 0]} name="Consumption (t)" barSize={12} />
-                  <Line type="monotone" dataKey="dispatch" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3, fill: '#f59e0b', strokeWidth: 0 }} name="Dispatch (t)" />
+                  <Area type="monotone" dataKey="production" stroke="#0f766e" fill="url(#prodFill)" strokeWidth={2.5} name="Production (kg)" />
+                  <Bar dataKey="consumption" fill="#38bdf8" radius={[4, 4, 0, 0]} name="Consumption (kg)" barSize={16} />
+                  <Line type="monotone" dataKey="dispatch" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3, fill: '#f59e0b', strokeWidth: 0 }} name="Dispatch (kg)" />
                 </ComposedChart>
               </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Analytics Row: Top Raw Materials (MES vs Sage) & Order Mix */}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="mb-2 flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold tracking-tight text-slate-900">Top Raw Materials: MES vs Sage</h2>
+                  <p className="text-[11px] text-slate-500">Highest-volume stock balances (kg)</p>
+                </div>
+                <BarChart3 className="h-4 w-4 text-teal-600" />
+              </div>
+              {topStockComparison.length === 0 ? (
+                <p className="py-10 text-center text-xs text-slate-400">No Sage stock balances synced yet</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={180}>
+                  <BarChart data={topStockComparison} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
+                    <CartesianGrid stroke="#eef2f6" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
+                    <YAxis tickFormatter={formatCompact} tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      formatter={(val: any) => `${Number(val || 0).toLocaleString()} kg`}
+                      contentStyle={{ backgroundColor: '#0f172a', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px' }}
+                    />
+                    <Bar dataKey="mes" name="MES Stock" fill="#0d9488" radius={[4, 4, 0, 0]} barSize={12} />
+                    <Bar dataKey="sage" name="Sage Stock" fill="#0f172a" radius={[4, 4, 0, 0]} barSize={12} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="mb-2 flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold tracking-tight text-slate-900">Production Order Mix</h2>
+                  <p className="text-[11px] text-slate-500">All-time batch status breakdown</p>
+                </div>
+                <Factory className="h-4 w-4 text-teal-600" />
+              </div>
+              {orderMixData.length === 0 ? (
+                <p className="py-10 text-center text-xs text-slate-400">No production orders yet</p>
+              ) : (
+                <div className="flex items-center gap-4">
+                  <div className="h-[180px] w-[160px] shrink-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie data={orderMixData} dataKey="value" nameKey="name" innerRadius={44} outerRadius={68} paddingAngle={3}>
+                          {orderMixData.map((entry) => (
+                            <Cell key={entry.name} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip contentStyle={{ backgroundColor: '#0f172a', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '11px' }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="flex-1 space-y-2">
+                    {orderMixData.map((d) => (
+                      <div key={d.name} className="flex items-center justify-between text-xs">
+                        <span className="inline-flex items-center gap-2 text-slate-700">
+                          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: d.color }} />
+                          {d.name}
+                        </span>
+                        <span className="font-mono font-bold text-slate-900 tabular-nums">{d.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

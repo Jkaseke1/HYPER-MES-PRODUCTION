@@ -830,6 +830,95 @@ export default function StockTakeDetailPage() {
     }
   };
 
+  const handleBulkApproveZeroVariances = async () => {
+    if (!stockTake || !profile) return;
+    const zeroLines = lines.filter((l) => l.counted_qty !== null && l.variance === 0 && !l.approved_by);
+    if (zeroLines.length === 0) {
+      toast('No unapproved zero-variance lines to approve');
+      return;
+    }
+    setSaving(true);
+    try {
+      const { error } = await supabase
+        .from('stock_take_lines')
+        .update({ approved_by: profile.id, approved_at: new Date().toISOString() })
+        .in('id', zeroLines.map((l) => l.id));
+      if (error) throw error;
+      toast.success(`Approved ${zeroLines.length} zero-variance line(s)`);
+      await fetchLines();
+    } catch (err: any) {
+      toast.error(`Bulk approve failed: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleFillUncountedWithSystem = async () => {
+    if (!stockTake || !profile) return;
+    if (!hasReadySageSnapshot) {
+      toast.error('Wait for the live Sage snapshot first');
+      return;
+    }
+    const uncounted = lines.filter((l) => l.counted_qty === null);
+    if (uncounted.length === 0) {
+      toast('All lines are already counted');
+      return;
+    }
+    if (!window.confirm(`Set counted quantity equal to Sage system quantity for ${uncounted.length} uncounted line(s)?`)) return;
+    setSaving(true);
+    try {
+      for (const l of uncounted) {
+        await supabase
+          .from('stock_take_lines')
+          .update({
+            counted_qty: l.system_qty,
+            counted_by: profile.id,
+            counted_at: new Date().toISOString(),
+            needs_recount: false,
+          })
+          .eq('id', l.id);
+      }
+      toast.success(`Populated ${uncounted.length} line(s) from Sage system qty`);
+      await fetchLines();
+    } catch (err: any) {
+      toast.error(`Failed to fill lines: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCancelStockTake = async () => {
+    if (!stockTake || !profile) return;
+    if (!window.confirm(`Close / cancel ${stockTake.take_number} now? Any uncounted lines will remain uncounted and this stock take will move to History.`)) return;
+    setSaving(true);
+    try {
+      await supabase
+        .from('sync_log')
+        .update({ status: 'failed', message: 'Cancelled from Stock Take UI' })
+        .eq('reference_id', stockTake.id)
+        .eq('event_type', 'stock_take_sage_snapshot')
+        .eq('status', 'pending');
+
+      const { error } = await supabase
+        .from('stock_takes')
+        .update({
+          status: 'CLOSED',
+          closed_by: profile.id,
+          closed_at: new Date().toISOString(),
+          notes: `${stockTake.notes ? stockTake.notes + ' ' : ''}[Closed / Cancelled]`,
+        })
+        .eq('id', stockTake.id);
+
+      if (error) throw error;
+      toast.success(`${stockTake.take_number} closed`);
+      navigate('/stock-take');
+    } catch (err: any) {
+      toast.error(`Failed to close stock take: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const getLineStatus = (line: StockTakeLine): string => {
     if (line.approved_by) return 'APPROVED';
     if (line.is_locked) return 'LOCKED';
@@ -995,10 +1084,11 @@ export default function StockTakeDetailPage() {
                 <span>Freeze Stock</span>
               </button>
               <button
-                onClick={() => navigate('/stock-take')}
-                className="rounded-lg border border-white/20 px-4 py-2.5 text-sm font-semibold text-white/85 transition-colors hover:bg-white/10"
+                onClick={() => setShowCloseModal(true)}
+                className="flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-600"
               >
-                Back to Stock Takes
+                <CheckCircle className="h-4 w-4" />
+                <span>Close Stock Take</span>
               </button>
             </>
           )}
@@ -1019,6 +1109,36 @@ export default function StockTakeDetailPage() {
                 <span>Close Stock Take</span>
               </button>
             </>
+          )}
+          {canManage && canEdit && (
+            <>
+              <button
+                onClick={handleBulkApproveZeroVariances}
+                disabled={saving}
+                className="flex items-center gap-2 rounded-lg border border-teal-400/40 bg-teal-500/20 px-3 py-2.5 text-sm font-semibold text-teal-100 transition-colors hover:bg-teal-500/30 disabled:opacity-60"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>Approve Zero Variances</span>
+              </button>
+              <button
+                onClick={handleFillUncountedWithSystem}
+                disabled={saving}
+                className="flex items-center gap-2 rounded-lg border border-white/20 px-3 py-2.5 text-sm font-medium text-white/85 transition-colors hover:bg-white/10 disabled:opacity-60"
+              >
+                <RefreshCw className="h-4 w-4" />
+                <span>Match Uncounted to Sage</span>
+              </button>
+            </>
+          )}
+          {canManage && stockTake.status !== 'CLOSED' && (
+            <button
+              onClick={handleCancelStockTake}
+              disabled={saving}
+              className="flex items-center gap-2 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 py-2.5 text-sm font-semibold text-rose-200 transition-colors hover:bg-rose-500/25 disabled:opacity-60"
+            >
+              <XCircle className="h-4 w-4" />
+              <span>Void / Force Close</span>
+            </button>
           )}
           <button 
             onClick={handleExportPDF}
@@ -1056,13 +1176,13 @@ export default function StockTakeDetailPage() {
               <p className="mt-1 text-xs font-medium text-slate-500">Counting, freezing, and closing remain unavailable until a complete Sage SDK snapshot is ready.</p>
             </div>
           </div>
-          {stockTake.baseline_sync_status === 'FAILED' && canManage && (
+          {canManage && (
             <button
               onClick={handleRetrySageSnapshot}
               disabled={saving}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <RefreshCw className={`h-4 w-4 ${saving ? 'animate-spin' : ''}`} /> Retry live Sage snapshot
+              <RefreshCw className={`h-4 w-4 ${saving ? 'animate-spin' : ''}`} /> Re-sync live Sage snapshot
             </button>
           )}
         </section>
