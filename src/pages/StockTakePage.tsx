@@ -485,7 +485,53 @@ export default function StockTakePage() {
           <div className="space-y-6">
             <div className="flex items-start gap-3 border border-teal-200 bg-teal-50 px-4 py-3">
               <Database className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
-              <div><p className="text-sm font-bold text-teal-900">Live Sage baseline</p><p className="mt-1 text-sm text-teal-800">Starting this count first requests every RM quantity from Sage. Counting opens only after the complete snapshot is saved.</p></div>
+              <div><p className="text-sm font-bold text-teal-900">Live Sage baseline (RM + PD cross-check)</p><p className="mt-1 text-sm text-teal-800">Requests live RM stock from Sage as the count baseline, skips unmapped codes safely, and cross-checks Production (PD) balances to spot transfer timing variances.</p></div>
+            </div>
+
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Quick Count Presets</span>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const m = format(new Date(), 'MMM yyyy');
+                    setNewTakeTitle(`Monthly Full RM Count - ${m}`);
+                    setNewTakeNotes('Full RM warehouse month-end count vs Sage');
+                    setBlindMode(true);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-400 hover:bg-teal-50"
+                >
+                  Monthly Full Count (Blind ON)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const d = format(new Date(), 'dd MMM yyyy');
+                    setNewTakeTitle(`Weekly Cycle Count - ${d}`);
+                    setNewTakeNotes('Weekly spot check of high-turnover bulk grains & meals');
+                    setBlindMode(false);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-400 hover:bg-teal-50"
+                >
+                  Weekly Cycle Count
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const d = format(new Date(), 'dd MMM yyyy');
+                    setNewTakeTitle(`High-Value Premixes & Micros - ${d}`);
+                    setNewTakeNotes('Focused audit of high-cost premixes, amino acids, and vitamins');
+                    setBlindMode(true);
+                    const highValIds = allRawMaterials
+                      .filter((rm) => /premix|vit|lysine|methionine|choline|enzyme|toxin|phytase/i.test(rm.name))
+                      .map((rm) => rm.id);
+                    if (highValIds.length) setMandatoryItems(highValIds);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-400 hover:bg-teal-50"
+                >
+                  High-Value Premixes &amp; Micros
+                </button>
+              </div>
             </div>
 
             <div className="grid gap-5 md:grid-cols-2">

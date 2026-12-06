@@ -102,6 +102,7 @@ export default function StockTakeDetailPage() {
   const [loading, setLoading] = useState(true);
   const [stockTake, setStockTake] = useState<StockTake | null>(null);
   const [lines, setLines] = useState<StockTakeLine[]>([]);
+  const [pdStockByMatId, setPdStockByMatId] = useState<Record<string, number>>({});
   const [users, setUsers] = useState<User[]>([]);
   const [filter, setFilter] = useState<'all' | 'zero' | 'low' | 'high' | 'pending'>('all');
   const [showAssignPanel, setShowAssignPanel] = useState(false);
@@ -177,11 +178,20 @@ export default function StockTakeDetailPage() {
       await fetchLines();
 
       if (!silent) {
-        const { data: usersData } = await supabase
-          .from('profiles')
-          .select('id, full_name, email')
-          .order('full_name');
+        const [{ data: usersData }, { data: pdBalances }] = await Promise.all([
+          supabase.from('profiles').select('id, full_name, email').order('full_name'),
+          supabase.from('sage_stock_balances').select('raw_material_id, quantity').eq('warehouse_code', 'PD'),
+        ]);
         if (usersData) setUsers(usersData);
+        if (pdBalances) {
+          const pdMap: Record<string, number> = {};
+          for (const row of pdBalances as any[]) {
+            if (row.raw_material_id) {
+              pdMap[row.raw_material_id] = (pdMap[row.raw_material_id] || 0) + Number(row.quantity || 0);
+            }
+          }
+          setPdStockByMatId(pdMap);
+        }
       }
 
     } catch (error: any) {
@@ -198,7 +208,7 @@ export default function StockTakeDetailPage() {
       .from('stock_take_lines')
       .select(`
         *,
-        raw_materials(code, name, sage_code),
+        raw_materials(code, name, sage_code, cost_per_unit),
         assigned_to_profile:assigned_to(full_name),
         counted_by_profile:counted_by(full_name),
         approved_by_profile:approved_by(full_name)
@@ -1004,6 +1014,9 @@ export default function StockTakeDetailPage() {
   const lowVarianceCount = countedLinesData.filter(l => l.system_qty > 0 && Math.abs(l.variance / l.system_qty) > 0 && Math.abs(l.variance / l.system_qty) <= 0.05).length;
   const absTotalVariance = countedLinesData.reduce((sum, l) => sum + Math.abs(l.variance || 0), 0);
   const avgVariance = countedLinesData.length > 0 ? absTotalVariance / countedLinesData.length : 0;
+  const netVarianceUsd = countedLinesData.reduce((sum, l) => sum + (l.variance || 0) * Number((l.raw_materials as any)?.cost_per_unit || 0), 0);
+  const absVarianceUsd = countedLinesData.reduce((sum, l) => sum + Math.abs(l.variance || 0) * Number((l.raw_materials as any)?.cost_per_unit || 0), 0);
+  const pdOffsetCount = countedLinesData.filter((l) => (l.variance || 0) < 0 && (pdStockByMatId[l.raw_material_id] || 0) > 0).length;
 
   // Top 10 variances for bar chart
   const topVariances = [...countedLinesData]
@@ -1392,11 +1405,23 @@ export default function StockTakeDetailPage() {
           </div>
 
           {/* Summary Metrics Row */}
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-slate-50 rounded-lg p-4 border border-slate-200">
               <p className="text-xs font-medium text-slate-500 uppercase">Absolute Total Variance</p>
               <p className="text-xl font-bold text-slate-800 mt-1">{absTotalVariance.toFixed(2)} kg</p>
               <p className="text-xs text-slate-400">sum of all absolute variances</p>
+            </div>
+            <div className="bg-slate-50 rounded-lg p-4 border border-slate-200">
+              <p className="text-xs font-medium text-slate-500 uppercase">Net Financial Variance</p>
+              <p className={`text-xl font-bold mt-1 ${netVarianceUsd < 0 ? 'text-rose-700' : netVarianceUsd > 0 ? 'text-emerald-700' : 'text-slate-800'}`}>
+                {netVarianceUsd >= 0 ? '+' : '-'}${Math.abs(netVarianceUsd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </p>
+              <p className="text-xs text-slate-400">Abs impact: ${absVarianceUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+            </div>
+            <div className="bg-slate-50 rounded-lg p-4 border border-slate-200">
+              <p className="text-xs font-medium text-slate-500 uppercase">PD Warehouse Cross-Check</p>
+              <p className="text-xl font-bold text-teal-700 mt-1">{pdOffsetCount}</p>
+              <p className="text-xs text-slate-400">shortage item(s) with stock in PD</p>
             </div>
             <div className="bg-slate-50 rounded-lg p-4 border border-slate-200">
               <p className="text-xs font-medium text-slate-500 uppercase">Average Variance per Line</p>
