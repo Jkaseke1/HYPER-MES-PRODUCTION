@@ -179,6 +179,9 @@ function add(map: Record<string, number>, key: string, amount: number) {
 export default function BulkRMPositionReportPage() {
   const months = useMemo(() => monthOptions(), []);
   const [monthIndex, setMonthIndex] = useState(0);
+  const [filterMode, setFilterMode] = useState<'month' | 'custom'>('month');
+  const [customStart, setCustomStart] = useState(() => months[0].start);
+  const [customEnd, setCustomEnd] = useState(() => months[0].end);
   const [hideZeros, setHideZeros] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -188,7 +191,14 @@ export default function BulkRMPositionReportPage() {
   const [purchaseLinesWithoutCost, setPurchaseLinesWithoutCost] = useState(0);
   const [activeSection, setActiveSection] = useState(REPORT_SECTIONS[0].id);
 
-  const period = months[monthIndex];
+  const period = useMemo(() => {
+    if (filterMode === 'custom') {
+      const start = customStart <= customEnd ? customStart : customEnd;
+      const end = customStart <= customEnd ? customEnd : customStart;
+      return { label: `${start} → ${end}`, start, end };
+    }
+    return months[monthIndex];
+  }, [filterMode, customStart, customEnd, months, monthIndex]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -255,10 +265,14 @@ export default function BulkRMPositionReportPage() {
       const orderMap = new Map<string, any>();
       allOrders.forEach((order) => {
         if (!order?.id) return;
-        const mfgDay = String(order.planned_start || order.actual_end || order.created_at || '').slice(0, 10);
-        const inPeriod = mfgDay >= period.start && mfgDay <= period.end;
+        const actualEndDay = String(order.actual_end || '').slice(0, 10);
+        const createdDay = String(order.created_at || '').slice(0, 10);
+        const plannedDay = String(order.planned_start || '').slice(0, 10);
+        const inRange = (d: string) => Boolean(d && d >= period.start && d <= period.end);
+        const inPeriod = inRange(actualEndDay) || inRange(createdDay) || inRange(plannedDay);
+        const earliestDay = [plannedDay, createdDay, actualEndDay].filter(Boolean).sort()[0] || '';
         const isOpenUpToEnd = ['pending', 'pending_finance', 'materials_issued', 'in_progress'].includes(order.status)
-          && mfgDay <= period.end;
+          && Boolean(earliestDay && earliestDay <= period.end);
         if (inPeriod || isOpenUpToEnd) {
           orderMap.set(order.id, order);
         }
@@ -706,17 +720,53 @@ export default function BulkRMPositionReportPage() {
           Report period
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Report month"
-            value={monthIndex}
-            onChange={(e) => setMonthIndex(Number(e.target.value))}
-            className="min-w-40 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
-          >
-            {months.map((month, index) => (
-              <option key={month.start} value={index}>{month.label}</option>
-            ))}
-          </select>
-          <button onClick={() => setHideZeros((v) => !v)} className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setFilterMode('month')}
+              className={`rounded-md px-3 py-1.5 transition ${filterMode === 'month' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              Month
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterMode('custom')}
+              className={`rounded-md px-3 py-1.5 transition ${filterMode === 'custom' ? 'bg-teal-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              Custom range
+            </button>
+          </div>
+          {filterMode === 'month' ? (
+            <select
+              aria-label="Report month"
+              value={monthIndex}
+              onChange={(e) => setMonthIndex(Number(e.target.value))}
+              className="min-w-40 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
+            >
+              {months.map((month, index) => (
+                <option key={month.start} value={index}>{month.label}</option>
+              ))}
+            </select>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                aria-label="Start date"
+                value={customStart}
+                onChange={(e) => setCustomStart(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
+              />
+              <span className="text-xs font-semibold text-slate-400">to</span>
+              <input
+                type="date"
+                aria-label="End date"
+                value={customEnd}
+                onChange={(e) => setCustomEnd(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
+              />
+            </div>
+          )}
+          <button onClick={() => setHideZeros((v) => !v)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
             {hideZeros ? 'Show zeros' : 'Hide zeros'}
           </button>
         </div>
