@@ -39,6 +39,11 @@ export default function DashboardPage() {
   const [lowStockItems, setLowStockItems] = useState<RawMaterial[]>([]);
   const [sageStockByMatId, setSageStockByMatId] = useState<Record<string, number>>({});
   const [sageStockMap, setSageStockMap] = useState<Record<string, number>>({});
+  const [sageRmByMatId, setSageRmByMatId] = useState<Record<string, number>>({});
+  const [sageRmByCode, setSageRmByCode] = useState<Record<string, number>>({});
+  const [sagePdByMatId, setSagePdByMatId] = useState<Record<string, number>>({});
+  const [sagePdByCode, setSagePdByCode] = useState<Record<string, number>>({});
+  const [reorderTab, setReorderTab] = useState<'rm' | 'pd'>('rm');
   const [snapshotStockMap, setSnapshotStockMap] = useState<Record<string, number>>({});
   const [trends, setTrends] = useState<MonthlyTrendRow[]>([]);
   const [inventoryForecasts, setInventoryForecasts] = useState<InventoryForecastRow[]>([]);
@@ -106,12 +111,17 @@ export default function DashboardPage() {
     setInventoryForecasts((forecastRes.data as InventoryForecastRow[]) || []);
     setVarianceAlerts((varianceRes.data as any[]) || []);
 
-    // 1. Build Sage stock map strictly from Sage balance columns
+    // 1. Build Sage stock map strictly from Sage balance columns (split by RM vs PD)
     const sageMapByMatId: Record<string, number> = {};
     const sageMapByCode: Record<string, number> = {};
+    const rmByMatId: Record<string, number> = {};
+    const rmByCode: Record<string, number> = {};
+    const pdByMatId: Record<string, number> = {};
+    const pdByCode: Record<string, number> = {};
 
     if (sageStockRes?.data) {
       for (const row of sageStockRes.data as any[]) {
+        const wh = String(row.warehouse_code || row.warehouse || '').toUpperCase().trim();
         const qty = Number(
           row.quantity !== undefined && row.quantity !== null 
             ? row.quantity 
@@ -122,24 +132,25 @@ export default function DashboardPage() {
 
         if (row.raw_material_id) {
           sageMapByMatId[row.raw_material_id] = (sageMapByMatId[row.raw_material_id] || 0) + qty;
+          if (wh === 'RM') rmByMatId[row.raw_material_id] = (rmByMatId[row.raw_material_id] || 0) + qty;
+          if (wh === 'PD') pdByMatId[row.raw_material_id] = (pdByMatId[row.raw_material_id] || 0) + qty;
         }
-        if (row.sage_code) {
-          const k = String(row.sage_code).toUpperCase().trim();
+        for (const rawCode of [row.sage_code, row.item_code, row.code]) {
+          if (!rawCode) continue;
+          const k = String(rawCode).toUpperCase().trim();
           sageMapByCode[k] = (sageMapByCode[k] || 0) + qty;
-        }
-        if (row.item_code) {
-          const k = String(row.item_code).toUpperCase().trim();
-          sageMapByCode[k] = (sageMapByCode[k] || 0) + qty;
-        }
-        if (row.code) {
-          const k = String(row.code).toUpperCase().trim();
-          sageMapByCode[k] = (sageMapByCode[k] || 0) + qty;
+          if (wh === 'RM') rmByCode[k] = (rmByCode[k] || 0) + qty;
+          if (wh === 'PD') pdByCode[k] = (pdByCode[k] || 0) + qty;
         }
       }
     }
 
     setSageStockByMatId(sageMapByMatId);
     setSageStockMap(sageMapByCode);
+    setSageRmByMatId(rmByMatId);
+    setSageRmByCode(rmByCode);
+    setSagePdByMatId(pdByMatId);
+    setSagePdByCode(pdByCode);
 
     // 2. Build snapshot stock map strictly using physical_stock (never system_stock)
     const snapMap: Record<string, number> = {};
@@ -260,6 +271,22 @@ export default function DashboardPage() {
       .filter(({ alertInfo }) => alertInfo.severity !== 'healthy');
   }, [lowStockItems, getStockAlertInfo]);
 
+  const pdLowStock = useMemo(() => {
+    return lowStockItems
+      .filter((item) => item.is_active !== false && !/discount/i.test(item.name) && !/discount/i.test(item.code || ''))
+      .map((item) => {
+        const codeKey = (item.code || '').toUpperCase().trim();
+        const pdStock = sagePdByMatId[item.id] ?? sagePdByCode[codeKey] ?? null;
+        const rmStock = sageRmByMatId[item.id] ?? sageRmByCode[codeKey] ?? 0;
+        const reorderLevel = Number(item.reorder_level || 0);
+        const pdThreshold = reorderLevel > 0 ? Math.max(25, Math.round(reorderLevel * 0.25)) : 50;
+        const isLow = pdStock !== null && pdStock <= pdThreshold && rmStock > 0;
+        return { item, pdStock: pdStock ?? 0, rmStock, pdThreshold, isLow };
+      })
+      .filter((r) => r.isLow)
+      .sort((a, b) => a.pdStock - b.pdStock);
+  }, [lowStockItems, sagePdByMatId, sagePdByCode, sageRmByMatId, sageRmByCode]);
+
   const trendChartData = useMemo(() => {
     const mapped = trends.map((row) => ({
       month: format(new Date(row.month), 'MMM yyyy'),
@@ -273,7 +300,7 @@ export default function DashboardPage() {
 
   const topStockComparison = useMemo(() => {
     return lowStockItems
-      .filter((item) => item.is_active !== false)
+      .filter((item) => item.is_active !== false && !/discount/i.test(item.name) && !/discount/i.test(item.code || ''))
       .map((item) => {
         const info = getStockAlertInfo(item);
         return {
@@ -390,19 +417,31 @@ export default function DashboardPage() {
             </button>
           </div>
 
-          {filteredLowStock.length > 0 && (
+          {(filteredLowStock.length > 0 || pdLowStock.length > 0) && (
             <div className="mt-2.5 flex flex-col gap-2 rounded-lg border border-amber-300/25 bg-amber-400/10 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
               <p className="flex items-center gap-2 text-xs text-amber-50">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                 <span>
-                  <span className="font-semibold">{filteredLowStock.length} material{filteredLowStock.length === 1 ? '' : 's'} below reorder.</span>{' '}
-                  {filteredLowStock.slice(0, 3).map(({ item }) => item.name).join(', ')}
-                  {filteredLowStock.length > 3 ? ` and ${filteredLowStock.length - 3} more` : ''}
+                  {filteredLowStock.length > 0 && (
+                    <>
+                      <span className="font-semibold">{filteredLowStock.length} RM material{filteredLowStock.length === 1 ? '' : 's'} below reorder.</span>{' '}
+                    </>
+                  )}
+                  {pdLowStock.length > 0 && (
+                    <span className="font-semibold">{pdLowStock.length} PD warehouse item{pdLowStock.length === 1 ? '' : 's'} low (transfer from RM).</span>
+                  )}
                 </span>
               </p>
-              <Link to="/raw-materials" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-900">
-                Review materials <ArrowRight className="h-3 w-3" />
-              </Link>
+              <div className="flex items-center gap-2">
+                {pdLowStock.length > 0 && (
+                  <Link to="/material-transfer" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-400/20 border border-teal-300/40 px-2.5 py-1 text-[11px] font-semibold text-teal-100">
+                    Transfer to PD <ArrowRight className="h-3 w-3" />
+                  </Link>
+                )}
+                <Link to="/raw-materials" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-900">
+                  Review materials <ArrowRight className="h-3 w-3" />
+                </Link>
+              </div>
             </div>
           )}
         </div>
@@ -741,56 +780,93 @@ export default function DashboardPage() {
           )}
 
           <div className="overflow-hidden rounded-xl border border-amber-200/70 bg-white shadow-sm">
-            <div className="flex items-center justify-between gap-3 border-b border-amber-100/80 bg-gradient-to-r from-amber-50 to-white px-3 py-2.5">
-              <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-amber-100/80 bg-gradient-to-r from-amber-50 to-white px-3 py-2.5">
+              <div className="flex min-w-0 items-center gap-2">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700 ring-1 ring-amber-200/80">
                   <AlertTriangle className="h-4 w-4" />
                 </span>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-[13px] font-bold uppercase tracking-[0.14em] text-slate-900">Reorder</h2>
-                    <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-amber-600 px-1.5 text-[10px] font-bold text-white">
-                      {filteredLowStock.length}
-                    </span>
-                  </div>
-                  <p className="truncate text-[11px] text-slate-500">Materials at or below reorder level</p>
+                  <h2 className="text-[13px] font-bold uppercase tracking-[0.14em] text-slate-900">Reorder</h2>
+                  <p className="truncate text-[11px] text-slate-500">{reorderTab === 'rm' ? 'RM stock below reorder' : 'PD warehouse low (transfer from RM)'}</p>
                 </div>
               </div>
-              <Link
-                to="/raw-materials"
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 transition hover:bg-amber-50"
-              >
-                Review <ArrowRight className="h-3 w-3" />
-              </Link>
+              <div className="inline-flex rounded-lg border border-amber-200 bg-white p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setReorderTab('rm')}
+                  className={`rounded-md px-2 py-0.5 ${reorderTab === 'rm' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
+                >
+                  RM ({filteredLowStock.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReorderTab('pd')}
+                  className={`rounded-md px-2 py-0.5 ${reorderTab === 'pd' ? 'bg-teal-600 text-white' : 'text-slate-600'}`}
+                >
+                  PD ({pdLowStock.length})
+                </button>
+              </div>
             </div>
-            {filteredLowStock.length === 0 ? (
-              <p className="px-3 py-3 text-xs text-slate-500">Stock is within reorder limits</p>
-            ) : (
-              <table className="w-full text-[12px]">
-                <thead>
-                  <tr className="text-left text-[10px] uppercase tracking-[0.12em] text-slate-400">
-                    <th className="px-3 py-1.5 font-medium">Material</th>
-                    <th className="px-2 py-1.5 text-right font-medium">MES</th>
-                    <th className="px-3 py-1.5 text-right font-medium">Sage</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredLowStock.map(({ item, alertInfo }) => (
-                    <tr key={item.id} className="border-t border-slate-100">
-                      <td className="max-w-[140px] px-3 py-1.5">
-                        <p className="truncate font-medium text-slate-900">{item.name}</p>
-                        <p className="truncate text-[10px] font-medium uppercase tracking-[0.08em] text-slate-400">Reorder {item.reorder_level.toLocaleString()} {item.unit}</p>
-                      </td>
-                      <td className={`px-2 py-1.5 text-right tabular-nums ${alertInfo.mesStock <= item.reorder_level ? 'font-medium text-amber-700' : 'text-slate-700'}`}>
-                        {alertInfo.mesStock.toLocaleString()}
-                      </td>
-                      <td className={`px-3 py-1.5 text-right tabular-nums ${alertInfo.sageStock !== null && alertInfo.sageStock <= item.reorder_level ? 'font-medium text-rose-700' : 'text-slate-500'}`}>
-                        {alertInfo.sageStock !== null ? alertInfo.sageStock.toLocaleString() : '—'}
-                      </td>
+            {reorderTab === 'rm' ? (
+              filteredLowStock.length === 0 ? (
+                <p className="px-3 py-3 text-xs text-slate-500">RM stock is within reorder limits</p>
+              ) : (
+                <table className="w-full text-[12px]">
+                  <thead>
+                    <tr className="text-left text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                      <th className="px-3 py-1.5 font-medium">Material</th>
+                      <th className="px-2 py-1.5 text-right font-medium">MES</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Sage</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {filteredLowStock.map(({ item, alertInfo }) => (
+                      <tr key={item.id} className="border-t border-slate-100">
+                        <td className="max-w-[140px] px-3 py-1.5">
+                          <p className="truncate font-medium text-slate-900">{item.name}</p>
+                          <p className="truncate text-[10px] font-medium uppercase tracking-[0.08em] text-slate-400">Reorder {item.reorder_level.toLocaleString()} {item.unit}</p>
+                        </td>
+                        <td className={`px-2 py-1.5 text-right tabular-nums ${alertInfo.mesStock <= item.reorder_level ? 'font-medium text-amber-700' : 'text-slate-700'}`}>
+                          {alertInfo.mesStock.toLocaleString()}
+                        </td>
+                        <td className={`px-3 py-1.5 text-right tabular-nums ${alertInfo.sageStock !== null && alertInfo.sageStock <= item.reorder_level ? 'font-medium text-rose-700' : 'text-slate-500'}`}>
+                          {alertInfo.sageStock !== null ? alertInfo.sageStock.toLocaleString() : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )
+            ) : (
+              pdLowStock.length === 0 ? (
+                <p className="px-3 py-3 text-xs text-slate-500">PD warehouse stock is healthy</p>
+              ) : (
+                <table className="w-full text-[12px]">
+                  <thead>
+                    <tr className="text-left text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                      <th className="px-3 py-1.5 font-medium">Material (PD)</th>
+                      <th className="px-2 py-1.5 text-right font-medium">PD</th>
+                      <th className="px-3 py-1.5 text-right font-medium">RM Avail</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pdLowStock.slice(0, 10).map(({ item, pdStock, rmStock, pdThreshold }) => (
+                      <tr key={item.id} className="border-t border-slate-100">
+                        <td className="max-w-[140px] px-3 py-1.5">
+                          <p className="truncate font-medium text-slate-900">{item.name}</p>
+                          <p className="truncate text-[10px] font-medium uppercase tracking-[0.08em] text-slate-400">Min {pdThreshold.toLocaleString()} {item.unit}</p>
+                        </td>
+                        <td className={`px-2 py-1.5 text-right tabular-nums font-semibold ${pdStock <= 0 ? 'text-rose-700' : 'text-amber-700'}`}>
+                          {pdStock.toLocaleString()}
+                        </td>
+                        <td className="px-3 py-1.5 text-right tabular-nums text-teal-700 font-medium">
+                          {rmStock.toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )
             )}
           </div>
 
