@@ -383,9 +383,10 @@ export default function ProductionNoticeModal({
               <span className="rounded border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
                 Finance &amp; MD Controlled
               </span>
-              <span className="text-xs text-teal-300 font-mono">{formulation.code} · v{formulation.version}</span>
+              <span className="text-xs text-teal-300 font-mono font-bold">{formulation.code} · v{formulation.version}</span>
             </div>
-            <h2 className="mt-1 text-lg font-extrabold">Production Notice Builder &amp; Print</h2>
+            <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-white">{formulation.name}</h2>
+            <p className="text-xs text-slate-300">Production Notice Builder &amp; Print</p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg bg-white/10 p-1.5 hover:bg-rose-500/80">
             <X className="h-4 w-4" />
