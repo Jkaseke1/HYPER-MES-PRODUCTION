@@ -482,8 +482,8 @@ export default function ProductionNoticeModal({
                       <input
                         type="number"
                         min={0}
-                        step="any"
-                        value={r.qty}
+                        step="0.001"
+                        value={Number(r.qty.toFixed(3))}
                         onChange={(e) => updateRowQty(idx, Number(e.target.value) || 0)}
                         className="w-28 rounded border border-slate-300 px-2 py-1 text-right font-mono font-bold text-slate-900"
                       />
