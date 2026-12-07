@@ -307,109 +307,217 @@ export default function ProductionControlCentrePage() {
       </div>
 
       {/* TAB 1: OUTPUT DECLARATIONS */}
-      {tab === 'declarations' && (
-        <div className="grid gap-6 xl:grid-cols-[1.05fr_.95fr]">
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="mb-4 flex items-center gap-2">
-              <Plus className="h-5 w-5 text-teal-600" />
-              <h2 className="text-lg font-extrabold text-slate-900">Submit Digital Production Notice</h2>
-            </div>
-            <div className="grid gap-3 md:grid-cols-2">
-              <select
-                value={selectedOrderId}
-                onChange={(e) => handleSelectOrder(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm md:col-span-2"
-              >
-                <option value="">Select production order...</option>
-                {orders.map((order) => (
-                  <option key={order.id} value={order.id}>
-                    {order.batch_number} — {order.formulations?.name || 'Production batch'} ({order.planned_qty} kg · {order.status})
-                  </option>
-                ))}
-              </select>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-slate-700">Actual output (kg)</span>
-                <input type="number" min="0" placeholder="e.g. 1,200" value={form.outputQty} onChange={(e) => setForm({ ...form, outputQty: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-slate-700">Actual output (bags)</span>
-                <input type="number" min="0" placeholder="e.g. 24" value={form.outputBags} onChange={(e) => setForm({ ...form, outputBags: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-slate-700">Rejected or damaged (kg)</span>
-                <input type="number" min="0" value={form.rejectedQty} onChange={(e) => setForm({ ...form, rejectedQty: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                <span className="block text-[11px] text-slate-500">Stock that cannot be released as finished goods.</span>
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-slate-700">Approved recycle (kg)</span>
-                <input type="number" min="0" value={form.recycleQty} onChange={(e) => setForm({ ...form, recycleQty: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                <span className="block text-[11px] text-slate-500">Output approved to return for controlled rework.</span>
-              </label>
-              <label className="space-y-1 md:col-span-2">
-                <span className="text-xs font-semibold text-slate-700">Variance reason</span>
-                <input placeholder="Explain any difference from the planned batch" value={form.varianceReason} onChange={(e) => setForm({ ...form, varianceReason: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              </label>
-              <label className="space-y-1 md:col-span-2">
-                <span className="text-xs font-semibold text-slate-700">Declaration and handover notes</span>
-                <textarea placeholder="Materials, output bags, exceptions and handover details" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="min-h-24 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              </label>
-            </div>
-            <button disabled={saving} onClick={submitNotice} className="mt-4 rounded-lg bg-teal-600 px-4 py-2 text-sm font-bold text-white hover:bg-teal-700 disabled:opacity-50">
-              {saving ? 'Submitting...' : 'Submit for Verification'}
-            </button>
-          </section>
-
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-extrabold text-slate-900">Notice Register</h2>
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
-                {(['all', 'submitted', 'verified'] as const).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setNoticeFilter(f)}
-                    className={`rounded-md px-2.5 py-1 capitalize ${noticeFilter === f ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
-                  >
-                    {f}
-                  </button>
-                ))}
+      {tab === 'declarations' && (() => {
+        const selectedOrder = orders.find((o) => o.id === selectedOrderId);
+        const outKg = Number(form.outputQty || 0);
+        const yieldPct = selectedOrder && selectedOrder.planned_qty > 0 ? Math.round((outKg / selectedOrder.planned_qty) * 1000) / 10 : null;
+        return (
+          <div className="grid gap-6 xl:grid-cols-[1.08fr_.92fr]">
+            <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-slate-50 via-white to-teal-50/40 px-5 py-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-600 text-white shadow-xs">
+                    <Plus className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-teal-700">Floor Declaration</p>
+                    <h2 className="text-base font-extrabold text-slate-900">Submit Digital Production Notice</h2>
+                  </div>
+                </div>
+                {yieldPct !== null && (
+                  <span className={`rounded-full px-3 py-1 text-xs font-extrabold tabular-nums ${yieldPct >= 95 ? 'bg-emerald-100 text-emerald-800' : yieldPct >= 85 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'}`}>
+                    Yield: {yieldPct}%
+                  </span>
+                )}
               </div>
-            </div>
-            <div className="mt-4 space-y-3">
-              {filteredNotices.length === 0 ? (
-                <p className="py-10 text-center text-sm text-slate-500">No digital production notices in this view.</p>
-              ) : (
-                filteredNotices.map((notice) => {
-                  const order = orders.find((o) => o.id === notice.production_order_id);
-                  return (
-                    <div key={notice.id} className="rounded-lg border border-slate-200 p-3.5 hover:bg-slate-50/70">
-                      <div className="flex justify-between gap-3">
-                        <div>
-                          <p className="font-bold text-slate-900">{order?.batch_number || 'Production order'}</p>
-                          <p className="text-xs text-slate-500">
-                            {notice.output_qty_kg.toLocaleString()} kg / {notice.output_bags} bags · rejected {notice.rejected_qty_kg} kg · recycle {notice.recycle_qty_kg} kg
-                          </p>
-                          {notice.variance_reason && <p className="mt-1 text-xs text-slate-600">{notice.variance_reason}</p>}
-                        </div>
-                        <span className={`h-fit rounded-full px-2.5 py-0.5 text-xs font-bold ${notice.status === 'verified' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                          {notice.status}
-                        </span>
-                      </div>
-                      {notice.status === 'submitted' && canVerify && (
-                        <button onClick={() => verify(notice)} className="mt-3 inline-flex items-center gap-1 rounded-md bg-teal-600 px-3 py-1 text-xs font-bold text-white hover:bg-teal-700">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Verify Notice
-                        </button>
-                      )}
-                      {notice.status === 'submitted' && !canVerify && <p className="mt-2 text-xs text-slate-500">Awaiting supervisor or Finance verification.</p>}
-                      <ProductionNoticeAttachments noticeId={notice.id} />
+
+              <div className="p-5 space-y-4">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">Production Order *</label>
+                  <select
+                    value={selectedOrderId}
+                    onChange={(e) => handleSelectOrder(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/15"
+                  >
+                    <option value="">Select production order...</option>
+                    {orders.map((order) => (
+                      <option key={order.id} value={order.id}>
+                        {order.batch_number} — {order.formulations?.name || 'Production batch'} ({order.planned_qty.toLocaleString()} kg · {order.status})
+                      </option>
+                    ))}
+                  </select>
+                  {selectedOrder && (
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/60 px-3.5 py-2 text-xs">
+                      <span className="font-semibold text-teal-950">{selectedOrder.formulations?.name || 'Batch'}</span>
+                      <span className="font-mono font-bold text-teal-800">Planned: {selectedOrder.planned_qty.toLocaleString()} kg · {selectedOrder.status}</span>
                     </div>
-                  );
-                })
-              )}
-            </div>
-          </section>
-        </div>
-      )}
+                  )}
+                </div>
+
+                <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-xs font-bold text-slate-700">Actual output (kg)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="e.g. 1,200"
+                      value={form.outputQty}
+                      onChange={(e) => setForm({ ...form, outputQty: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs font-bold text-slate-700">Actual output (bags)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="e.g. 24"
+                      value={form.outputBags}
+                      onChange={(e) => setForm({ ...form, outputBags: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid gap-3 rounded-xl border border-amber-200/70 bg-amber-50/30 p-3.5 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-xs font-bold text-slate-700">Rejected or damaged (kg)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={form.rejectedQty}
+                      onChange={(e) => setForm({ ...form, rejectedQty: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 outline-none focus:border-teal-600"
+                    />
+                    <span className="block text-[11px] text-slate-500">Stock that cannot be released as finished goods.</span>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs font-bold text-slate-700">Approved recycle (kg)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={form.recycleQty}
+                      onChange={(e) => setForm({ ...form, recycleQty: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 outline-none focus:border-teal-600"
+                    />
+                    <span className="block text-[11px] text-slate-500">Output approved to return for controlled rework.</span>
+                  </label>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-slate-700">Variance reason</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['Standard output', 'Moisture / evaporation loss', 'Floor spillage', 'Rework / recycle added'].map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => setForm({ ...form, varianceReason: chip })}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                          form.varianceReason === chip ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    placeholder="Explain any difference from the planned batch..."
+                    value={form.varianceReason}
+                    onChange={(e) => setForm({ ...form, varianceReason: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                  />
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-700">Declaration and handover notes</span>
+                  <textarea
+                    placeholder="Materials, output bags, exceptions and handover details..."
+                    value={form.notes}
+                    onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                    className="min-h-20 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                  />
+                </label>
+
+                <button
+                  disabled={saving}
+                  onClick={submitNotice}
+                  className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {saving ? 'Submitting...' : 'Submit for Verification'}
+                </button>
+              </div>
+            </section>
+
+            <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm flex flex-col">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-slate-50 via-white to-slate-50 px-5 py-4">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Verification Queue</p>
+                  <h2 className="text-base font-extrabold text-slate-900">Notice Register</h2>
+                </div>
+                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold">
+                  {(['all', 'submitted', 'verified'] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setNoticeFilter(f)}
+                      className={`rounded-lg px-3 py-1 capitalize transition ${noticeFilter === f ? 'bg-[#0c1b2a] text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex-1 p-5 space-y-3">
+                {filteredNotices.length === 0 ? (
+                  <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center">
+                    <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-slate-400 shadow-xs border border-slate-200">
+                      <ClipboardCheck className="h-6 w-6" />
+                    </span>
+                    <p className="mt-3 text-sm font-bold text-slate-700">No digital production notices yet</p>
+                    <p className="mt-1 max-w-xs text-xs text-slate-500">
+                      Select an order on the left to record actual output, bags, and handover notes for supervisor verification.
+                    </p>
+                  </div>
+                ) : (
+                  filteredNotices.map((notice) => {
+                    const order = orders.find((o) => o.id === notice.production_order_id);
+                    return (
+                      <div key={notice.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-teal-200 hover:bg-slate-50/50">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-sm font-extrabold text-slate-900">{order?.batch_number || 'Production order'}</span>
+                              {order?.formulations?.name && <span className="text-xs text-slate-500">· {order.formulations.name}</span>}
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap gap-2 text-xs">
+                              <span className="rounded-md bg-teal-50 px-2 py-0.5 font-mono font-bold text-teal-800">{notice.output_qty_kg.toLocaleString()} kg</span>
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono font-semibold text-slate-700">{notice.output_bags} bags</span>
+                              {notice.rejected_qty_kg > 0 && <span className="rounded-md bg-rose-50 px-2 py-0.5 font-mono font-semibold text-rose-700">Rej: {notice.rejected_qty_kg} kg</span>}
+                              {notice.recycle_qty_kg > 0 && <span className="rounded-md bg-amber-50 px-2 py-0.5 font-mono font-semibold text-amber-800">Rec: {notice.recycle_qty_kg} kg</span>}
+                            </div>
+                            {notice.variance_reason && <p className="mt-1.5 text-xs text-slate-600">{notice.variance_reason}</p>}
+                          </div>
+                          <span className={`h-fit rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${notice.status === 'verified' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                            {notice.status}
+                          </span>
+                        </div>
+                        {notice.status === 'submitted' && canVerify && (
+                          <button onClick={() => verify(notice)} className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-700">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Verify Notice
+                          </button>
+                        )}
+                        {notice.status === 'submitted' && !canVerify && <p className="mt-2 text-xs text-slate-500">Awaiting supervisor or Finance verification.</p>}
+                        <ProductionNoticeAttachments noticeId={notice.id} />
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+          </div>
+        );
+      })()}
 
       {/* TAB 2: FORMULA PRODUCTION NOTICES */}
       {tab === 'formula_notices' && (
