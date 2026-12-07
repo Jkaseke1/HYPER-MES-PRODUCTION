@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, FlaskConical, CreditCard as Edit2, Trash2, Search, ChevronRight, GitCompare, X, CheckCircle2, FileText, Archive, AlertTriangle, ClipboardCheck, Loader2 } from 'lucide-react';
+import { Plus, FlaskConical, CreditCard as Edit2, Trash2, Search, ChevronRight, GitCompare, X, CheckCircle2, FileText, Archive, AlertTriangle, ClipboardCheck, Loader2, Printer } from 'lucide-react';
+import ProductionNoticeModal, { printProductionNoticeWindow, type ProductionNoticeRecord } from '../components/formulations/ProductionNoticeModal';
 import toast from 'react-hot-toast';
 import { Formulation, FormulationIngredient, RawMaterial } from '../types/database';
 import { supabase } from '../lib/supabase';
@@ -158,7 +159,9 @@ export default function FormulationsPage() {
   const [ingredientFilter, setIngredientFilter] = useState<'all' | 'with' | 'without'>('all');
   const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState('');
-  const [registerView, setRegisterView] = useState<'formulas' | 'review'>('formulas');
+  const [registerView, setRegisterView] = useState<'formulas' | 'review' | 'notices'>('formulas');
+  const [notices, setNotices] = useState<ProductionNoticeRecord[]>([]);
+  const [noticeModalOpen, setNoticeModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [detailOpen, setDetailOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -298,7 +301,18 @@ export default function FormulationsPage() {
     setCategories((data as { code: string; name: string }[]) || []);
   }, []);
 
-  useEffect(() => { fetchFormulations(true); fetchMaterials(); fetchCategories(); }, [fetchFormulations, fetchMaterials, fetchCategories]);
+  const fetchNotices = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('production_notices')
+      .select('*')
+      .order('issued_at', { ascending: false })
+      .limit(100);
+    if (!error && data) {
+      setNotices(data as ProductionNoticeRecord[]);
+    }
+  }, []);
+
+  useEffect(() => { fetchFormulations(true); fetchMaterials(); fetchCategories(); fetchNotices(); }, [fetchFormulations, fetchMaterials, fetchCategories, fetchNotices]);
 
   useEffect(() => {
     const targetId = searchParams.get('editId');
@@ -909,7 +923,7 @@ export default function FormulationsPage() {
   const { profile } = useAuth();
   const userRole = (profile?.role || '').toLowerCase();
   const userEmail = (profile?.email || '').toLowerCase();
-  const isFinanceUser = userRole.includes('admin') || userRole.includes('finance') || userRole === 'finance_manager' || userEmail.includes('jonga') || userRole === 'administrator';
+  const isFinanceUser = userRole.includes('admin') || userRole.includes('finance') || userRole === 'finance_manager' || userRole.includes('md') || userRole.includes('managing_director') || userRole.includes('director') || userRole.includes('accountant') || userEmail.includes('jonga') || userRole === 'administrator';
 
   return (
     <div className="formula-page p-4 sm:p-6 space-y-4">
@@ -983,7 +997,79 @@ export default function FormulationsPage() {
       <div role="tablist" aria-label="Formula views" className="formula-tabs flex gap-5 border-b border-slate-200">
         <button role="tab" aria-selected={registerView === 'formulas'} onClick={() => setRegisterView('formulas')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'formulas' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>All formulas <span className="ml-2 text-xs tabular-nums">{totalFormulas}</span></button>
         {isFinanceUser && <button role="tab" aria-selected={registerView === 'review'} onClick={() => setRegisterView('review')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'review' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Finance review <span className="ml-2 text-xs tabular-nums text-amber-700">{financeReviewQueue.length}</span></button>}
+        {isFinanceUser && <button role="tab" aria-selected={registerView === 'notices'} onClick={() => { setRegisterView('notices'); void fetchNotices(); }} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'notices' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Production Notices <span className="ml-2 text-xs tabular-nums text-teal-700">{notices.length}</span></button>}
       </div>
+
+      {isFinanceUser && registerView === 'notices' && !loading && (
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">Finance &amp; MD Controlled Register</p>
+              <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">Issued Production Notices</h2>
+              <p className="text-xs text-slate-500">Incremental serial log of printed floor formulas, scaled quantities, and formula change alerts.</p>
+            </div>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">{notices.length} notice(s)</span>
+          </div>
+          {notices.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500">
+              No Production Notices issued yet — open any formula and click <strong>Print Production Notice</strong>.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2.5 text-left">Serial #</th>
+                    <th className="px-4 py-2.5 text-left">Formula</th>
+                    <th className="px-4 py-2.5 text-center">Ver</th>
+                    <th className="px-4 py-2.5 text-right">Batch Qty</th>
+                    <th className="px-4 py-2.5 text-right">Est. Cost</th>
+                    <th className="px-4 py-2.5 text-left">Formula Change</th>
+                    <th className="px-4 py-2.5 text-left">Issued By</th>
+                    <th className="px-4 py-2.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {notices.map((n) => (
+                    <tr key={n.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{n.serial_number}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="font-semibold text-slate-800">{n.formulation_name}</div>
+                        <div className="font-mono text-[11px] text-slate-400">{n.formulation_code}</div>
+                      </td>
+                      <td className="px-4 py-2.5 text-center font-mono text-xs">v{n.version}</td>
+                      <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">{Number(n.target_batch_qty).toLocaleString()} {n.batch_unit}</td>
+                      <td className="px-4 py-2.5 text-right font-mono text-teal-700">${Number(n.estimated_batch_cost || 0).toFixed(2)}</td>
+                      <td className="px-4 py-2.5 text-xs">
+                        {n.is_formula_changed ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-800">
+                            <AlertTriangle className="h-3 w-3" /> Changed
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">Standard</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-xs text-slate-600">
+                        <div>{n.issued_by_name || 'Finance / MD'}</div>
+                        <div className="text-[11px] text-slate-400">{new Date(n.issued_at).toLocaleString()}</div>
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => printProductionNoticeWindow(n)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                          <Printer className="h-3.5 w-3.5" /> Reprint
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       {isFinanceUser && registerView === 'review' && !loading && (
         <section className="border-y border-slate-200 bg-white">
@@ -1519,6 +1605,7 @@ export default function FormulationsPage() {
                   <span>Formula control</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
+                <button onClick={() => setNoticeModalOpen(true)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#f39200] text-white rounded-lg hover:bg-[#d98100] transition-colors"><Printer className="w-3.5 h-3.5" /> Print Production Notice</button>
                 <button onClick={() => createVersion(selected)} disabled={saving} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-teal-600 text-white rounded-lg hover:bg-teal-700 transition-colors disabled:opacity-50"><GitCompare className="w-3.5 h-3.5" /> New Version</button>
                 {selected.status !== 'active' && (
                   <button onClick={() => openEdit(selected)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 transition-colors"><Edit2 className="w-3.5 h-3.5" /> Edit Formula</button>
@@ -2102,6 +2189,23 @@ export default function FormulationsPage() {
           </section>
         </div>
       </Modal>
+
+      {selected && (
+        <ProductionNoticeModal
+          open={noticeModalOpen}
+          onClose={() => setNoticeModalOpen(false)}
+          formulation={selected}
+          ingredients={detailIngs}
+          previousVersion={
+            (allFormulaGroups.find((g) => g.versions.some((v) => v.id === selected.id))?.versions || [])
+              .filter((v) => v.id !== selected.id && Number(v.version) < Number(selected.version))
+              .sort((a, b) => Number(b.version) - Number(a.version))[0] || null
+          }
+          issuedById={profile?.id || null}
+          issuedByName={profile?.full_name || profile?.email?.split('@')[0] || 'Finance / MD'}
+          onNoticeIssued={() => void fetchNotices()}
+        />
+      )}
     </div>
   );
 }
