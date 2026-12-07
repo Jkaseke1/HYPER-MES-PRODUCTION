@@ -321,7 +321,7 @@ export default function ProductionNoticeModal({
     try {
       const year = new Date().getFullYear();
       const { data: latest } = await supabase
-        .from('production_notices')
+        .from('formula_production_notices')
         .select('serial_number')
         .like('serial_number', `PN-${year}-%`)
         .order('serial_number', { ascending: false })
@@ -355,7 +355,7 @@ export default function ProductionNoticeModal({
       };
 
       const { data: inserted, error } = await supabase
-        .from('production_notices')
+        .from('formula_production_notices')
         .insert(payload)
         .select('*')
         .single();

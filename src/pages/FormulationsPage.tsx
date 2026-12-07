@@ -303,7 +303,7 @@ export default function FormulationsPage() {
 
   const fetchNotices = useCallback(async () => {
     const { data, error } = await supabase
-      .from('production_notices')
+      .from('formula_production_notices')
       .select('*')
       .order('issued_at', { ascending: false })
       .limit(100);
