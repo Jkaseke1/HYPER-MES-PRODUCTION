@@ -13,6 +13,7 @@ const RawMaterialsPage = lazy(() => import('./pages/RawMaterialsPage'));
 const GoodsReceivedPage = lazy(() => import('./pages/GoodsReceivedPage'));
 const QualityInspectionPage = lazy(() => import('./pages/QualityInspectionPage'));
 const FormulationsPage = lazy(() => import('./pages/FormulationsPage'));
+const ProductionNoticesPage = lazy(() => import('./pages/ProductionNoticesPage'));
 const ProductionPlanningPage = lazy(() => import('./pages/ProductionPlanningPage'));
 const ProductionOrdersPage = lazy(() => import('./pages/ProductionOrdersPage'));
 const WarehousePage = lazy(() => import('./pages/WarehousePage'));
@@ -150,6 +151,7 @@ export default function App() {
               <Route path="material-transfer" element={<MaterialTransferPage />} />
               <Route path="rm-prices" element={<RMCostRegisterPage />} />
               <Route path="production-orders" element={<ProductionOrdersPage />} />
+              <Route path="production-notices" element={<ProductionNoticesPage />} />
               <Route path="production-control" element={<ProductionControlCentrePage />} />
               <Route path="production-efficiency" element={<ProductionEfficiencyDashboardPage />} />
               <Route path="daily-production-report" element={<DailyProductionReportPage />} />

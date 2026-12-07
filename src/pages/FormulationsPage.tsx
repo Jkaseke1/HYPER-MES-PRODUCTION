@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, FlaskConical, CreditCard as Edit2, Trash2, Search, ChevronRight, GitCompare, X, CheckCircle2, FileText, Archive, AlertTriangle, ClipboardCheck, Loader2, Printer, Upload, Download } from 'lucide-react';
+import { Plus, FlaskConical, CreditCard as Edit2, Trash2, Search, ChevronRight, GitCompare, X, CheckCircle2, FileText, Archive, AlertTriangle, ClipboardCheck, Loader2, Upload, Download } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import ProductionNoticeModal, { printProductionNoticeWindow, type ProductionNoticeRecord } from '../components/formulations/ProductionNoticeModal';
 import toast from 'react-hot-toast';
 import { Formulation, FormulationIngredient, RawMaterial } from '../types/database';
 import { supabase } from '../lib/supabase';
@@ -160,9 +159,7 @@ export default function FormulationsPage() {
   const [ingredientFilter, setIngredientFilter] = useState<'all' | 'with' | 'without'>('all');
   const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState('');
-  const [registerView, setRegisterView] = useState<'formulas' | 'review' | 'imported' | 'notices'>('formulas');
-  const [notices, setNotices] = useState<ProductionNoticeRecord[]>([]);
-  const [noticeModalOpen, setNoticeModalOpen] = useState(false);
+  const [registerView, setRegisterView] = useState<'formulas' | 'review' | 'imported'>('formulas');
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importingExcel, setImportingExcel] = useState(false);
   const [importPreview, setImportPreview] = useState<Array<{
@@ -310,18 +307,7 @@ export default function FormulationsPage() {
     setCategories((data as { code: string; name: string }[]) || []);
   }, []);
 
-  const fetchNotices = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('formula_production_notices')
-      .select('*')
-      .order('issued_at', { ascending: false })
-      .limit(100);
-    if (!error && data) {
-      setNotices(data as ProductionNoticeRecord[]);
-    }
-  }, []);
-
-  useEffect(() => { fetchFormulations(true); fetchMaterials(); fetchCategories(); fetchNotices(); }, [fetchFormulations, fetchMaterials, fetchCategories, fetchNotices]);
+  useEffect(() => { fetchFormulations(true); fetchMaterials(); fetchCategories(); }, [fetchFormulations, fetchMaterials, fetchCategories]);
 
   useEffect(() => {
     const targetId = searchParams.get('editId');
@@ -1131,7 +1117,6 @@ export default function FormulationsPage() {
         <button role="tab" aria-selected={registerView === 'formulas'} onClick={() => setRegisterView('formulas')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'formulas' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>All formulas <span className="ml-2 text-xs tabular-nums">{totalFormulas}</span></button>
         {isFinanceUser && <button role="tab" aria-selected={registerView === 'imported'} onClick={() => setRegisterView('imported')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'imported' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Imported Formulas <span className="ml-2 text-xs tabular-nums text-teal-700">{importedFormulas.length}</span></button>}
         {isFinanceUser && <button role="tab" aria-selected={registerView === 'review'} onClick={() => setRegisterView('review')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'review' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Finance review <span className="ml-2 text-xs tabular-nums text-amber-700">{financeReviewQueue.length}</span></button>}
-        {isFinanceUser && <button role="tab" aria-selected={registerView === 'notices'} onClick={() => { setRegisterView('notices'); void fetchNotices(); }} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'notices' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Production Notices <span className="ml-2 text-xs tabular-nums text-teal-700">{notices.length}</span></button>}
       </div>
 
       {isFinanceUser && registerView === 'imported' && !loading && (
@@ -1790,7 +1775,6 @@ export default function FormulationsPage() {
                   <span>Formula control</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                <button onClick={() => { setDetailOpen(false); setNoticeModalOpen(true); }} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#f39200] text-white rounded-lg hover:bg-[#d98100] transition-colors"><Printer className="w-3.5 h-3.5" /> Print Production Notice</button>
                 <button onClick={() => createVersion(selected)} disabled={saving} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-teal-600 text-white rounded-lg hover:bg-teal-700 transition-colors disabled:opacity-50"><GitCompare className="w-3.5 h-3.5" /> New Version</button>
                 {selected.status !== 'active' && (
                   <button onClick={() => openEdit(selected)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 transition-colors"><Edit2 className="w-3.5 h-3.5" /> Edit Formula</button>
@@ -2374,23 +2358,6 @@ export default function FormulationsPage() {
           </section>
         </div>
       </Modal>
-
-      {selected && (
-        <ProductionNoticeModal
-          open={noticeModalOpen}
-          onClose={() => setNoticeModalOpen(false)}
-          formulation={selected}
-          ingredients={detailIngs}
-          previousVersion={
-            (allFormulaGroups.find((g) => g.versions.some((v) => v.id === selected.id))?.versions || [])
-              .filter((v) => v.id !== selected.id && Number(v.version) < Number(selected.version))
-              .sort((a, b) => Number(b.version) - Number(a.version))[0] || null
-          }
-          issuedById={profile?.id || null}
-          issuedByName={profile?.full_name || profile?.email?.split('@')[0] || 'Finance / MD'}
-          onNoticeIssued={() => void fetchNotices()}
-        />
-      )}
 
       {/* Excel Formula Import Modal */}
       <Modal

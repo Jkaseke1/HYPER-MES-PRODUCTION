@@ -79,6 +79,7 @@ const navGroups: NavGroup[] = [
     items: [
       // Planning
       { to: '/formulations', icon: Beaker, label: 'Formulations (BOM)' },
+      { to: '/production-notices', icon: FileText, label: 'Production Notices' },
       { to: '/production-planning', icon: ClipboardList, label: 'Production Planning' },
       // Execution
       { to: '/production-orders', icon: Factory, label: 'Production Orders' },
