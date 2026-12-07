@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, FlaskConical, CreditCard as Edit2, Trash2, Search, ChevronRight, GitCompare, X, CheckCircle2, FileText, Archive, AlertTriangle, ClipboardCheck, Loader2, Printer } from 'lucide-react';
+import { Plus, FlaskConical, CreditCard as Edit2, Trash2, Search, ChevronRight, GitCompare, X, CheckCircle2, FileText, Archive, AlertTriangle, ClipboardCheck, Loader2, Printer, Upload, Download } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import ProductionNoticeModal, { printProductionNoticeWindow, type ProductionNoticeRecord } from '../components/formulations/ProductionNoticeModal';
 import toast from 'react-hot-toast';
 import { Formulation, FormulationIngredient, RawMaterial } from '../types/database';
@@ -159,9 +160,17 @@ export default function FormulationsPage() {
   const [ingredientFilter, setIngredientFilter] = useState<'all' | 'with' | 'without'>('all');
   const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState('');
-  const [registerView, setRegisterView] = useState<'formulas' | 'review' | 'notices'>('formulas');
+  const [registerView, setRegisterView] = useState<'formulas' | 'review' | 'imported' | 'notices'>('formulas');
   const [notices, setNotices] = useState<ProductionNoticeRecord[]>([]);
   const [noticeModalOpen, setNoticeModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const [importPreview, setImportPreview] = useState<Array<{
+    code: string;
+    name: string;
+    batchSize: number;
+    lines: Array<{ raw_material_id: string | null; code: string; name: string; qty: number; matched: boolean }>;
+  }>>([]);
   const [loading, setLoading] = useState(true);
   const [detailOpen, setDetailOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -920,6 +929,125 @@ export default function FormulationsPage() {
     return !readiness?.isBalanced || formula.status !== 'active';
   });
 
+  const importedFormulas = formulations.filter((f) => (f.description || '').toLowerCase().includes('[imported from excel]'));
+
+  const downloadExcelTemplate = () => {
+    const sample = [
+      { FormulaCode: 'HDC', FormulaName: 'High Density Concentrate', BatchSizeKg: 1000, IngredientCode: 'ZY', IngredientName: 'Maize Yellow', QtyKg: 335 },
+      { FormulaCode: 'HDC', FormulaName: 'High Density Concentrate', BatchSizeKg: 1000, IngredientCode: 'SGM', IngredientName: 'Soya Bean Meal', QtyKg: 220 },
+      { FormulaCode: 'HDC', FormulaName: 'High Density Concentrate', BatchSizeKg: 1000, IngredientCode: 'WB', IngredientName: 'Wheat Bran', QtyKg: 271.57 },
+    ];
+    const ws = XLSX.utils.json_to_sheet(sample);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Formulas');
+    XLSX.writeFile(wb, 'Hyperfeeds-Formula-Import-Template.xlsx');
+  };
+
+  const handleExcelFileChange = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { defval: '' });
+      if (!rows.length) return toast.error('The Excel sheet is empty');
+
+      const grouped = new Map<string, { code: string; name: string; batchSize: number; lines: any[] }>();
+      for (const r of rows) {
+        const fCode = String(r.FormulaCode || r.Code || r.formula_code || r.Specification || file.name.replace(/\.[^.]+$/, '')).trim().toUpperCase();
+        const fName = String(r.FormulaName || r.Name || r.formula_name || fCode).trim();
+        const batchSize = Number(r.BatchSizeKg || r.BatchSize || r.batch_size || 1000) || 1000;
+        const ingCode = String(r.IngredientCode || r.MaterialCode || r.Code_1 || r.ing_code || '').trim();
+        const ingName = String(r.IngredientName || r.Ingredient || r.MaterialName || r.INGREDIENT || '').trim();
+        const qty = Number(r.QtyKg || r.Quantity || r.KG || r.kg || 0);
+        if (!ingCode && !ingName) continue;
+        if (!(qty > 0)) continue;
+
+        const mat = materials.find(
+          (m) =>
+            (ingCode && m.code.trim().toUpperCase() === ingCode.toUpperCase()) ||
+            (ingName && m.name.trim().toUpperCase() === ingName.toUpperCase())
+        );
+
+        const cur = grouped.get(fCode) || { code: fCode, name: fName, batchSize, lines: [] };
+        cur.lines.push({
+          raw_material_id: mat?.id || null,
+          code: mat?.code || ingCode || '—',
+          name: mat?.name || ingName,
+          qty,
+          matched: Boolean(mat),
+        });
+        grouped.set(fCode, cur);
+      }
+
+      const parsed = Array.from(grouped.values());
+      if (!parsed.length) return toast.error('No valid formula rows found. Check column headers (FormulaCode, FormulaName, IngredientName, QtyKg).');
+      setImportPreview(parsed);
+    } catch (err: any) {
+      toast.error(`Could not read Excel file: ${err?.message || err}`);
+    }
+  };
+
+  const confirmExcelImport = async () => {
+    if (!importPreview.length) return;
+    setImportingExcel(true);
+    let importedCount = 0;
+    try {
+      for (const item of importPreview) {
+        const matchedLines = item.lines.filter((l) => l.matched && l.raw_material_id);
+        if (!matchedLines.length) continue;
+        const totalKg = matchedLines.reduce((s, l) => s + l.qty, 0);
+        const existingVersions = formulations.filter((f) => f.code.toUpperCase() === item.code.toUpperCase());
+        const nextVersion = existingVersions.length ? Math.max(...existingVersions.map((v) => Number(v.version || 1))) + 1 : 1;
+
+        const { data: created, error: fErr } = await supabase
+          .from('formulations')
+          .insert({
+            name: item.name,
+            code: item.code,
+            sage_code: item.code,
+            version: nextVersion,
+            category: getFormulationCategory(item.name),
+            description: `[Imported from Excel] Imported ${new Date().toLocaleDateString()}`,
+            batch_size: totalKg > 0 ? totalKg : item.batchSize,
+            batch_unit: 'kg',
+            target_protein: 0,
+            target_fat: 0,
+            target_fiber: 0,
+            target_moisture: 0,
+            estimated_cost_per_unit: 0,
+            status: 'draft',
+          })
+          .select('id')
+          .single();
+        if (fErr || !created) throw fErr || new Error('Failed to create formula');
+
+        const bomPayload = matchedLines.map((l, idx) => ({
+          formulation_id: created.id,
+          raw_material_id: l.raw_material_id,
+          quantity: l.qty,
+          unit: 'kg',
+          percentage: totalKg > 0 ? Math.round((l.qty / totalKg) * 10000) / 100 : 0,
+          is_critical: false,
+          sort_order: idx,
+        }));
+        const { error: ingErr } = await supabase.from('formulation_ingredients').insert(bomPayload);
+        if (ingErr) throw ingErr;
+        importedCount += 1;
+      }
+
+      toast.success(`Imported ${importedCount} formula(s) into Imported Formulas`);
+      setImportModalOpen(false);
+      setImportPreview([]);
+      setRegisterView('imported');
+      await fetchFormulations();
+    } catch (err: any) {
+      toast.error(`Import failed: ${err?.message || err}`);
+    } finally {
+      setImportingExcel(false);
+    }
+  };
+
   const { profile } = useAuth();
   const userRole = (profile?.role || '').toLowerCase();
   const userEmail = (profile?.email || '').toLowerCase();
@@ -977,9 +1105,14 @@ export default function FormulationsPage() {
             </button>
           )}
           {isFinanceUser && (
-            <button onClick={openNew} className="flex items-center gap-2 px-5 py-3 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold transition-colors whitespace-nowrap">
-              <Plus className="w-4 h-4" /> New Formula
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={() => setImportModalOpen(true)} className="flex items-center gap-2 px-4 py-3 bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold transition-colors whitespace-nowrap rounded-lg">
+                <Upload className="w-4 h-4" /> Import Excel
+              </button>
+              <button onClick={openNew} className="flex items-center gap-2 px-5 py-3 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold transition-colors whitespace-nowrap rounded-lg">
+                <Plus className="w-4 h-4" /> New Formula
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -994,11 +1127,63 @@ export default function FormulationsPage() {
       </div>
       </section>
 
-      <div role="tablist" aria-label="Formula views" className="formula-tabs flex gap-5 border-b border-slate-200">
+      <div role="tablist" aria-label="Formula views" className="formula-tabs flex flex-wrap gap-5 border-b border-slate-200">
         <button role="tab" aria-selected={registerView === 'formulas'} onClick={() => setRegisterView('formulas')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'formulas' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>All formulas <span className="ml-2 text-xs tabular-nums">{totalFormulas}</span></button>
+        {isFinanceUser && <button role="tab" aria-selected={registerView === 'imported'} onClick={() => setRegisterView('imported')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'imported' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Imported Formulas <span className="ml-2 text-xs tabular-nums text-teal-700">{importedFormulas.length}</span></button>}
         {isFinanceUser && <button role="tab" aria-selected={registerView === 'review'} onClick={() => setRegisterView('review')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'review' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Finance review <span className="ml-2 text-xs tabular-nums text-amber-700">{financeReviewQueue.length}</span></button>}
         {isFinanceUser && <button role="tab" aria-selected={registerView === 'notices'} onClick={() => { setRegisterView('notices'); void fetchNotices(); }} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'notices' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Production Notices <span className="ml-2 text-xs tabular-nums text-teal-700">{notices.length}</span></button>}
       </div>
+
+      {isFinanceUser && registerView === 'imported' && !loading && (
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">Excel Formula Library</p>
+              <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">Imported Formulas</h2>
+              <p className="text-xs text-slate-500">Formulas imported from Excel spreadsheets — review ingredients, activate for production, or print Production Notices.</p>
+            </div>
+            <button type="button" onClick={() => setImportModalOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-700">
+              <Upload className="h-3.5 w-3.5" /> Import More from Excel
+            </button>
+          </div>
+          {importedFormulas.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500">
+              No Excel-imported formulas yet — click <strong>Import Excel</strong> to upload your first formula sheet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2.5 text-left">Formula</th>
+                    <th className="px-4 py-2.5 text-left">Code</th>
+                    <th className="px-4 py-2.5 text-center">Version</th>
+                    <th className="px-4 py-2.5 text-right">Batch Size</th>
+                    <th className="px-4 py-2.5 text-center">Status</th>
+                    <th className="px-4 py-2.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {importedFormulas.map((f) => (
+                    <tr key={f.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5 font-semibold text-slate-900">{f.name}</td>
+                      <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{f.code}</td>
+                      <td className="px-4 py-2.5 text-center font-mono text-xs">v{f.version}</td>
+                      <td className="px-4 py-2.5 text-right font-mono">{Number(f.batch_size).toLocaleString()} {f.batch_unit}</td>
+                      <td className="px-4 py-2.5 text-center"><StatusBadge status={f.status} /></td>
+                      <td className="px-4 py-2.5 text-right">
+                        <button type="button" onClick={() => openDetail(f)} className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                          Open &amp; Print
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       {isFinanceUser && registerView === 'notices' && !loading && (
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -2206,6 +2391,72 @@ export default function FormulationsPage() {
           onNoticeIssued={() => void fetchNotices()}
         />
       )}
+
+      {/* Excel Formula Import Modal */}
+      <Modal
+        open={importModalOpen}
+        onClose={() => { setImportModalOpen(false); setImportPreview([]); }}
+        title="Import Formulas from Excel"
+        size="xl"
+        footer={
+          <>
+            <button type="button" onClick={downloadExcelTemplate} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 mr-auto">
+              <Download className="h-3.5 w-3.5" /> Download Template
+            </button>
+            <button type="button" onClick={() => { setImportModalOpen(false); setImportPreview([]); }} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!importPreview.length || importingExcel}
+              onClick={confirmExcelImport}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700 disabled:opacity-50"
+            >
+              {importingExcel ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+              {importingExcel ? 'Importing...' : `Import ${importPreview.length} Formula(s)`}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-4 text-xs text-teal-900">
+            Upload an <code>.xlsx</code>, <code>.xls</code>, or <code>.csv</code> file with columns: <strong>FormulaCode, FormulaName, BatchSizeKg, IngredientCode, IngredientName, QtyKg</strong>. Imported formulas are saved into the <strong>Imported Formulas</strong> tab as drafts for Finance review.
+          </div>
+          <input
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            onChange={(e) => void handleExcelFileChange(e.target.files?.[0])}
+            className="block w-full rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-700 file:mr-4 file:rounded-lg file:border-0 file:bg-slate-900 file:px-4 file:py-2 file:text-xs file:font-bold file:text-white hover:file:bg-slate-800"
+          />
+          {importPreview.length > 0 && (
+            <div className="space-y-3 max-h-80 overflow-y-auto">
+              {importPreview.map((item) => {
+                const matchedCount = item.lines.filter((l) => l.matched).length;
+                return (
+                  <div key={item.code} className="rounded-xl border border-slate-200 p-3.5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="font-mono text-xs font-bold text-teal-700">{item.code}</span>
+                        <span className="ml-2 font-bold text-slate-900">{item.name}</span>
+                      </div>
+                      <span className="text-xs font-semibold text-slate-600">
+                        {matchedCount}/{item.lines.length} ingredients matched
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {item.lines.map((l, idx) => (
+                        <span key={idx} className={`rounded px-2 py-0.5 text-[11px] font-medium ${l.matched ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}`}>
+                          {l.name} ({l.qty} kg){!l.matched ? ' · unmatched' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }
