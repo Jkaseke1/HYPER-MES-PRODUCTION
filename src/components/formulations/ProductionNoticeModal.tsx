@@ -53,12 +53,6 @@ interface Props {
 const PRESET_BATCHES = [1000, 2000, 2500, 3500, 5000];
 
 export function printProductionNoticeWindow(notice: ProductionNoticeRecord, formulation?: Formulation | null) {
-  const win = window.open('', '_blank', 'width=960,height=800');
-  if (!win) {
-    toast.error('Allow pop-ups to print the Production Notice');
-    return;
-  }
-
   const bulkRows = (notice.ingredients_snapshot || []).filter((r) => !r.isPremix && r.changeStatus !== 'removed');
   const microRows = (notice.ingredients_snapshot || []).filter((r) => r.isPremix && r.changeStatus !== 'removed');
   const removedRows = (notice.ingredients_snapshot || []).filter((r) => r.changeStatus === 'removed');
@@ -88,7 +82,7 @@ export function printProductionNoticeWindow(notice: ProductionNoticeRecord, form
       })
       .join('');
 
-  win.document.write(`<!doctype html>
+  const html = `<!doctype html>
 <html>
 <head>
   <title>Production Notice ${notice.serial_number}</title>
@@ -171,10 +165,32 @@ export function printProductionNoticeWindow(notice: ProductionNoticeRecord, form
     <div class="sig-box"><strong>Mill Operator (Dosed &amp; Mixed):</strong><br/>Name / Signature / Time</div>
     <div class="sig-box"><strong>Supervisor / QC Verification:</strong><br/>Batch # Assigned: ____________</div>
   </div>
-  <script>window.onload = function(){ window.print(); };</script>
 </body>
-</html>`);
-  win.document.close();
+</html>`;
+
+  const existing = document.getElementById('production-notice-print-frame');
+  if (existing) existing.remove();
+  const iframe = document.createElement('iframe');
+  iframe.id = 'production-notice-print-frame';
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow?.document;
+  if (!doc || !iframe.contentWindow) {
+    toast.error('Could not initialize print frame');
+    return;
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+  }, 250);
 }
 
 export default function ProductionNoticeModal({
