@@ -24,10 +24,13 @@ const date=(v:string|null)=>v?new Date(`${v}T00:00:00`).toLocaleDateString(undef
 const dayKey=(v:string|Date)=>{const d=new Date(v);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const activityTypes=['call','visit','email','meeting','follow_up','note'];
 
+const CRM_CACHE_KEY = 'plantcontrol_crm_cache_v1';
+
 async function loadAllCustomers(){
- const pageSize=500; const records:Customer[]=[];
+ const pageSize=1000; const records:Customer[]=[];
+ const cols='id,legal_name,trading_name,sage_customer_code,segment,lifecycle_stage,status,health_status,area,primary_contact_name,primary_email,primary_phone,account_balance,credit_limit,payment_terms,on_hold,next_action,physical_address,delivery_address,account_owner,sage_rep_name,last_purchase_at';
  for(let from=0;;from+=pageSize){
-  const {data,error}=await supabase.from('crm_customers').select('*').order('legal_name').order('id').range(from,from+pageSize-1);
+  const {data,error}=await supabase.from('crm_customers').select(cols).order('legal_name').order('id').range(from,from+pageSize-1);
   if(error) throw error;
   const page=(data||[]) as Customer[];
   records.push(...page);
@@ -37,8 +40,9 @@ async function loadAllCustomers(){
 
 async function loadAllCustomerSales(){
  const pageSize=1000; const records:CustomerSale[]=[];
+ const cutoff180=new Date(Date.now()-180*86400000).toISOString().slice(0,10);
  for(let from=0;;from+=pageSize){
-  const {data,error}=await supabase.from('crm_customer_sales_daily').select('invoice_date,sage_customer_code,sage_customer_name,sales_channel,document_count,total_sales_amount').order('invoice_date',{ascending:false}).order('sage_customer_code').order('sales_channel').range(from,from+pageSize-1);
+  const {data,error}=await supabase.from('crm_customer_sales_daily').select('invoice_date,sage_customer_code,sage_customer_name,sales_channel,document_count,total_sales_amount').gte('invoice_date',cutoff180).order('invoice_date',{ascending:false}).order('sage_customer_code').order('sales_channel').range(from,from+pageSize-1);
   if(error) throw error;
   const page=(data||[]) as CustomerSale[];
   records.push(...page);
@@ -54,9 +58,9 @@ async function loadAllCustomerSales(){
  const salesRequest=useRef(0);
  const isFinanceOrAdmin=['admin','finance','accountant'].includes((profile?.role||'').toLowerCase());
 
- const load=useCallback(async()=>{
+ const load=useCallback(async(silent=false)=>{
    const request=++recordsRequest.current;
-   setLoading(true);
+   if(!silent)setLoading(true);
    setRecordsError(false);
    try {
      const [customerRows,stageRows,dealRows,activityRows,issueRows,orderRows,quoteRows,productRows]=await Promise.all([
@@ -80,6 +84,18 @@ async function loadAllCustomerSales(){
      if(!orderRows.error)setDealOrders((orderRows.data||[]) as DealOrder[]);
      if(!quoteRows.error)setQuotations((quoteRows.data||[]) as Quotation[]);
      if(!productRows.error)setProducts((productRows.data||[]) as ProductOption[]);
+     try {
+       sessionStorage.setItem(CRM_CACHE_KEY, JSON.stringify({
+         customers: customerRows,
+         stages: stageRows.data || [],
+         opportunities: dealRows.data || [],
+         activities: activityRows.data || [],
+         issues: issueRows.data || [],
+         dealOrders: orderRows.error ? [] : (orderRows.data || []),
+         quotations: quoteRows.error ? [] : (quoteRows.data || []),
+         products: productRows.error ? [] : (productRows.data || []),
+       }));
+     } catch { /* ignore storage quota */ }
    } catch {
      if(request===recordsRequest.current)setRecordsError(true);
    } finally {
@@ -87,22 +103,52 @@ async function loadAllCustomerSales(){
    }
  },[]);
 
- const loadSales=useCallback(async()=>{
+ const loadSales=useCallback(async(silent=false)=>{
    const request=++salesRequest.current;
-   setSalesStatus('loading');
+   if(!silent)setSalesStatus('loading');
    try {
      const rows=await loadAllCustomerSales();
      if(request!==salesRequest.current)return;
      setSales(rows);
      setSalesStatus('ready');
+     try {
+       sessionStorage.setItem(`${CRM_CACHE_KEY}_sales`, JSON.stringify(rows));
+     } catch { /* ignore storage quota */ }
    } catch {
      if(request===salesRequest.current)setSalesStatus('error');
    }
  },[]);
 
  useEffect(()=>{
-   void load();
-   void loadSales();
+   let hasCached=false;
+   try {
+     const raw=sessionStorage.getItem(CRM_CACHE_KEY);
+     if(raw){
+       const cached=JSON.parse(raw);
+       if(Array.isArray(cached.customers)&&cached.customers.length){
+         setCustomers(cached.customers);
+         setStages(cached.stages||[]);
+         setOpportunities(cached.opportunities||[]);
+         setActivities(cached.activities||[]);
+         setIssues(cached.issues||[]);
+         setDealOrders(cached.dealOrders||[]);
+         setQuotations(cached.quotations||[]);
+         setProducts(cached.products||[]);
+         setLoading(false);
+         hasCached=true;
+       }
+     }
+     const rawSales=sessionStorage.getItem(`${CRM_CACHE_KEY}_sales`);
+     if(rawSales){
+       const cachedSales=JSON.parse(rawSales);
+       if(Array.isArray(cachedSales)&&cachedSales.length){
+         setSales(cachedSales);
+         setSalesStatus('ready');
+       }
+     }
+   } catch { /* ignore parse errors */ }
+   void load(hasCached);
+   void loadSales(hasCached);
    return ()=>{ recordsRequest.current++; salesRequest.current++; };
  },[load,loadSales]);
 
