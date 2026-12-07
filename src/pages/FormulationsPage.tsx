@@ -1605,7 +1605,7 @@ export default function FormulationsPage() {
                   <span>Formula control</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                <button onClick={() => setNoticeModalOpen(true)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#f39200] text-white rounded-lg hover:bg-[#d98100] transition-colors"><Printer className="w-3.5 h-3.5" /> Print Production Notice</button>
+                <button onClick={() => { setDetailOpen(false); setNoticeModalOpen(true); }} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#f39200] text-white rounded-lg hover:bg-[#d98100] transition-colors"><Printer className="w-3.5 h-3.5" /> Print Production Notice</button>
                 <button onClick={() => createVersion(selected)} disabled={saving} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-teal-600 text-white rounded-lg hover:bg-teal-700 transition-colors disabled:opacity-50"><GitCompare className="w-3.5 h-3.5" /> New Version</button>
                 {selected.status !== 'active' && (
                   <button onClick={() => openEdit(selected)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 transition-colors"><Edit2 className="w-3.5 h-3.5" /> Edit Formula</button>
