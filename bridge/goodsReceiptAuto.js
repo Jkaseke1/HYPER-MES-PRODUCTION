@@ -195,12 +195,11 @@ async function handleGoodsReceipt(syncEvent) {
     reference: grn.grn_number,
     supplierCode,
     supplierName: grn.suppliers?.name || '',
-    // Sage Reference 2 is populated from SupplierInvoiceNo. Prefer the
-    // normalized manual HFGRV for Finance search; retain the supplier invoice
-    // on the PlantControl GRN record and do not change the GRN idempotency key.
-    supplierInvoiceNo: grn.manual_grv_number || grn.supplier_invoice_no || '',
+    // Sage Order Number is populated from the normalized manual HFGRV; retain
+    // the supplier invoice on Reference 2 / Inv Number when present.
+    supplierInvoiceNo: grn.supplier_invoice_no || manualGrvNumber || '',
     supplierDeliveryNoteNo: grn.supplier_delivery_note_no || '',
-    supplierOrderNo: grn.supplier_order_no || '',
+    supplierOrderNo: manualGrvNumber || grn.supplier_order_no || '',
     // Keep the MES GRN as the idempotency reference. Sage receives the
     // supplier/manual HFGRV in its external reference and audit trail.
     externalReference: manualGrvNumber || grn.external_reference || grn.wb_transaction_no || '',

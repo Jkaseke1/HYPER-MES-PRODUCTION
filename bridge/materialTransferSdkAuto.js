@@ -115,14 +115,17 @@ async function handleMaterialTransferToProduction(event) {
     throw new Error(`Invalid material transfer quantity: ${transfer.quantity}`);
   }
 
+  const mtNumber = (transfer.transfer_number || '').trim() || `MT-${String(transfer.id).slice(0, 17)}`;
+  const hfistRef = buildReference(transfer);
+
   const body = {
     itemCode: sageCode,
     fromWarehouse: 'RM',
     toWarehouse: 'PD',
     quantity,
     transactionDate,
-    reference: buildReference(transfer),
-    reference2: `MES material transfer ${transfer.transfer_number || transfer.id}`.substring(0, 50),
+    reference: mtNumber.substring(0, 50),
+    reference2: hfistRef.substring(0, 50),
     userName: plantControlUser.substring(0, 50),
     confirmPost: true,
   };
