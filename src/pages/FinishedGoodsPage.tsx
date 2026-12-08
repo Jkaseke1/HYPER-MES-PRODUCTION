@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { Package, ArrowRightLeft, RefreshCw, Search, Boxes, Warehouse, TrendingUp, TrendingDown, CalendarDays, Filter } from 'lucide-react';
+import { Package, ArrowRightLeft, RefreshCw, Search, ShieldCheck, ArrowRight, CheckCircle2, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
+import toast from 'react-hot-toast';
+import { bagSizeKg } from '../lib/bagUnits';
+import { useAuth } from '../context/AuthContext';
 
 const WHSE_NAMES: Record<number, string> = {
   18: 'Raw Materials',
@@ -34,20 +37,25 @@ type StockRow = any;
 type MovementRow = any;
 
 export default function FinishedGoodsPage() {
+  const { user } = useAuth();
   const [stock, setStock] = useState<StockRow[]>([]);
   const [movements, setMovements] = useState<MovementRow[]>([]);
+  const [readyForTransfer, setReadyForTransfer] = useState<any[]>([]);
+  const [transferringId, setTransferringId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedCode, setSelectedCode] = useState<string>('all');
+  const [whseFilter, setWhseFilter] = useState<'all' | '17' | '19'>('all');
   const [eventFilter, setEventFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
 
   const fetchData = async () => {
     setLoading(true);
-    const [stockRes, moveRes, prodRes] = await Promise.all([
+    const [stockRes, moveRes, prodRes, completedOrdersRes, fgTransfersRes] = await Promise.all([
       supabase
         .from('sage_stock_balances')
-        .select('sage_code, warehouse_id, quantity, last_synced_at, formulations(name)')
-        .is('raw_material_id', null)
+        .select('sage_code, warehouse_id, quantity, last_synced_at, formulation_id, formulations(name, code, batch_unit)')
+        .not('formulation_id', 'is', null)
+        .in('warehouse_id', [17, 19, 20])
         .order('sage_code'),
       supabase
         .from('sage_posting_reviews')
@@ -61,14 +69,43 @@ export default function FinishedGoodsPage() {
         .eq('sage_mfp_posting_status', 'posted')
         .order('sage_mfp_posted_at', { ascending: false })
         .limit(100),
+      supabase
+        .from('production_orders')
+        .select('id, batch_number, actual_qty, actual_bags, unit, unit_size, formulation_id, actual_end, formulations(id, name, code, sage_code)')
+        .eq('status', 'completed')
+        .order('actual_end', { ascending: false })
+        .limit(50),
+      supabase
+        .from('finished_goods_transfers')
+        .select('id, production_order_id, transfer_number, status, quantity')
+        .order('created_at', { ascending: false })
+        .limit(100),
     ]);
+
+    const transferByOrder = new Map<string, any>();
+    for (const t of fgTransfersRes.data || []) {
+      if ((t as any).production_order_id && !transferByOrder.has((t as any).production_order_id)) {
+        transferByOrder.set((t as any).production_order_id, t);
+      }
+    }
+    setReadyForTransfer(
+      (completedOrdersRes.data || []).map((o: any) => ({
+        ...o,
+        transfer: transferByOrder.get(o.id) || null,
+      }))
+    );
 
     const mappedStock = (stockRes.data || []).map((row: any) => {
       const formulation = Array.isArray(row.formulations) ? row.formulations[0] : row.formulations;
+      const productName = formulation?.name || row.sage_code;
+      const bagKg = bagSizeKg(row.sage_code, productName) || 50;
+      const sageUnits = Number(row.quantity || 0);
       return {
         ...row,
-        raw_material_name: formulation?.name || row.sage_code,
-        sage_quantity: Number(row.quantity || 0),
+        raw_material_name: productName,
+        sage_units: sageUnits,
+        bag_size_kg: bagKg,
+        sage_quantity: sageUnits * bagKg,
         warehouse_name: whseName(row.warehouse_id),
       };
     });
@@ -102,6 +139,32 @@ export default function FinishedGoodsPage() {
     fetchData();
   }, []);
 
+  async function queuePdToDebTransfer(order: any) {
+    const qty = Number(order.actual_qty || 0);
+    if (!(qty > 0)) return toast.error('Batch has no actual output kg to transfer');
+    setTransferringId(order.id);
+    try {
+      const { error } = await supabase.from('finished_goods_transfers').insert({
+        production_order_id: order.id,
+        formulation_id: order.formulation_id,
+        quantity: qty,
+        unit: order.unit || 'kg',
+        from_warehouse: 'PD',
+        to_warehouse: 'DEB',
+        status: 'pending',
+        created_by: user?.id || null,
+        notes: `PD -> DEB transfer for ${order.batch_number}`,
+      });
+      if (error) throw error;
+      toast.success(`Queued PD → DEB transfer for ${order.batch_number} (${qty.toLocaleString()} kg)`);
+      await fetchData();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to queue PD -> DEB transfer');
+    } finally {
+      setTransferringId(null);
+    }
+  }
+
   const codes = useMemo(() => {
     const s = new Set<string>();
     stock.forEach((r) => s.add(r.sage_code));
@@ -116,6 +179,7 @@ export default function FinishedGoodsPage() {
   const filteredStock = useMemo(() => {
     const term = search.trim().toLowerCase();
     return stock.filter((r) => {
+      if (whseFilter !== 'all' && String(r.warehouse_id) !== whseFilter) return false;
       if (!term) return true;
       return (
         (r.raw_material_name || '').toLowerCase().includes(term) ||
@@ -123,7 +187,7 @@ export default function FinishedGoodsPage() {
         whseName(r.warehouse_id, r.warehouse_name).toLowerCase().includes(term)
       );
     });
-  }, [stock, search]);
+  }, [stock, search, whseFilter]);
 
   const filteredMovements = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -150,115 +214,195 @@ export default function FinishedGoodsPage() {
   }, [filteredStock]);
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
+    <div className="space-y-5 p-1 sm:p-4 lg:p-6 max-w-[1600px] mx-auto">
+      <section className="relative overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-[#0a1829] via-[#0d2137] to-[#0b2336] text-white shadow-xl shadow-slate-950/15">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-teal-500/10 blur-3xl" />
+        <div className="relative flex flex-wrap items-start justify-between gap-4 px-5 py-5 lg:px-6">
           <div>
-            <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-              <Package className="w-7 h-7 text-teal-600" />
-              Finished Goods & Transfers
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              FG stock per warehouse and the Sage movements that created the transfers.
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="border border-teal-400/50 bg-teal-500/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-teal-300">
+                Finished Goods Only
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                <ShieldCheck className="h-3 w-3" /> Live Sage PD &amp; DEB Balances
+              </span>
+            </div>
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white">Finished Goods Warehouse</h1>
+            <p className="mt-1 max-w-2xl text-xs sm:text-sm text-slate-300">
+              Verified finished-feed balances across Production (PD) and Dispatch (DEB), converted from Sage bag units to kg.
             </p>
           </div>
           <button
             onClick={fetchData}
             disabled={loading}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-teal-600 text-white rounded-md hover:bg-teal-700 disabled:opacity-60 transition-colors text-sm font-medium"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-60"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
         </div>
 
-        {/* Summary cards */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-4 flex items-center gap-4">
-            <div className="p-3 bg-teal-50 rounded-full">
-              <Boxes className="w-6 h-6 text-teal-600" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-500 uppercase">Total FG Qty</p>
-              <p className="text-2xl font-bold text-slate-800">{fmt(stats.total)} kg</p>
-            </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-white/10 bg-white/[0.03]">
+          <div className="px-5 py-3.5 border-r border-b lg:border-b-0 border-white/10">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Total FG Stock</p>
+            <p className="mt-1 text-2xl font-extrabold tabular-nums text-white">{fmt(stats.total)} <span className="text-xs font-semibold text-teal-300">kg</span></p>
           </div>
-          <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-4 flex items-center gap-4">
-            <div className="p-3 bg-emerald-50 rounded-full">
-              <Warehouse className="w-6 h-6 text-emerald-600" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-500 uppercase">PD Stock</p>
-              <p className="text-2xl font-bold text-slate-800">{fmt(stats.pd)} kg</p>
-            </div>
+          <div className="px-5 py-3.5 lg:border-r border-b lg:border-b-0 border-white/10">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">DEB Dispatch Ready</p>
+            <p className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-300">{fmt(stats.deb)} <span className="text-xs font-semibold">kg</span></p>
           </div>
-          <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-4 flex items-center gap-4">
-            <div className="p-3 bg-blue-50 rounded-full">
-              <TrendingUp className="w-6 h-6 text-blue-600" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-500 uppercase">DEB Stock</p>
-              <p className="text-2xl font-bold text-slate-800">{fmt(stats.deb)} kg</p>
-            </div>
+          <div className="px-5 py-3.5 border-r border-white/10">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">PD Floor Stock</p>
+            <p className="mt-1 text-2xl font-extrabold tabular-nums text-amber-300">{fmt(stats.pd)} <span className="text-xs font-semibold">kg</span></p>
           </div>
-          <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-4 flex items-center gap-4">
-            <div className="p-3 bg-violet-50 rounded-full">
-              <CalendarDays className="w-6 h-6 text-violet-600" />
-            </div>
+          <div className="px-5 py-3.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Active FG SKUs</p>
+            <p className="mt-1 text-2xl font-extrabold tabular-nums text-teal-300">{stats.products}</p>
+          </div>
+        </div>
+      </section>
+
+        {/* Standalone PD -> DEB Transfers */}
+        <section className="bg-white rounded-xl shadow-2xs border border-slate-200 overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
             <div>
-              <p className="text-xs font-medium text-slate-500 uppercase">FG Products</p>
-              <p className="text-2xl font-bold text-slate-800">{stats.products}</p>
+              <h2 className="font-extrabold text-slate-900 flex items-center gap-2">
+                <ArrowRight className="w-4 h-4 text-teal-600" />
+                Transfer PD → DEB (Completed Manufactures)
+              </h2>
+              <p className="text-xs text-slate-500">Pick completed batches sitting in Production (PD) and transfer finished goods to Dispatch (DEB).</p>
             </div>
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600">
+              {readyForTransfer.filter((o) => !o.transfer || o.transfer.status !== 'posted').length} pending transfer
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs uppercase">
+                <tr>
+                  <th className="text-left px-4 py-2.5 font-semibold">Batch</th>
+                  <th className="text-left px-4 py-2.5 font-semibold">Product</th>
+                  <th className="text-right px-4 py-2.5 font-semibold">Bags (Units)</th>
+                  <th className="text-right px-4 py-2.5 font-semibold">Actual Weight</th>
+                  <th className="text-center px-4 py-2.5 font-semibold">DEB Status</th>
+                  <th className="text-right px-4 py-2.5 font-semibold">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {readyForTransfer.slice(0, 15).map((o) => {
+                  const f = Array.isArray(o.formulations) ? o.formulations[0] : o.formulations;
+                  const bagKg = bagSizeKg(f?.sage_code || f?.code, f?.name) || 50;
+                  const bags = o.actual_bags || Math.round(Number(o.actual_qty || 0) / bagKg);
+                  const tr = o.transfer;
+                  return (
+                    <tr key={o.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{o.batch_number}</td>
+                      <td className="px-4 py-2.5">
+                        <span className="font-semibold text-slate-800">{f?.name || 'Finished Feed'}</span>
+                        <span className="ml-2 font-mono text-xs text-slate-400">{f?.sage_code || f?.code}</span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-800">{bags.toLocaleString()} bags</td>
+                      <td className="px-4 py-2.5 text-right font-mono text-teal-700 font-bold">{Number(o.actual_qty || 0).toLocaleString()} kg</td>
+                      <td className="px-4 py-2.5 text-center">
+                        {tr?.status === 'posted' ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Transferred ({tr.transfer_number})
+                          </span>
+                        ) : tr?.status === 'pending' ? (
+                          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">Queued ({tr.transfer_number})</span>
+                        ) : tr?.status === 'failed' ? (
+                          <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-700">Failed</span>
+                        ) : (
+                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">Sitting in PD</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        {(!tr || tr.status === 'failed') && (
+                          <button
+                            type="button"
+                            disabled={transferringId === o.id}
+                            onClick={() => void queuePdToDebTransfer(o)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#f39200] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#d98100] disabled:opacity-60"
+                          >
+                            {transferringId === o.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRight className="h-3.5 w-3.5" />}
+                            Transfer PD → DEB
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </section>
 
         {/* Stock summary */}
-        <section className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between flex-wrap gap-3">
-            <div className="flex items-center gap-2">
-              <Package className="w-4 h-4 text-teal-600" />
-              <h2 className="font-semibold text-slate-800">Finished Goods Stock</h2>
-              <span className="ml-2 text-xs font-medium text-slate-500 bg-slate-100 rounded-full px-2 py-0.5">{filteredStock.length} rows</span>
+        <section className="bg-white rounded-xl shadow-2xs border border-slate-200 overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between flex-wrap gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="flex items-center gap-2">
+                <Package className="w-4 h-4 text-teal-600" />
+                <h2 className="font-extrabold text-slate-900">Finished Goods Stock</h2>
+                <span className="text-xs font-bold text-slate-500 bg-slate-100 rounded-full px-2 py-0.5">{filteredStock.length} rows</span>
+              </div>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                {[{ k: 'all', l: 'All' }, { k: '17', l: 'DEB Dispatch' }, { k: '19', l: 'PD Production' }].map((w) => (
+                  <button
+                    key={w.k}
+                    type="button"
+                    onClick={() => setWhseFilter(w.k as any)}
+                    className={`rounded-md px-2.5 py-1 ${whseFilter === w.k ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
+                  >
+                    {w.l}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="relative">
-              <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search product, code or warehouse..."
-                className="pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500 w-64"
+                placeholder="Search FG product, code or warehouse..."
+                className="pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 w-64"
               />
             </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-slate-100 text-slate-600">
+              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs uppercase">
                 <tr>
-                  <th className="text-left px-4 py-2 font-medium">Product</th>
-                  <th className="text-left px-4 py-2 font-medium">Sage Code</th>
-                  <th className="text-left px-4 py-2 font-medium">Warehouse</th>
-                  <th className="text-right px-4 py-2 font-medium">Quantity (kg)</th>
+                  <th className="text-left px-4 py-2.5 font-semibold">Product</th>
+                  <th className="text-left px-4 py-2.5 font-semibold">Sage Code</th>
+                  <th className="text-left px-4 py-2.5 font-semibold">Warehouse</th>
+                  <th className="text-right px-4 py-2.5 font-semibold">Bags / Units</th>
+                  <th className="text-right px-4 py-2.5 font-semibold">Total Weight (kg)</th>
                   <th className="text-left px-4 py-2 font-medium">Last Synced</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredStock.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
+                    <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
                       {loading ? 'Loading…' : 'No finished goods stock found.'}
                     </td>
                   </tr>
                 ) : (
                   filteredStock.map((row, idx) => (
                     <tr key={`${row.sage_code}-${row.warehouse_id}-${idx}`} className="hover:bg-slate-50 cursor-pointer" onClick={() => setSelectedCode(row.sage_code)}>
-                      <td className="px-4 py-2 font-medium text-slate-800">{row.raw_material_name || '—'}</td>
-                      <td className="px-4 py-2 font-mono text-slate-600">{row.sage_code}</td>
-                      <td className="px-4 py-2 text-slate-700">
-                        {whseName(row.warehouse_id, row.warehouse_name)}
-                        <span className="ml-2 text-xs text-slate-400 font-mono">({row.warehouse_id})</span>
+                      <td className="px-4 py-2.5 font-semibold text-slate-900">{row.raw_material_name || '—'}</td>
+                      <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{row.sage_code}</td>
+                      <td className="px-4 py-2.5 text-slate-700">
+                        <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ${row.warehouse_id === 17 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
+                          {whseName(row.warehouse_id, row.warehouse_name)}
+                        </span>
                       </td>
-                      <td className="px-4 py-2 text-right font-mono text-slate-700">{fmt(Number(row.sage_quantity || 0))}</td>
-                      <td className="px-4 py-2 text-slate-500">
+                      <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-800">
+                        {Number(row.sage_units || 0).toLocaleString()} <span className="text-[11px] font-normal text-slate-400">× {row.bag_size_kg}kg</span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono font-extrabold text-teal-700">{fmt(Number(row.sage_quantity || 0))}</td>
+                      <td className="px-4 py-2.5 text-xs text-slate-500">
                         {row.last_synced_at ? format(new Date(row.last_synced_at), 'yyyy-MM-dd HH:mm') : '—'}
                       </td>
                     </tr>
@@ -387,6 +531,5 @@ export default function FinishedGoodsPage() {
           </div>
         </section>
       </div>
-    </div>
   );
 }

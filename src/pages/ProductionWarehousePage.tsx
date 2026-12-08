@@ -8,6 +8,7 @@ import { transferQuantitySummary } from '../lib/transferQuantitySummary';
 import SageTransferHistory from '../components/SageTransferHistory';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
+import { bagSizeKg } from '../lib/bagUnits';
 import './ProductionWarehousePage.css';
 
 interface TransferRow {
@@ -132,6 +133,7 @@ export default function ProductionWarehousePage() {
   const [balances, setBalances] = useState<Record<string, number>>({});
   const [sageProductionBalances, setSageProductionBalances] = useState<Record<string, { quantity: number; syncedAt: string | null }>>({});
   const [sageProductionByCode, setSageProductionByCode] = useState<Record<string, { quantity: number; syncedAt: string | null }>>({});
+  const [pdFinishedGoods, setPdFinishedGoods] = useState<Array<{ code: string; name: string; bags: number; bagKg: number; totalKg: number; syncedAt: string | null }>>([]);
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low' | 'variance'>('all');
   const [pendingAcceptanceTransfers, setPendingAcceptanceTransfers] = useState<PendingTransfer[]>([]);
   const [incomingTransfers, setIncomingTransfers] = useState<PendingTransfer[]>([]);
@@ -185,10 +187,10 @@ export default function ProductionWarehousePage() {
       supabase
         .from('warehouse_stock_balances')
         .select('raw_material_id, quantity, warehouses!inner(code)')
-        .eq('warehouses.code', 'PRODUCTION'),
+        .in('warehouses.code', ['PD', 'PRODUCTION']),
       supabase
         .from('sage_stock_balances')
-        .select('raw_material_id, sage_code, quantity, last_synced_at')
+        .select('raw_material_id, formulation_id, sage_code, quantity, last_synced_at, formulations(name, code)')
         .eq('warehouse_id', 19),
       supabase
         .from('material_transfers')
@@ -291,6 +293,18 @@ export default function ProductionWarehousePage() {
     });
     setSageProductionBalances(sagePdMap);
     setSageProductionByCode(sagePdCodeMap);
+    const fgPdList = (sagePdData as any || [])
+      .filter((b: any) => b.formulation_id && Number(b.quantity || 0) > 0)
+      .map((b: any) => {
+        const f = Array.isArray(b.formulations) ? b.formulations[0] : b.formulations;
+        const name = f?.name || b.sage_code;
+        const code = f?.code || b.sage_code;
+        const bagKg = bagSizeKg(code, name) || 50;
+        const bags = Number(b.quantity || 0);
+        return { code, name, bags, bagKg, totalKg: bags * bagKg, syncedAt: b.last_synced_at || null };
+      })
+      .sort((a: any, b: any) => a.name.localeCompare(b.name));
+    setPdFinishedGoods(fgPdList);
     setLastRefresh(new Date());
     } catch (error: any) {
       setReceiptChecksReady(false);
@@ -1278,6 +1292,45 @@ export default function ProductionWarehousePage() {
         <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/50">
           <p className="text-xs text-slate-500">{filtered.length} material{filtered.length !== 1 ? 's' : ''} on production floor</p>
         </div>
+      </div>
+
+      {/* Manufactured Finished Goods Sitting in PD Warehouse (Units / Bags) */}
+      <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 bg-slate-50/60">
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-900">Manufactured Finished Goods in PD (Bags / Units)</h3>
+            <p className="text-xs text-slate-500">Completed manufactures sitting in Production Warehouse (19) ready for Transfer PD → DEB</p>
+          </div>
+          <Link to="/finished-goods" className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-700">
+            Transfer PD → DEB <ArrowUpRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+        {pdFinishedGoods.length === 0 ? (
+          <p className="p-6 text-center text-xs text-slate-500">No finished goods currently sitting in PD.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-2 text-left">Finished Product</th>
+                  <th className="px-4 py-2 text-left">Sage Code</th>
+                  <th className="px-4 py-2 text-right">Bags (Units)</th>
+                  <th className="px-4 py-2 text-right">Total Weight (kg)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {pdFinishedGoods.map((fg) => (
+                  <tr key={fg.code} className="hover:bg-slate-50">
+                    <td className="px-4 py-2.5 font-semibold text-slate-900">{fg.name}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{fg.code}</td>
+                    <td className="px-4 py-2.5 text-right font-mono font-bold text-teal-700">{fg.bags.toLocaleString()} bags <span className="text-[11px] font-normal text-slate-400">({fg.bagKg}kg)</span></td>
+                    <td className="px-4 py-2.5 text-right font-mono font-semibold text-slate-800">{fg.totalKg.toLocaleString()} kg</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
       </>}
     </div>

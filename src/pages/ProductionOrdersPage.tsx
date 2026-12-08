@@ -1806,13 +1806,36 @@ export default function ProductionOrdersPage() {
       setWorkflowError('Cannot send to Finance — no packaging SKU is attached to this production order.');
       return;
     }
+    const actualQty = Number(output.actual_qty || selected.actual_qty || 0);
+    const actualHours = Number(output.actual_hours || 0);
+    const rejBags = output.rejected_bags;
+    const calcThroughput = actualHours > 0 && actualQty > 0 ? Math.round(((actualQty / 1000) / actualHours) * 1000) / 1000 : 0;
+    const throughput = output.average_throughput !== '' ? Number(output.average_throughput) : calcThroughput;
+
+    if (actualQty <= 0) {
+      setWorkflowError('Production Warehouse must enter Actual Output (Bags / kg) on the BOM page before sending to Finance.');
+      return;
+    }
+    if (!Number.isFinite(actualHours) || actualHours <= 0) {
+      setWorkflowError('Production Warehouse must enter Actual Production Hours (> 0) before sending to Finance.');
+      return;
+    }
+    if (rejBags === undefined || rejBags === null || Number(rejBags) < 0 || Number.isNaN(Number(rejBags))) {
+      setWorkflowError('Production Warehouse must enter Rejected Bags (0 or more) before sending to Finance.');
+      return;
+    }
+    if (!Number.isFinite(throughput) || throughput <= 0) {
+      setWorkflowError('Production Warehouse must enter Average Throughput (MT/HR) before sending to Finance.');
+      return;
+    }
+
     const est = computePreIssueSagePdEstimate();
     const estSummary = est.complete
       ? ` Estimated (Sage PD) BOM value: ${formatVerifiedCurrency(est.total, est.currency)}${est.syncedAt ? ` (synced ${format(new Date(est.syncedAt), 'dd MMM yyyy HH:mm')})` : ''}.`
       : '';
     openConfirmDialog({
       title: 'Send BOM to Finance',
-      message: `Submit ${selected.batch_number} (${detailMaterials.length} ingredients) to Finance for pre-issue review? No stock moves until Finance approves.${estSummary}`,
+      message: `Submit ${selected.batch_number} (${detailMaterials.length} ingredients · ${actualQty.toLocaleString()} kg actual · ${actualHours} hrs · ${throughput} MT/HR) to Finance? No stock moves until Finance clicks Start Manufacture.${estSummary}`,
       confirmLabel: 'Send to Finance',
       destructive: false,
       onConfirm: async () => {
@@ -1821,7 +1844,16 @@ export default function ProductionOrdersPage() {
         try {
           const { error } = await supabase
             .from('production_orders')
-            .update({ status: 'pending_finance', rejection_reason: null })
+            .update({
+              status: 'pending_finance',
+              rejection_reason: null,
+              actual_qty: actualQty,
+              actual_bags: output.actual_bags,
+              rejected_qty: output.rejected_qty,
+              rejected_bags: Number(rejBags || 0),
+              actual_hours: actualHours,
+              average_throughput: throughput,
+            })
             .eq('id', selected.id)
             .eq('status', 'pending');
           if (error) throw error;
@@ -1832,12 +1864,21 @@ export default function ProductionOrdersPage() {
             p_previous_status: 'pending',
             p_new_status: 'pending_finance',
             p_approved_by: profile?.id || null,
-            p_comments: 'Sent BOM to Finance for pre-issue validation.',
+            p_comments: `Sent BOM + Output (${actualQty} kg, ${actualHours} hrs, ${throughput} MT/HR) to Finance.`,
           });
-          setSelected({ ...selected, status: 'pending_finance' } as any);
-          setOrders((prev) => prev.map((o) => (o.id === selected.id ? { ...o, status: 'pending_finance' } : o)));
+          const updatedPatch = {
+            status: 'pending_finance' as const,
+            actual_qty: actualQty,
+            actual_bags: output.actual_bags,
+            rejected_qty: output.rejected_qty,
+            rejected_bags: Number(rejBags || 0),
+            actual_hours: actualHours,
+            average_throughput: throughput,
+          };
+          setSelected({ ...selected, ...updatedPatch } as any);
+          setOrders((prev) => prev.map((o) => (o.id === selected.id ? { ...o, ...updatedPatch } : o)));
           setTab('pending_finance');
-          toast.success(`${selected.batch_number} sent to Finance for review.`);
+          toast.success(`${selected.batch_number} sent to Finance.`);
         } catch (err: any) {
           setWorkflowError(`Failed to send to Finance: ${err.message}`);
           toast.error(`Failed to send to Finance: ${err.message}`);
@@ -1883,11 +1924,11 @@ export default function ProductionOrdersPage() {
       });
     }
     openConfirmDialog({
-      title: 'Issue All Materials',
+      title: 'Start Manufacture',
       subtitle: `${selected.batch_number}${selected.formulation?.code ? ` • ${selected.formulation.code}` : ''}`,
-      message: `Issue all ${detailMaterials.length} BOM materials from Sage PD (19)? This locks reserved requirements and queues the Sage MFDR issue.`,
+      message: `Start manufacture and issue all ${detailMaterials.length} BOM materials from Sage PD (19)? This locks reserved requirements and queues the Sage MFDR issue.`,
       details,
-      confirmLabel: 'Issue Materials',
+      confirmLabel: 'Start Manufacture',
       destructive: false,
       onConfirm: async () => {
         setSaving(true);
@@ -2115,11 +2156,51 @@ export default function ProductionOrdersPage() {
     return () => clearInterval(interval);
   }, [selected?.id, detailMaterials.length]);
 
+  // Real-time poll while Sage issue or completion is in flight so browser updates immediately without F5
+  useEffect(() => {
+    if (!showDetail || !selected?.id) return;
+    const waitingIssue = selected.status === 'materials_issued' && sageIssueStatus?.status !== 'success' && sageIssueStatus?.status !== 'failed';
+    const waitingCompletion = (selected.status === 'in_progress' || selected.status === 'materials_issued') && (sageCompletionStatus?.status === 'pending' || sageCompletionStatus?.status === 'processing');
+    if (!waitingIssue && !waitingCompletion) return;
+
+    const timer = window.setInterval(async () => {
+      const [{ data: freshOrder }, { data: syncRows }] = await Promise.all([
+        supabase
+          .from('production_orders')
+          .select('*, creator:profiles!created_by(full_name, email), operator:profiles!operator_id(full_name, email), formulations(name, code, sage_code, batch_size, nominal_speed), machines(name, code)')
+          .eq('id', selected.id)
+          .maybeSingle(),
+        supabase
+          .from('sync_log')
+          .select('event_type, status, message, sage_response, updated_at')
+          .eq('reference_id', selected.id)
+          .in('event_type', ['materials_issued', 'production_completed'])
+          .order('updated_at', { ascending: false })
+          .limit(10),
+      ]);
+      if (freshOrder) {
+        setSelected(freshOrder as ProductionOrder);
+        setOrders((prev) => prev.map((o) => (o.id === freshOrder.id ? (freshOrder as ProductionOrder) : o)));
+      }
+      if (syncRows) {
+        const latestIssue = syncRows.find((r: any) => r.event_type === 'materials_issued');
+        const latestComp = syncRows.find((r: any) => r.event_type === 'production_completed');
+        if (latestIssue) setSageIssueStatus(latestIssue as any);
+        if (latestComp) setSageCompletionStatus(latestComp as any);
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [showDetail, selected?.id, selected?.status, sageIssueStatus?.status, sageCompletionStatus?.status]);
+
   /* ── Production completion with packaging ── */
   async function handleCompletionRequest() {
     if (!selected) return;
-    if (selected.status !== 'in_progress') {
-      setWorkflowError('Cannot complete — production must be in progress.');
+    if (selected.status !== 'in_progress' && selected.status !== 'materials_issued') {
+      setWorkflowError('Cannot complete — manufacture must be started first.');
+      return;
+    }
+    if (selected.status === 'materials_issued' && !canStartProduction) {
+      setWorkflowError('Waiting for Sage material issue confirmation before completing manufacture.');
       return;
     }
     if (sageCompletionStatus?.status === 'pending' || sageCompletionStatus?.status === 'processing') {
@@ -2136,7 +2217,7 @@ export default function ProductionOrdersPage() {
     }
     const currentActual = output.actual_qty || selected.actual_qty || 0;
     if (currentActual <= 0) {
-      setWorkflowError('Cannot complete — enter actual output quantity in Output tab first.');
+      setWorkflowError('Cannot complete — enter actual output quantity on the BOM tab first.');
       return;
     }
     setShowPkgModal(true);
@@ -2225,11 +2306,15 @@ export default function ProductionOrdersPage() {
       }
       
       if (status === 'completed') {
-        if (selected.status !== 'in_progress') {
-          throw new Error('Cannot complete production order — production must be in progress first. Please start production before completing.');
+        if (selected.status !== 'in_progress' && selected.status !== 'materials_issued') {
+          throw new Error('Cannot complete manufacture — manufacture must be started first.');
         }
-        if (output.actual_qty <= 0) {
-          throw new Error('Cannot complete production order — actual output quantities must be recorded first. Please enter production outputs in the Output tab.');
+        if (selected.status === 'materials_issued') {
+          updates.actual_start = new Date().toISOString();
+        }
+        const effectiveActualQty = output.actual_qty || selected.actual_qty || 0;
+        if (effectiveActualQty <= 0) {
+          throw new Error('Cannot complete manufacture — actual output quantities must be recorded first.');
         }
 
         const { data: latestCompletion, error: completionError } = await supabase
@@ -3864,11 +3949,11 @@ export default function ProductionOrdersPage() {
               {/* Quick Stats Row */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4 bg-white border-b border-slate-200 shadow-sm">
                 <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3 text-center">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Expected</div>
+                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Batch Target</div>
                   <div className="text-lg font-extrabold text-slate-900 font-mono mt-0.5">{selected.planned_qty?.toLocaleString()} <span className="text-xs font-normal text-slate-500">{selected.unit}</span></div>
                 </div>
                 <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-3 text-center">
-                  <div className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">Actual</div>
+                  <div className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">Actual Output</div>
                   <div className="text-lg font-extrabold text-emerald-700 font-mono mt-0.5">{(selected.actual_qty || output.actual_qty || 0).toLocaleString()} <span className="text-xs font-normal text-emerald-600">{selected.unit}</span></div>
                 </div>
                 <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-3 text-center">
@@ -3936,8 +4021,8 @@ export default function ProductionOrdersPage() {
                         disabled={saving || confirmingAction || detailMaterials.length === 0 || (!allIngredientsIssued() && !allMaterialsAvailable())}
                         className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-emerald-200 transition-all disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                        {saving ? 'Issuing Materials...' : 'Approve & Issue Materials'}
+                        {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                        {saving ? 'Starting Manufacture...' : 'Start Manufacture'}
                       </button>
                     ) : (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-violet-200 bg-violet-50 text-xs font-bold text-violet-700">
@@ -3946,7 +4031,7 @@ export default function ProductionOrdersPage() {
                       </span>
                     )
                   )}
-                  {selected.status === 'materials_issued' && (
+                  {(selected.status === 'materials_issued' || selected.status === 'in_progress') && (
                     <>
                       {sageIssueStatus?.status === 'failed' && (
                         <button
@@ -3956,40 +4041,34 @@ export default function ProductionOrdersPage() {
                           className="inline-flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-amber-200 transition-all disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <RefreshCw className={`w-4 h-4 ${retryingSageIssue ? 'animate-spin' : ''}`} />
-                          {retryingSageIssue ? 'Requeuing Sage Issue' : 'Retry Sage Material Issue'}
+                          {retryingSageIssue ? 'Requeuing Sage Issue' : 'Retry Sage Issue'}
                         </button>
                       )}
                       <button
-                        onClick={() => updateStatus('in_progress')}
-                        disabled={saving || !canStartProduction}
-                        title={canStartProduction ? 'Sage material issue posted. Start production.' : 'Production unlocks after Sage posts the material issue successfully.'}
-                        className="inline-flex items-center gap-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-teal-200 transition-all disabled:cursor-not-allowed disabled:opacity-50"
+                        onClick={handleCompletionRequest}
+                        disabled={saving || !canStartProduction || sageCompletionInFlight || sageCompletionPosted || sageCompletionFailed || ((output.actual_qty || selected.actual_qty || 0) <= 0)}
+                        className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-emerald-200 transition-all disabled:opacity-50"
                       >
-                        {canStartProduction ? <Play className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
-                        {canStartProduction ? 'Start Production' : 'Waiting for Sage Issue'}
+                        {sageCompletionInFlight || (selected.status === 'materials_issued' && !canStartProduction)
+                          ? <RefreshCw className="w-4 h-4 animate-spin" />
+                          : <CheckCircle2 className="w-4 h-4" />}
+                        {selected.status === 'materials_issued' && !canStartProduction
+                          ? 'Posting Sage Issue...'
+                          : sageCompletionInFlight
+                            ? 'Posting Sage Receipt...'
+                            : sageCompletionPosted
+                              ? 'Sage Receipt Posted'
+                              : sageCompletionFailed
+                                ? 'Sage Completion Failed'
+                                : 'Complete Manufacture'}
                       </button>
                     </>
                   )}
-                  {selected.status === 'in_progress' && (
-                    <button
-                      onClick={handleCompletionRequest}
-                      disabled={saving || sageCompletionInFlight || sageCompletionPosted || sageCompletionFailed || (output.actual_qty <= 0 && (selected.actual_qty || 0) <= 0)}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-emerald-200 transition-all disabled:opacity-50"
-                    >
-                      {sageCompletionInFlight ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                      {sageCompletionInFlight ? 'Waiting for Sage Receipt' : sageCompletionPosted ? 'Sage Receipt Posted' : sageCompletionFailed ? 'Sage Completion Failed' : 'Complete Production'}
-                    </button>
-                  )}
                   {selected.status === 'completed' && (
-                    <button
-                      onClick={openFinishedGoodsTransfer}
-                      disabled={saving || finishedGoodsTransferSaving || selectedFinishedGoodsTransfer?.status === 'posted' || selectedFinishedGoodsTransfer?.status === 'pending'}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-blue-200 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                      title={selectedFinishedGoodsTransfer?.status === 'posted' ? 'Finished goods have already been transferred to DEB.' : selectedFinishedGoodsTransfer?.status === 'pending' ? 'This finished-goods transfer is queued for Sage.' : selectedFinishedGoodsTransfer?.status === 'pending_finance' ? 'Production handover is awaiting Finance verification.' : selectedFinishedGoodsTransfer?.status === 'failed' ? 'The PD to DEB Sage transfer failed. Review and re-queue the same verified transfer.' : 'Transfer finished goods from Production to DEB'}
-                    >
-                      {selectedFinishedGoodsTransfer?.status === 'posted' ? <CheckCircle2 className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
-                      {selectedFinishedGoodsTransfer?.status === 'posted' ? 'Transferred to DEB' : selectedFinishedGoodsTransfer?.status === 'pending' ? 'Sage Transfer Queued' : selectedFinishedGoodsTransfer?.status === 'pending_finance' ? 'Finance Review Required' : selectedFinishedGoodsTransfer?.status === 'failed' ? 'Review & Retry Sage Transfer' : 'Verify Finished Goods'}
-                    </button>
+                    <span className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-800">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      Manufacture Completed — Sitting in PD Warehouse (Transfer PD → DEB in Finished Goods)
+                    </span>
                   )}
                 </div>
                 {(selected.status === 'pending' || selected.status === 'pending_finance') && (
@@ -4071,11 +4150,44 @@ export default function ProductionOrdersPage() {
                 </div>
               </div>
 
+              {/* Real-Time Manufacturing Status Bar */}
+              <div className="border-b border-slate-200 bg-slate-50/90 px-4 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { label: '1. BOM & Output Declared', done: selected.status !== 'pending' },
+                      { label: '2. Finance Review', done: ['materials_issued', 'in_progress', 'completed'].includes(selected.status) },
+                      { label: '3. Manufacture Started (Sage Issue)', done: canStartProduction || selected.status === 'in_progress' || selected.status === 'completed' },
+                      { label: '4. Manufacture Completed (PD)', done: selected.status === 'completed' },
+                    ].map((step) => (
+                      <span
+                        key={step.label}
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold ${
+                          step.done ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-white text-slate-500 border border-slate-200'
+                        }`}
+                      >
+                        {step.done && <CheckCircle2 className="h-3 w-3 text-emerald-600" />}
+                        {step.label}
+                      </span>
+                    ))}
+                  </div>
+                  <span className="font-mono font-semibold text-slate-600">
+                    {sageCompletionInFlight
+                      ? '⏳ Live: Posting MFMF to Sage...'
+                      : selected.status === 'materials_issued' && !canStartProduction
+                        ? '⏳ Live: Posting MFDR Issue to Sage...'
+                        : selected.status === 'completed'
+                          ? '✅ Live: Completed in Sage PD'
+                          : `Status: ${selected.status.replace('_', ' ')}`}
+                  </span>
+                </div>
+              </div>
+
               {/* Navigation Tabs */}
               <div className="border-b border-slate-200 bg-white px-4 py-2">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="inline-flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-slate-100/80 p-1">
-                    {(['materials', 'costing', 'output', 'operations', 'variance', 'downtime', 'logs'] as const).map((t) => (
+                    {(['materials', 'costing', 'operations', 'variance', 'downtime', 'logs'] as const).map((t) => (
                       <button
                         key={t}
                         onClick={() => {
@@ -4115,6 +4227,81 @@ export default function ProductionOrdersPage() {
             {/* Materials Tab */}
             {detailTab === 'materials' && (
               <div className="space-y-4">
+                {/* Production Warehouse Output & Metrics (Required before Sending to Finance) */}
+                <div className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-extrabold text-slate-900">Production Output &amp; Warehouse Metrics</h4>
+                      <p className="text-xs text-slate-500">Required by Production Warehouse before sending BOM to Finance</p>
+                    </div>
+                    {selected.formulations?.code && (
+                      <a href="#/formulations" className="rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-xs font-bold text-teal-700 hover:bg-teal-50">
+                        Linked Formula: {selected.formulations.code}
+                      </a>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className={labelCls}>Actual Output (Bags) *</label>
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        value={output.actual_bags || ''}
+                        onChange={(e) => {
+                          const actualBags = parseFloat(e.target.value) || 0;
+                          setOutput({ ...output, actual_bags: actualBags, actual_qty: kgFromBags(actualBags, selected.unit_size) });
+                        }}
+                        className={inputCls}
+                        disabled={!['pending', 'materials_issued', 'in_progress'].includes(selected.status)}
+                      />
+                      <p className="mt-1 text-[11px] text-slate-500">{output.actual_qty.toLocaleString()} kg ({bagSizeKg(selected.unit_size)} kg/bag)</p>
+                    </div>
+                    <div>
+                      <label className={labelCls}>Rejected (Bags) *</label>
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        value={output.rejected_bags ?? 0}
+                        onChange={(e) => {
+                          const rejectedBags = parseFloat(e.target.value) || 0;
+                          setOutput({ ...output, rejected_bags: rejectedBags, rejected_qty: kgFromBags(rejectedBags, selected.unit_size) });
+                        }}
+                        className={inputCls}
+                        disabled={!['pending', 'materials_issued', 'in_progress'].includes(selected.status)}
+                      />
+                      <p className="mt-1 text-[11px] text-slate-500">{output.rejected_qty.toLocaleString()} kg</p>
+                    </div>
+                    <div>
+                      <label className={labelCls}>Actual Hours *</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={output.actual_hours}
+                        onChange={(e) => setOutput({ ...output, actual_hours: e.target.value })}
+                        className={inputCls}
+                        placeholder="e.g. 4.5"
+                        disabled={!['pending', 'materials_issued', 'in_progress'].includes(selected.status)}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Avg Throughput (MT/HR) *</label>
+                      <input
+                        type="number"
+                        step="0.001"
+                        min="0"
+                        value={output.average_throughput}
+                        onChange={(e) => setOutput({ ...output, average_throughput: e.target.value })}
+                        className={inputCls}
+                        placeholder={output.actual_hours && output.actual_qty > 0 ? `auto = ${((output.actual_qty / 1000) / Number(output.actual_hours)).toFixed(3)}` : 'e.g. 3.95'}
+                        disabled={!['pending', 'materials_issued', 'in_progress'].includes(selected.status)}
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="text-base font-extrabold text-slate-900">Components (BOM Ingredients)</h3>
