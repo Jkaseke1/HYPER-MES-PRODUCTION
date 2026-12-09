@@ -57,8 +57,19 @@ export function printProductionNoticeWindow(notice: ProductionNoticeRecord, form
   const removedRows = (notice.ingredients_snapshot || []).filter((r) => r.changeStatus === 'removed');
   const perMixTotal = activeRows.reduce((s, r) => s + Number(r.baseQty || 0), 0) || 1000;
   const mixCount = perMixTotal > 0 ? notice.target_batch_qty / perMixTotal : 1;
-  const mixHeaders = Array.from({ length: 15 }, (_, i) => `<th style="text-align:center;width:24px;">${i === 0 ? 'Mix 1' : i + 1}</th>`).join('');
-  const mixCells = Array.from({ length: 15 }, () => `<td style="border:1px solid #94a3b8;height:20px;"></td>`).join('');
+  const activeMixCols = Math.min(15, Math.max(1, Math.ceil(mixCount)));
+  const mixHeaders = Array.from({ length: 15 }, (_, i) => {
+    const isActive = i < activeMixCols;
+    return `<th style="text-align:center;width:28px;${isActive ? 'background:#e2e8f0;color:#0f172a;' : 'background:#f8fafc;color:#94a3b8;'}">${i === 0 ? 'Mix 1' : i + 1}</th>`;
+  }).join('');
+  const mixCells = Array.from({ length: 15 }, (_, i) => {
+    const isActive = i < activeMixCols;
+    return `<td style="border:1px solid #475569;height:21px;text-align:center;vertical-align:middle;${isActive ? 'background:#ffffff;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:10px;height:10px;border:1px solid #94a3b8;border-radius:1px;"></span>' : ''}</td>`;
+  }).join('');
+  const batchCompletedCells = Array.from({ length: 15 }, (_, i) => {
+    const isActive = i < activeMixCols;
+    return `<td style="border:1.5px solid #0f172a;height:24px;text-align:center;vertical-align:middle;${isActive ? 'background:#fefce8;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:13px;height:13px;border:1.5px solid #0f172a;border-radius:2px;background:#fff;"></span>' : ''}</td>`;
+  }).join('');
 
   const renderRows = (rows: NoticeIngredientRow[]) =>
     rows
@@ -71,11 +82,11 @@ export function printProductionNoticeWindow(notice: ProductionNoticeRecord, form
             : '';
         return `
           <tr>
-            <td style="padding:4px 6px;border:1px solid #94a3b8;font-family:monospace;font-size:10px;">${r.code}</td>
-            <td style="padding:4px 6px;border:1px solid #94a3b8;font-weight:600;">${r.name} ${badge}</td>
-            <td style="padding:4px 6px;border:1px solid #94a3b8;text-align:right;font-family:monospace;font-weight:700;">${Number(r.baseQty.toFixed(3))}</td>
+            <td style="padding:4px 6px;border:1px solid #475569;font-family:monospace;font-size:10px;">${r.code}</td>
+            <td style="padding:4px 6px;border:1px solid #475569;font-weight:600;">${r.name} ${badge}</td>
+            <td style="padding:4px 6px;border:1px solid #475569;text-align:right;font-family:monospace;font-weight:700;">${Number(r.baseQty.toFixed(3))}</td>
             ${mixCells}
-            <td style="padding:4px 6px;border:1px solid #94a3b8;text-align:right;font-family:monospace;font-weight:800;background:#f8fafc;">${Number(r.qty.toFixed(3)).toLocaleString()}</td>
+            <td style="padding:4px 6px;border:1px solid #475569;text-align:right;font-family:monospace;font-weight:800;background:#f8fafc;">${Number(r.qty.toFixed(3)).toLocaleString()}</td>
           </tr>`;
       })
       .join('');
@@ -83,34 +94,36 @@ export function printProductionNoticeWindow(notice: ProductionNoticeRecord, form
   const issueDate = new Date(notice.issued_at);
   const specDateStr = issueDate.toLocaleDateString('en-GB');
   const dayDateStr = issueDate.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+  const emptySpecCells = Array.from({ length: 16 }, () => `<td style="border:1px solid #475569;"></td>`).join('');
 
   const html = `<!doctype html>
 <html>
 <head>
   <title>Production Notice ${notice.serial_number}</title>
   <style>
-    @page { size: A4 landscape; margin: 10mm; }
+    @page { size: A4 landscape; margin: 9mm; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 0; font-size: 11px; }
-    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-    .serial { font-family: monospace; font-size: 16px; font-weight: 800; border: 2px solid #0f172a; padding: 3px 10px; border-radius: 4px; background: #f1f5f9; }
-    .alert { background: #fef3c7; border: 1.5px solid #d97706; color: #78350f; padding: 6px 10px; border-radius: 4px; margin-bottom: 8px; font-weight: 700; font-size: 11px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .serial { font-family: monospace; font-size: 15px; font-weight: 800; border: 2px solid #0f172a; padding: 3px 10px; border-radius: 4px; background: #f1f5f9; }
+    .alert { background: #fef3c7; border: 1.5px solid #d97706; color: #78350f; padding: 5px 10px; border-radius: 4px; margin-bottom: 6px; font-weight: 700; font-size: 11px; }
     table { width: 100%; border-collapse: collapse; }
-    th { background: #e2e8f0; border: 1px solid #64748b; padding: 4px 5px; font-size: 10px; font-weight: 700; }
-    .spec-header td { border: 1px solid #64748b; padding: 4px 8px; font-weight: 700; background: #f8fafc; }
+    th { background: #e2e8f0; border: 1px solid #475569; padding: 4px 4px; font-size: 10px; font-weight: 700; }
+    .spec-row td { border: 1px solid #475569; padding: 4px 6px; font-weight: 700; font-size: 11px; height: 18px; }
+    .batch-row td { border: 1.5px solid #0f172a; padding: 4px 6px; font-weight: 800; font-size: 10px; background: #fefce8; }
     .total-row td { border: 1.5px solid #0f172a; padding: 5px 6px; font-weight: 800; background: #f1f5f9; font-family: monospace; }
-    .floor-footer { margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; font-size: 12px; }
+    .floor-footer { margin-top: 14px; display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; font-size: 12px; }
     .line-item { margin-bottom: 8px; }
-    .line-blank { display: inline-block; min-width: 220px; border-bottom: 1px dotted #334155; padding-left: 6px; font-weight: 700; }
+    .line-blank { display: inline-block; min-width: 240px; border-bottom: 1.5px dotted #334155; padding-left: 6px; font-weight: 700; }
   </style>
 </head>
 <body>
   <div class="topbar">
     <div>
-      <span style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#0f766e;">Hyperfeeds Animal Nutrition · Production Notice</span>
-      <span style="margin-left:10px;font-size:12px;font-weight:800;">${notice.formulation_name} (${notice.formulation_code} · v${notice.version})</span>
+      <span style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#0f766e;">Hyperfeeds Animal Nutrition · Production Specification</span>
+      <span style="margin-left:10px;font-size:13px;font-weight:800;">${notice.formulation_name} (${notice.formulation_code} · v${notice.version})</span>
     </div>
     <div style="display:flex;align-items:center;gap:12px;">
-      <span style="font-size:11px;">Mixes: <strong>${Number(mixCount.toFixed(3))}</strong> &nbsp;|&nbsp; Batch Target: <strong>${notice.target_batch_qty.toLocaleString()} ${notice.batch_unit}</strong></span>
+      <span style="font-size:11px;">Mixes: <strong>${Number(mixCount.toFixed(3))}</strong> &nbsp;|&nbsp; Total Target: <strong>${notice.target_batch_qty.toLocaleString()} ${notice.batch_unit}</strong></span>
       <div class="serial">${notice.serial_number}</div>
     </div>
   </div>
@@ -122,11 +135,20 @@ export function printProductionNoticeWindow(notice: ProductionNoticeRecord, form
   }
 
   <table>
-    <tr class="spec-header">
-      <td colspan="2">SPECIFICATION: ${notice.formulation_code} — ${notice.formulation_name}</td>
+    <tr class="spec-row" style="background:#f8fafc;">
+      <td colspan="2">SPECIFICATION</td>
       <td style="text-align:center;">${specDateStr}</td>
-      <td colspan="15" style="text-align:center;">${dayDateStr}</td>
-      <td style="text-align:right;">Mixes: ${Number(mixCount.toFixed(3))}</td>
+      ${emptySpecCells}
+    </tr>
+    <tr class="spec-row">
+      <td colspan="2" style="font-size:12px;">${notice.formulation_code} — ${notice.formulation_name}</td>
+      <td style="text-align:right;font-family:monospace;">Mixes: ${Number(mixCount.toFixed(3))}</td>
+      ${emptySpecCells}
+    </tr>
+    <tr class="spec-row" style="background:#f8fafc;">
+      <td colspan="2">${dayDateStr}</td>
+      <td style="text-align:right;font-family:monospace;">${notice.target_batch_qty.toLocaleString()} ${notice.batch_unit}</td>
+      ${emptySpecCells}
     </tr>
     <thead>
       <tr>
@@ -142,8 +164,13 @@ export function printProductionNoticeWindow(notice: ProductionNoticeRecord, form
       <tr class="total-row">
         <td colspan="2">TOTAL</td>
         <td style="text-align:right;">${perMixTotal.toFixed(2)}</td>
-        ${Array.from({ length: 15 }, () => `<td></td>`).join('')}
+        ${Array.from({ length: 15 }, () => `<td style="border:1.5px solid #0f172a;"></td>`).join('')}
         <td style="text-align:right;">${notice.target_batch_qty.toLocaleString(undefined, { maximumFractionDigits: 3 })}</td>
+      </tr>
+      <tr class="batch-row">
+        <td colspan="3" style="text-transform:uppercase;letter-spacing:0.04em;">BATCH COMPLETED (✓)</td>
+        ${batchCompletedCells}
+        <td style="text-align:center;font-size:9px;color:#475569;">Tick each mix</td>
       </tr>
     </tbody>
   </table>
@@ -167,6 +194,7 @@ export function printProductionNoticeWindow(notice: ProductionNoticeRecord, form
       <div class="line-item">Signature: <span class="line-blank"></span></div>
     </div>
     <div style="text-align:right;font-size:11px;color:#475569;">
+      <div class="line-item" style="color:#0f172a;font-size:12px;">MFP / Order No: <span class="line-blank" style="min-width:160px;"></span></div>
       <div>Issued By (Finance / MD): <strong>${notice.issued_by_name || 'Finance / MD'}</strong></div>
       <div style="margin-top:4px;">Serial: <strong>${notice.serial_number}</strong> · Issued: ${issueDate.toLocaleString()}</div>
       ${formulation ? `<div style="margin-top:4px;">Target Spec: CP ${formulation.target_protein}% · Fat ${formulation.target_fat}%</div>` : ''}

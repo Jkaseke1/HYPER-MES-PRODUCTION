@@ -14,6 +14,7 @@ export default function ProductionNoticesPage() {
   const [notices, setNotices] = useState<ProductionNoticeRecord[]>([]);
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'issue' | 'register'>('issue');
+  const [showAllFormulas, setShowAllFormulas] = useState(false);
   const [selectedFormula, setSelectedFormula] = useState<Formulation | null>(null);
   const [selectedIngs, setSelectedIngs] = useState<FormulationIngredient[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -73,11 +74,28 @@ export default function ProductionNoticesPage() {
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [formulations]);
 
+  const issuedFormulaCodes = useMemo(() => new Set(notices.map((n) => n.formulation_code)), [notices]);
+
+  const isUpdatedFormula = useCallback(
+    (f: Formulation) =>
+      Number(f.version || 1) > 1 ||
+      (f as any).is_daily_active === true ||
+      (f.description || '').toLowerCase().includes('[imported from excel]') ||
+      issuedFormulaCodes.has(f.code),
+    [issuedFormulaCodes]
+  );
+
   const filteredFormulas = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return latestByCode;
-    return latestByCode.filter((f) => f.name.toLowerCase().includes(q) || f.code.toLowerCase().includes(q));
-  }, [latestByCode, search]);
+    // Searching always searches ALL formulas so Finance/MD can fetch any formula to edit & print.
+    if (q) {
+      return latestByCode.filter((f) => f.name.toLowerCase().includes(q) || f.code.toLowerCase().includes(q));
+    }
+    if (showAllFormulas) return latestByCode;
+    return latestByCode
+      .filter(isUpdatedFormula)
+      .sort((a, b) => new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime());
+  }, [latestByCode, search, showAllFormulas, isUpdatedFormula]);
 
   const filteredNotices = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -136,31 +154,42 @@ export default function ProductionNoticesPage() {
       </section>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2 rounded-xl border border-slate-200/80 bg-slate-100/80 p-1.5">
-          <button
-            type="button"
-            onClick={() => setTab('issue')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors ${tab === 'issue' ? 'bg-[#0c1b2a] text-white shadow-2xs' : 'text-slate-600 hover:bg-white'}`}
-          >
-            <Printer className="h-4 w-4" />
-            <span>Issue Notice ({filteredFormulas.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('register')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors ${tab === 'register' ? 'bg-[#0c1b2a] text-white shadow-2xs' : 'text-slate-600 hover:bg-white'}`}
-          >
-            <FileText className="h-4 w-4" />
-            <span>Issued Serial Log ({notices.length})</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex gap-2 rounded-xl border border-slate-200/80 bg-slate-100/80 p-1.5">
+            <button
+              type="button"
+              onClick={() => setTab('issue')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors ${tab === 'issue' ? 'bg-[#0c1b2a] text-white shadow-2xs' : 'text-slate-600 hover:bg-white'}`}
+            >
+              <Printer className="h-4 w-4" />
+              <span>{search.trim() ? `Search Results (${filteredFormulas.length})` : showAllFormulas ? `All Formulas (${filteredFormulas.length})` : `Updated / Active (${filteredFormulas.length})`}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('register')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors ${tab === 'register' ? 'bg-[#0c1b2a] text-white shadow-2xs' : 'text-slate-600 hover:bg-white'}`}
+            >
+              <FileText className="h-4 w-4" />
+              <span>Issued Serial Log ({notices.length})</span>
+            </button>
+          </div>
+          {tab === 'issue' && !search.trim() && (
+            <button
+              type="button"
+              onClick={() => setShowAllFormulas((v) => !v)}
+              className={`rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${showAllFormulas ? 'border-teal-600 bg-teal-50 text-teal-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+            >
+              {showAllFormulas ? 'Show Updated Only' : `Fetch Any Formula (${latestByCode.length})`}
+            </button>
+          )}
         </div>
 
-        <div className="relative w-full sm:w-72">
+        <div className="relative w-full sm:w-80">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search formula, code, or PN serial..."
+            placeholder="Search any formula to fetch & edit, or PN serial..."
             className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-teal-600"
           />
         </div>
