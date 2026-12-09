@@ -599,20 +599,55 @@ export default function FinishedGoodsPage() {
         </section>
 
         {standaloneOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onClick={() => setStandaloneOpen(false)}>
-            <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">New Standalone PD → DEB Transfer</h3>
-                  <p className="text-xs text-slate-500">Transfer finished goods from Production (PD 19) to Dispatch (DEB 17)</p>
-                </div>
-                <button type="button" onClick={() => setStandaloneOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs" onClick={() => setStandaloneOpen(false)}>
+            <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              {/* Dark Navy Header */}
+              <div className="relative bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-6 py-4 text-white">
+                <button
+                  type="button"
+                  onClick={() => setStandaloneOpen(false)}
+                  className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/20 hover:text-white"
+                  aria-label="Close"
+                >
                   <X className="h-4 w-4" />
                 </button>
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-teal-400/30 bg-teal-500/15 text-teal-300">
+                    <ArrowRightLeft className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <span className="inline-block rounded bg-teal-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
+                      Sage Warehouse Transfer · WH 19 → WH 17
+                    </span>
+                    <h3 className="mt-1 text-base font-extrabold tracking-tight text-white">Standalone PD → DEB Transfer</h3>
+                  </div>
+                </div>
               </div>
-              <div className="mt-4 space-y-3 text-sm">
+
+              {/* Body */}
+              <div className="space-y-4 p-6 text-sm">
+                {/* Route Summary Strip */}
+                <div className="grid grid-cols-3 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/90 p-3">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">From</p>
+                    <p className="text-xs font-extrabold text-slate-900">PD · Production (19)</p>
+                  </div>
+                  <div className="flex justify-center">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2.5 py-0.5 text-[10px] font-bold text-teal-800">
+                      <ArrowRight className="h-3 w-3" /> WHT Sync
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">To</p>
+                    <p className="text-xs font-extrabold text-emerald-700">DEB · Dispatch (17)</p>
+                  </div>
+                </div>
+
+                {/* Finished Good Selector */}
                 <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Finished Good (in PD 19)</label>
+                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Finished Good Sitting in PD (19)
+                  </label>
                   <select
                     value={standaloneFormulationId}
                     onChange={(e) => {
@@ -620,7 +655,7 @@ export default function FinishedGoodsPage() {
                       setStandaloneBags('');
                       setStandaloneKg('');
                     }}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 shadow-2xs outline-none transition-colors focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20"
                   >
                     {pdAvailableStock.length === 0 && <option value="">No finished goods with positive balance in PD</option>}
                     {pdAvailableStock.map((item) => (
@@ -630,72 +665,136 @@ export default function FinishedGoodsPage() {
                     ))}
                   </select>
                 </div>
+
+                {/* Live Balance & Remaining Preview */}
                 {selectedPdItem && (
-                  <div className="rounded-xl border border-teal-100 bg-teal-50/70 px-3 py-2 text-xs text-teal-900">
-                    Available in Sage PD: <strong>{Number(selectedPdItem.sage_units).toLocaleString()} bags</strong> ({Number(selectedPdItem.sage_quantity).toLocaleString()} kg · {selectedPdItem.bag_size_kg} kg/bag)
+                  <div className="grid grid-cols-3 gap-2 rounded-xl border border-teal-200/80 bg-teal-50/60 p-3">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-teal-700">Available in PD</p>
+                      <p className="mt-0.5 font-mono text-sm font-extrabold text-slate-900">
+                        {Number(selectedPdItem.sage_units).toLocaleString()} <span className="text-[11px] font-semibold text-slate-500">bags</span>
+                      </p>
+                      <p className="font-mono text-[11px] text-teal-700">{Number(selectedPdItem.sage_quantity).toLocaleString()} kg</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-teal-700">Pack Size</p>
+                      <p className="mt-0.5 font-mono text-sm font-extrabold text-slate-900">{selectedPdItem.bag_size_kg} kg</p>
+                      <p className="text-[11px] text-slate-500">per bag / unit</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-teal-700">Remaining in PD</p>
+                      <p className="mt-0.5 font-mono text-sm font-extrabold text-slate-900">
+                        {Math.max(0, Math.round((Number(selectedPdItem.sage_quantity) - Number(standaloneKg || 0)) * 1000) / 1000).toLocaleString()}{' '}
+                        <span className="text-[11px] font-semibold text-slate-500">kg</span>
+                      </p>
+                      <p className="text-[11px] text-slate-500">after transfer</p>
+                    </div>
                   </div>
                 )}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Bags (Units)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={standaloneBags}
-                      onChange={(e) => {
-                        const bagsVal = e.target.value;
-                        setStandaloneBags(bagsVal);
-                        const bagKg = selectedPdItem?.bag_size_kg || 50;
-                        const num = Number(bagsVal);
-                        setStandaloneKg(bagsVal === '' || !Number.isFinite(num) ? '' : String(Math.round(num * bagKg * 1000) / 1000));
-                      }}
-                      placeholder="e.g. 45"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono outline-none focus:border-teal-600"
-                    />
+
+                {/* Quantity + Quick Presets */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Transfer Quantity</span>
+                    {selectedPdItem && (
+                      <div className="flex items-center gap-1">
+                        {[
+                          { label: '25%', factor: 0.25 },
+                          { label: '50%', factor: 0.5 },
+                          { label: 'Max (100%)', factor: 1 },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => {
+                              const totalBags = Number(selectedPdItem.sage_units || 0);
+                              const bagKg = selectedPdItem.bag_size_kg || 50;
+                              const bags = preset.factor === 1 ? totalBags : Math.max(1, Math.floor(totalBags * preset.factor));
+                              const kg = preset.factor === 1 ? Number(selectedPdItem.sage_quantity || 0) : Math.round(bags * bagKg * 1000) / 1000;
+                              setStandaloneBags(String(bags));
+                              setStandaloneKg(String(kg));
+                            }}
+                            className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700 transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Weight (kg)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.001"
-                      value={standaloneKg}
-                      onChange={(e) => {
-                        const kgVal = e.target.value;
-                        setStandaloneKg(kgVal);
-                        const bagKg = selectedPdItem?.bag_size_kg || 50;
-                        const num = Number(kgVal);
-                        setStandaloneBags(kgVal === '' || !Number.isFinite(num) ? '' : String(bagsFromKg(num, bagKg)));
-                      }}
-                      placeholder="e.g. 1125"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono outline-none focus:border-teal-600"
-                    />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-500">Bags (Units)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={standaloneBags}
+                        onChange={(e) => {
+                          const bagsVal = e.target.value;
+                          setStandaloneBags(bagsVal);
+                          const bagKg = selectedPdItem?.bag_size_kg || 50;
+                          const num = Number(bagsVal);
+                          setStandaloneKg(bagsVal === '' || !Number.isFinite(num) ? '' : String(Math.round(num * bagKg * 1000) / 1000));
+                        }}
+                        placeholder="e.g. 45"
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono font-bold text-slate-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-500">Weight (kg)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.001"
+                        value={standaloneKg}
+                        onChange={(e) => {
+                          const kgVal = e.target.value;
+                          setStandaloneKg(kgVal);
+                          const bagKg = selectedPdItem?.bag_size_kg || 50;
+                          const num = Number(kgVal);
+                          setStandaloneBags(kgVal === '' || !Number.isFinite(num) ? '' : String(bagsFromKg(num, bagKg)));
+                        }}
+                        placeholder="e.g. 1125"
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono font-bold text-slate-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20"
+                      />
+                    </div>
                   </div>
                 </div>
+
+                {/* Notes */}
                 <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Notes (Optional)</label>
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Notes / Reference (Optional)</label>
                   <input
                     value={standaloneNotes}
                     onChange={(e) => setStandaloneNotes(e.target.value)}
-                    placeholder="Reason or reference..."
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600"
+                    placeholder="e.g. Dispatch allocation or floor clearance..."
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20"
                   />
                 </div>
               </div>
-              <div className="mt-5 flex justify-end gap-2">
-                <button type="button" onClick={() => setStandaloneOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={savingStandalone || !selectedPdItem}
-                  onClick={() => void submitStandaloneTransfer()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-4 py-2 text-xs font-bold text-white hover:bg-[#d98100] disabled:opacity-50"
-                >
-                  {savingStandalone ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRight className="h-3.5 w-3.5" />}
-                  {savingStandalone ? 'Queuing...' : 'Queue PD → DEB Transfer'}
-                </button>
+
+              {/* Footer */}
+              <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-4">
+                <p className="text-[11px] text-slate-500">Posts `WHT` from PD (19) → DEB (17) in Sage</p>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setStandaloneOpen(false)}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingStandalone || !selectedPdItem}
+                    onClick={() => void submitStandaloneTransfer()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#d98100] disabled:opacity-50"
+                  >
+                    {savingStandalone ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRight className="h-3.5 w-3.5" />}
+                    {savingStandalone ? 'Queuing...' : 'Queue PD → DEB Transfer'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
