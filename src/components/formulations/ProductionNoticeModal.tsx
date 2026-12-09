@@ -22,6 +22,10 @@ export interface ProductionNoticeRecord {
   ingredients_snapshot: NoticeIngredientRow[];
   issued_by_name: string | null;
   issued_at: string;
+  production_order_id?: string | null;
+  status?: string;
+  verified_at?: string | null;
+  verification_notes?: string | null;
 }
 
 export interface NoticeIngredientRow {
@@ -194,7 +198,7 @@ export function printProductionNoticeWindow(notice: ProductionNoticeRecord, form
       <div class="line-item">Signature: <span class="line-blank"></span></div>
     </div>
     <div style="text-align:right;font-size:11px;color:#475569;">
-      <div class="line-item" style="color:#0f172a;font-size:12px;">MFP / Order No: <span class="line-blank" style="min-width:160px;"></span></div>
+      <div class="line-item" style="color:#0f172a;font-size:12px;">MFP / Order No: <span class="line-blank" style="min-width:160px;">${notice.verification_notes ? notice.verification_notes.replace(/^Completed on\s+/i, '') : ''}</span></div>
       <div>Issued By (Finance / MD): <strong>${notice.issued_by_name || 'Finance / MD'}</strong></div>
       <div style="margin-top:4px;">Serial: <strong>${notice.serial_number}</strong> · Issued: ${issueDate.toLocaleString()}</div>
       ${formulation ? `<div style="margin-top:4px;">Target Spec: CP ${formulation.target_protein}% · Fat ${formulation.target_fat}%</div>` : ''}

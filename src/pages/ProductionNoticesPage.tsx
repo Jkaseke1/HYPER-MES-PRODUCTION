@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, FileText, Lock, Printer, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileText, Link2, Lock, Printer, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -18,6 +18,11 @@ export default function ProductionNoticesPage() {
   const [selectedFormula, setSelectedFormula] = useState<Formulation | null>(null);
   const [selectedIngs, setSelectedIngs] = useState<FormulationIngredient[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
+  const [orders, setOrders] = useState<{ id: string; order_number: string; status: string; formulation_id: string | null }[]>([]);
+  const [linkingNotice, setLinkingNotice] = useState<ProductionNoticeRecord | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState('');
+  const [manualMfpRef, setManualMfpRef] = useState('');
+  const [savingLink, setSavingLink] = useState(false);
 
   const userRole = (profile?.role || '').toLowerCase();
   const userEmail = (profile?.email || '').toLowerCase();
@@ -34,12 +39,14 @@ export default function ProductionNoticesPage() {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    const [fRes, nRes] = await Promise.all([
+    const [fRes, nRes, oRes] = await Promise.all([
       supabase.from('formulations').select('*').neq('status', 'archived').order('name'),
       supabase.from('formula_production_notices').select('*').order('issued_at', { ascending: false }).limit(200),
+      supabase.from('production_orders').select('id, order_number, status, formulation_id').order('created_at', { ascending: false }).limit(150),
     ]);
     if (!fRes.error && fRes.data) setFormulations(fRes.data as Formulation[]);
     if (!nRes.error && nRes.data) setNotices(nRes.data as ProductionNoticeRecord[]);
+    if (!oRes.error && oRes.data) setOrders(oRes.data as any);
     setLoading(false);
   }, []);
 
@@ -109,7 +116,43 @@ export default function ProductionNoticesPage() {
   }, [notices, search]);
 
   if (!isFinanceOrMd) {
-    return (
+    const orderById = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
+
+  const openLinkModal = (notice: ProductionNoticeRecord) => {
+    setLinkingNotice(notice);
+    setSelectedOrderId(notice.production_order_id || '');
+    setManualMfpRef(notice.verification_notes ? notice.verification_notes.replace(/^Completed on\s+/i, '') : '');
+  };
+
+  const handleLinkMfp = async () => {
+    if (!linkingNotice) return;
+    setSavingLink(true);
+    try {
+      const picked = selectedOrderId ? orderById.get(selectedOrderId) : null;
+      const mfpLabel = picked?.order_number || manualMfpRef.trim();
+      const { error } = await supabase
+        .from('formula_production_notices')
+        .update({
+          production_order_id: selectedOrderId || null,
+          status: 'verified',
+          verified_by: profile?.id || null,
+          verified_at: new Date().toISOString(),
+          verification_notes: mfpLabel ? `Completed on ${mfpLabel}` : 'Marked completed',
+        })
+        .eq('id', linkingNotice.id);
+
+      if (error) throw error;
+      toast.success(`Marked ${linkingNotice.serial_number} completed${mfpLabel ? ` (${mfpLabel})` : ''}`);
+      setLinkingNotice(null);
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update Production Notice');
+    } finally {
+      setSavingLink(false);
+    }
+  };
+
+  return (
       <div className="p-6 max-w-2xl mx-auto">
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
           <Lock className="h-8 w-8 text-amber-600 mx-auto" />
@@ -121,6 +164,42 @@ export default function ProductionNoticesPage() {
       </div>
     );
   }
+
+  const orderById = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
+
+  const openLinkModal = (notice: ProductionNoticeRecord) => {
+    setLinkingNotice(notice);
+    setSelectedOrderId(notice.production_order_id || '');
+    setManualMfpRef(notice.verification_notes ? notice.verification_notes.replace(/^Completed on\s+/i, '') : '');
+  };
+
+  const handleLinkMfp = async () => {
+    if (!linkingNotice) return;
+    setSavingLink(true);
+    try {
+      const picked = selectedOrderId ? orderById.get(selectedOrderId) : null;
+      const mfpLabel = picked?.order_number || manualMfpRef.trim();
+      const { error } = await supabase
+        .from('formula_production_notices')
+        .update({
+          production_order_id: selectedOrderId || null,
+          status: 'verified',
+          verified_by: profile?.id || null,
+          verified_at: new Date().toISOString(),
+          verification_notes: mfpLabel ? `Completed on ${mfpLabel}` : 'Marked completed',
+        })
+        .eq('id', linkingNotice.id);
+
+      if (error) throw error;
+      toast.success(`Marked ${linkingNotice.serial_number} completed${mfpLabel ? ` (${mfpLabel})` : ''}`);
+      setLinkingNotice(null);
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update Production Notice');
+    } finally {
+      setSavingLink(false);
+    }
+  };
 
   return (
     <div className="space-y-5 p-1 sm:p-4 lg:p-6 max-w-[1600px] mx-auto">
@@ -258,12 +337,17 @@ export default function ProductionNoticesPage() {
                     <th className="px-4 py-3 text-center">Ver</th>
                     <th className="px-4 py-3 text-right">Batch Qty</th>
                     <th className="px-4 py-3 text-left">Formula Status</th>
+                    <th className="px-4 py-3 text-left">Floor Status</th>
                     <th className="px-4 py-3 text-left">Issued By</th>
                     <th className="px-4 py-3 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredNotices.map((n) => (
+                  {filteredNotices.map((n) => {
+                    const linkedOrder = n.production_order_id ? orderById.get(n.production_order_id) : null;
+                    const isDone = n.status === 'verified' || Boolean(n.production_order_id);
+                    const doneRef = linkedOrder?.order_number || (n.verification_notes ? n.verification_notes.replace(/^Completed on\s+/i, '') : '');
+                    return (
                     <tr key={n.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3 font-mono font-bold text-slate-900">{n.serial_number}</td>
                       <td className="px-4 py-3">
@@ -281,21 +365,46 @@ export default function ProductionNoticesPage() {
                           <span className="text-slate-400">Standard</span>
                         )}
                       </td>
+                      <td className="px-4 py-3 text-xs">
+                        {isDone ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">
+                            <CheckCircle2 className="h-3 w-3" /> Done{doneRef ? ` · ${doneRef}` : ''}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-600">
+                            Open on Floor
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-xs text-slate-600">
                         <div>{n.issued_by_name || 'Finance / MD'}</div>
                         <div className="text-[11px] text-slate-400">{new Date(n.issued_at).toLocaleString()}</div>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => printProductionNoticeWindow(n)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                        >
-                          <Printer className="h-3.5 w-3.5" /> Reprint
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openLinkModal(n)}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                              isDone
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                : 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                            }`}
+                          >
+                            <Link2 className="h-3.5 w-3.5" /> {isDone ? 'Edit MFP' : 'Link MFP / Done'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => printProductionNoticeWindow(n)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Printer className="h-3.5 w-3.5" /> Reprint
+                          </button>
+                        </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -318,6 +427,63 @@ export default function ProductionNoticesPage() {
           issuedByName={profile?.full_name || profile?.email?.split('@')[0] || 'Finance / MD'}
           onNoticeIssued={() => void loadAll()}
         />
+      )}
+
+      {linkingNotice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onClick={() => setLinkingNotice(null)}>
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Link MFP &amp; Mark Completed</h3>
+                <p className="font-mono text-xs text-slate-500">{linkingNotice.serial_number} · {linkingNotice.formulation_name}</p>
+              </div>
+              <button type="button" onClick={() => setLinkingNotice(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-3 text-sm">
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Select Production Order (MFP)</label>
+                <select
+                  value={selectedOrderId}
+                  onChange={(e) => setSelectedOrderId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600"
+                >
+                  <option value="">— None / Enter MFP manually —</option>
+                  {orders
+                    .filter((o) => !linkingNotice.formulation_id || o.formulation_id === linkingNotice.formulation_id)
+                    .map((o) => (
+                      <option key={o.id} value={o.id}>{o.order_number} ({o.status})</option>
+                    ))}
+                </select>
+              </div>
+              {!selectedOrderId && (
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Or Type MFP / Batch Ref</label>
+                  <input
+                    value={manualMfpRef}
+                    onChange={(e) => setManualMfpRef(e.target.value)}
+                    placeholder="e.g. MFP011114"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600"
+                  />
+                </div>
+              )}
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setLinkingNotice(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingLink}
+                onClick={() => void handleLinkMfp()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" /> {savingLink ? 'Saving...' : 'Mark Completed'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
