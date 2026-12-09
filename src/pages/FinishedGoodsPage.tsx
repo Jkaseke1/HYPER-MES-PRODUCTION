@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { Package, ArrowRightLeft, RefreshCw, Search, ShieldCheck, ArrowRight, CheckCircle2, Loader2, Filter } from 'lucide-react';
+import { Package, ArrowRightLeft, RefreshCw, Search, ShieldCheck, ArrowRight, CheckCircle2, Loader2, Filter, Plus, X } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { bagSizeKg, bagsFromKg } from '../lib/bagUnits';
@@ -42,6 +42,12 @@ export default function FinishedGoodsPage() {
   const [movements, setMovements] = useState<MovementRow[]>([]);
   const [readyForTransfer, setReadyForTransfer] = useState<any[]>([]);
   const [transferringId, setTransferringId] = useState<string | null>(null);
+  const [standaloneOpen, setStandaloneOpen] = useState(false);
+  const [standaloneFormulationId, setStandaloneFormulationId] = useState('');
+  const [standaloneBags, setStandaloneBags] = useState('');
+  const [standaloneKg, setStandaloneKg] = useState('');
+  const [standaloneNotes, setStandaloneNotes] = useState('');
+  const [savingStandalone, setSavingStandalone] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedCode, setSelectedCode] = useState<string>('all');
   const [whseFilter, setWhseFilter] = useState<'all' | '17' | '19'>('all');
@@ -166,6 +172,56 @@ export default function FinishedGoodsPage() {
     }
   }
 
+  const pdAvailableStock = useMemo(
+    () => stock.filter((r) => r.warehouse_id === 19 && Number(r.sage_quantity || 0) > 0 && r.formulation_id),
+    [stock]
+  );
+
+  const selectedPdItem = useMemo(
+    () => pdAvailableStock.find((r) => r.formulation_id === standaloneFormulationId) || null,
+    [pdAvailableStock, standaloneFormulationId]
+  );
+
+  function openStandaloneTransfer() {
+    const first = pdAvailableStock[0];
+    setStandaloneFormulationId(first?.formulation_id || '');
+    setStandaloneBags('');
+    setStandaloneKg('');
+    setStandaloneNotes('');
+    setStandaloneOpen(true);
+  }
+
+  async function submitStandaloneTransfer() {
+    if (!selectedPdItem) return toast.error('Select a finished good in PD');
+    const qtyKg = Number(standaloneKg || 0);
+    if (!(qtyKg > 0)) return toast.error('Enter a valid quantity in bags or kg');
+    if (qtyKg > Number(selectedPdItem.sage_quantity || 0) + 0.001) {
+      return toast.error(`Cannot exceed available PD stock (${Number(selectedPdItem.sage_quantity).toLocaleString()} kg)`);
+    }
+    setSavingStandalone(true);
+    try {
+      const { error } = await supabase.from('finished_goods_transfers').insert({
+        production_order_id: null,
+        formulation_id: selectedPdItem.formulation_id,
+        quantity: qtyKg,
+        unit: 'kg',
+        from_warehouse: 'PD',
+        to_warehouse: 'DEB',
+        status: 'pending',
+        created_by: user?.id || null,
+        notes: standaloneNotes.trim() || `Standalone PD -> DEB transfer (${selectedPdItem.sage_code})`,
+      });
+      if (error) throw error;
+      toast.success(`Queued standalone PD → DEB transfer for ${selectedPdItem.raw_material_name} (${qtyKg.toLocaleString()} kg)`);
+      setStandaloneOpen(false);
+      await fetchData();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to queue standalone PD -> DEB transfer');
+    } finally {
+      setSavingStandalone(false);
+    }
+  }
+
   const codes = useMemo(() => {
     const s = new Set<string>();
     stock.forEach((r) => s.add(r.sage_code));
@@ -272,9 +328,18 @@ export default function FinishedGoodsPage() {
               </h2>
               <p className="text-xs text-slate-500">Pick completed batches sitting in Production (PD) and transfer finished goods to Dispatch (DEB).</p>
             </div>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600">
-              {readyForTransfer.filter((o) => !o.transfer || o.transfer.status !== 'posted').length} pending transfer
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600">
+                {readyForTransfer.filter((o) => !o.transfer || o.transfer.status !== 'posted').length} pending transfer
+              </span>
+              <button
+                type="button"
+                onClick={openStandaloneTransfer}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                <Plus className="h-3.5 w-3.5" /> New PD → DEB Transfer
+              </button>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -532,6 +597,109 @@ export default function FinishedGoodsPage() {
             </table>
           </div>
         </section>
+
+        {standaloneOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onClick={() => setStandaloneOpen(false)}>
+            <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">New Standalone PD → DEB Transfer</h3>
+                  <p className="text-xs text-slate-500">Transfer finished goods from Production (PD 19) to Dispatch (DEB 17)</p>
+                </div>
+                <button type="button" onClick={() => setStandaloneOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-4 space-y-3 text-sm">
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Finished Good (in PD 19)</label>
+                  <select
+                    value={standaloneFormulationId}
+                    onChange={(e) => {
+                      setStandaloneFormulationId(e.target.value);
+                      setStandaloneBags('');
+                      setStandaloneKg('');
+                    }}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600"
+                  >
+                    {pdAvailableStock.length === 0 && <option value="">No finished goods with positive balance in PD</option>}
+                    {pdAvailableStock.map((item) => (
+                      <option key={item.formulation_id} value={item.formulation_id}>
+                        {item.raw_material_name} ({item.sage_code}) — {Number(item.sage_units).toLocaleString()} bags ({Number(item.sage_quantity).toLocaleString()} kg)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {selectedPdItem && (
+                  <div className="rounded-xl border border-teal-100 bg-teal-50/70 px-3 py-2 text-xs text-teal-900">
+                    Available in Sage PD: <strong>{Number(selectedPdItem.sage_units).toLocaleString()} bags</strong> ({Number(selectedPdItem.sage_quantity).toLocaleString()} kg · {selectedPdItem.bag_size_kg} kg/bag)
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Bags (Units)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={standaloneBags}
+                      onChange={(e) => {
+                        const bagsVal = e.target.value;
+                        setStandaloneBags(bagsVal);
+                        const bagKg = selectedPdItem?.bag_size_kg || 50;
+                        const num = Number(bagsVal);
+                        setStandaloneKg(bagsVal === '' || !Number.isFinite(num) ? '' : String(Math.round(num * bagKg * 1000) / 1000));
+                      }}
+                      placeholder="e.g. 45"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono outline-none focus:border-teal-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Weight (kg)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      value={standaloneKg}
+                      onChange={(e) => {
+                        const kgVal = e.target.value;
+                        setStandaloneKg(kgVal);
+                        const bagKg = selectedPdItem?.bag_size_kg || 50;
+                        const num = Number(kgVal);
+                        setStandaloneBags(kgVal === '' || !Number.isFinite(num) ? '' : String(bagsFromKg(num, bagKg)));
+                      }}
+                      placeholder="e.g. 1125"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono outline-none focus:border-teal-600"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Notes (Optional)</label>
+                  <input
+                    value={standaloneNotes}
+                    onChange={(e) => setStandaloneNotes(e.target.value)}
+                    placeholder="Reason or reference..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600"
+                  />
+                </div>
+              </div>
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" onClick={() => setStandaloneOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={savingStandalone || !selectedPdItem}
+                  onClick={() => void submitStandaloneTransfer()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-4 py-2 text-xs font-bold text-white hover:bg-[#d98100] disabled:opacity-50"
+                >
+                  {savingStandalone ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRight className="h-3.5 w-3.5" />}
+                  {savingStandalone ? 'Queuing...' : 'Queue PD → DEB Transfer'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
   );
 }
