@@ -190,6 +190,12 @@ export default function WeighBridgePage() {
     () => fetchTickets(true),
   );
 
+  function closeTicketModal() {
+    setNewOpen(false);
+    setEditing(false);
+    setEditingTicketId(null);
+  }
+
   async function openNewTicketModal() {
     const nextTicketNo = await generateNextTicketNo();
     setForm({ ...emptyWBForm, wb_transaction_no: nextTicketNo });
@@ -579,13 +585,14 @@ export default function WeighBridgePage() {
 
       </div>
 
-      {/* New Ticket Modal */}
-      <Dialog open={newOpen || editing} onOpenChange={() => { setNewOpen(false); setEditing(false); }}>
+      {/* New / Edit Ticket Modal */}
+      <Dialog open={newOpen || editing} onOpenChange={(open) => { if (!open) closeTicketModal(); }}>
         <DialogContent className="max-w-[1100px] w-[96vw] max-h-[94vh] p-0 overflow-hidden flex flex-col sm:!max-w-[1100px] rounded-lg border-0 shadow-2xl [&>button.absolute]:hidden">
           {/* Header */}
           <div className="bg-[#09072c] border-b-4 border-orange-500 text-white px-6 py-4 flex-shrink-0 relative">
             <button
-              onClick={() => setNewOpen(false)}
+              type="button"
+              onClick={closeTicketModal}
               className="absolute top-3.5 right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
               aria-label="Close"
             >
@@ -616,7 +623,7 @@ export default function WeighBridgePage() {
             <div className="sticky bottom-0 bg-white border-t border-slate-200 px-6 py-4 flex items-center justify-end gap-3 shadow-lg">
               <button
                 type="button"
-                onClick={() => setNewOpen(false)}
+                onClick={closeTicketModal}
                 className="px-4 py-2 text-xs font-bold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50"
               >
                 Cancel
