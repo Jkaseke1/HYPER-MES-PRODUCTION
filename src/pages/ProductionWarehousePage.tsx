@@ -8,7 +8,7 @@ import { transferQuantitySummary } from '../lib/transferQuantitySummary';
 import SageTransferHistory from '../components/SageTransferHistory';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
-import { bagSizeKg } from '../lib/bagUnits';
+import { bagSizeKg, bagsFromKg } from '../lib/bagUnits';
 import './ProductionWarehousePage.css';
 
 interface TransferRow {
@@ -299,9 +299,11 @@ export default function ProductionWarehousePage() {
         const f = Array.isArray(b.formulations) ? b.formulations[0] : b.formulations;
         const name = f?.name || b.sage_code;
         const code = f?.code || b.sage_code;
-        const bagKg = bagSizeKg(code, name) || 50;
-        const bags = Number(b.quantity || 0);
-        return { code, name, bags, bagKg, totalKg: bags * bagKg, syncedAt: b.last_synced_at || null };
+        const match = String(name || '').match(/(\d+)\s*kg/i) || String(code || '').match(/(\d+)$/);
+        const bagKg = match ? bagSizeKg(match[1], 50) : 50;
+        const totalKg = Number(b.quantity || 0);
+        const bags = bagsFromKg(totalKg, bagKg);
+        return { code, name, bags, bagKg, totalKg, syncedAt: b.last_synced_at || null };
       })
       .sort((a: any, b: any) => a.name.localeCompare(b.name));
     setPdFinishedGoods(fgPdList);

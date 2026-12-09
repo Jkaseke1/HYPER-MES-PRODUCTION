@@ -18,6 +18,7 @@ const ProductionPlanningPage = lazy(() => import('./pages/ProductionPlanningPage
 const ProductionOrdersPage = lazy(() => import('./pages/ProductionOrdersPage'));
 const WarehousePage = lazy(() => import('./pages/WarehousePage'));
 const DispatchPage = lazy(() => import('./pages/DispatchPage'));
+const BranchOrderingPage = lazy(() => import('./pages/BranchOrderingPage'));
 const ReconciliationPage = lazy(() => import('./pages/ReconciliationPage'));
 const SyncLogPage = lazy(() => import('./pages/SyncLogPage'));
 const ProductionReportPage = lazy(() => import('./pages/ProductionReportPage'));
@@ -158,6 +159,7 @@ export default function App() {
               <Route path="macropack" element={<MacropackManufacturingPage />} />
               <Route path="warehouse" element={<WarehousePage />} />
               <Route path="dispatch" element={<DispatchPage />} />
+              <Route path="branch-ordering" element={<BranchOrderingPage />} />
               <Route path="fleet" element={<FleetManagementPage />} />
               <Route path="reconciliation" element={<ReconciliationPage />} />
               <Route path="sync-log" element={<SyncLogPage />} />

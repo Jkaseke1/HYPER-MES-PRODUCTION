@@ -97,7 +97,8 @@ const navGroups: NavGroup[] = [
     label: 'Warehouse & Dispatch',
     icon: WarehouseIcon,
     items: [
-      { to: '/warehouse', icon: WarehouseIcon, label: 'Finished Goods Warehouse' },
+      { to: '/finished-goods', icon: WarehouseIcon, label: 'Finished Goods Warehouse' },
+      { to: '/branch-ordering', icon: ClipboardList, label: 'Branch Ordering' },
       { to: '/dispatch', icon: Truck, label: 'Dispatch Orders' },
       { to: '/fleet', icon: Truck, label: 'Fleet & Transport' },
     ],

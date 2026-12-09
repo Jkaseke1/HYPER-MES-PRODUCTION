@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { Package, ArrowRightLeft, RefreshCw, Search, ShieldCheck, ArrowRight, CheckCircle2, Loader2 } from 'lucide-react';
+import { Package, ArrowRightLeft, RefreshCw, Search, ShieldCheck, ArrowRight, CheckCircle2, Loader2, Filter } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
-import { bagSizeKg } from '../lib/bagUnits';
+import { bagSizeKg, bagsFromKg } from '../lib/bagUnits';
 import { useAuth } from '../context/AuthContext';
 
 const WHSE_NAMES: Record<number, string> = {
@@ -98,14 +98,15 @@ export default function FinishedGoodsPage() {
     const mappedStock = (stockRes.data || []).map((row: any) => {
       const formulation = Array.isArray(row.formulations) ? row.formulations[0] : row.formulations;
       const productName = formulation?.name || row.sage_code;
-      const bagKg = bagSizeKg(row.sage_code, productName) || 50;
-      const sageUnits = Number(row.quantity || 0);
+      const match = String(productName || '').match(/(\d+)\s*kg/i) || String(row.sage_code || '').match(/(\d+)$/);
+      const bagKg = match ? bagSizeKg(match[1], 50) : 50;
+      const totalKg = Number(row.quantity || 0);
       return {
         ...row,
         raw_material_name: productName,
-        sage_units: sageUnits,
+        sage_units: bagsFromKg(totalKg, bagKg),
         bag_size_kg: bagKg,
-        sage_quantity: sageUnits * bagKg,
+        sage_quantity: totalKg,
         warehouse_name: whseName(row.warehouse_id),
       };
     });
@@ -290,8 +291,9 @@ export default function FinishedGoodsPage() {
               <tbody className="divide-y divide-slate-100">
                 {readyForTransfer.slice(0, 15).map((o) => {
                   const f = Array.isArray(o.formulations) ? o.formulations[0] : o.formulations;
-                  const bagKg = bagSizeKg(f?.sage_code || f?.code, f?.name) || 50;
-                  const bags = o.actual_bags || Math.round(Number(o.actual_qty || 0) / bagKg);
+                  const match = String(f?.name || '').match(/(\d+)\s*kg/i) || String(f?.sage_code || f?.code || '').match(/(\d+)$/);
+                  const bagKg = match ? bagSizeKg(match[1], 50) : 50;
+                  const bags = o.actual_bags || bagsFromKg(o.actual_qty || 0, bagKg);
                   const tr = o.transfer;
                   return (
                     <tr key={o.id} className="hover:bg-slate-50">
