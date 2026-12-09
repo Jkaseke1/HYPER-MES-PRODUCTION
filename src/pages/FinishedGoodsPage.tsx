@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { Package, ArrowRightLeft, RefreshCw, Search, ShieldCheck, ArrowRight, CheckCircle2, Loader2, Filter, Plus, X } from 'lucide-react';
+import { Package, ArrowRightLeft, RefreshCw, Search, ShieldCheck, ArrowRight, CheckCircle2, Loader2, Filter, Plus, X, ChevronDown } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { bagSizeKg, bagsFromKg } from '../lib/bagUnits';
@@ -33,6 +33,17 @@ function whseName(id: number, fallback?: string) {
   return WHSE_NAMES[id] || fallback || `Whse ${id}`;
 }
 
+function categorizeFgProduct(name: string, code: string): string {
+  const text = `${name} ${code}`.toLowerCase();
+  if (/macro\s*pack|gmp|pmx|concentrate|con\d/i.test(text)) return 'Concentrates & Macro Packs';
+  if (/broiler|bsc|bgp|bfp|bgf|bsg|road\s*runner|rrs|rrf/i.test(text)) return 'Broiler & Poultry';
+  if (/layer|lyr|lsm|ldm|lpm/i.test(text)) return 'Layer Feed';
+  if (/beef|dairy|cow|calf|bfam|bsum|dcm|calgro/i.test(text)) return 'Beef & Dairy';
+  if (/pig|sow|boar|pgm|pbsm|pdbs|pbls/i.test(text)) return 'Pig Feed';
+  if (/dog|rabbit|pet|hdc|rbp/i.test(text)) return 'Dog, Rabbit & Specialty';
+  return 'Other Finished Goods';
+}
+
 type StockRow = any;
 type MovementRow = any;
 
@@ -48,6 +59,8 @@ export default function FinishedGoodsPage() {
   const [standaloneKg, setStandaloneKg] = useState('');
   const [standaloneNotes, setStandaloneNotes] = useState('');
   const [savingStandalone, setSavingStandalone] = useState(false);
+  const [fgDropdownOpen, setFgDropdownOpen] = useState(false);
+  const [fgSearch, setFgSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedCode, setSelectedCode] = useState<string>('all');
   const [whseFilter, setWhseFilter] = useState<'all' | '17' | '19'>('all');
@@ -182,9 +195,25 @@ export default function FinishedGoodsPage() {
     [pdAvailableStock, standaloneFormulationId]
   );
 
+  const categorizedPdStock = useMemo(() => {
+    const q = fgSearch.trim().toLowerCase();
+    const filtered = pdAvailableStock.filter((item) =>
+      !q ||
+      String(item.raw_material_name || '').toLowerCase().includes(q) ||
+      String(item.sage_code || '').toLowerCase().includes(q)
+    );
+    const groups = new Map<string, any[]>();
+    for (const item of filtered) {
+      const cat = categorizeFgProduct(item.raw_material_name || '', item.sage_code || '');
+      groups.set(cat, [...(groups.get(cat) || []), item]);
+    }
+    return Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [pdAvailableStock, fgSearch]);
+
   function openStandaloneTransfer() {
-    const first = pdAvailableStock[0];
-    setStandaloneFormulationId(first?.formulation_id || '');
+    setStandaloneFormulationId('');
+    setFgSearch('');
+    setFgDropdownOpen(false);
     setStandaloneBags('');
     setStandaloneKg('');
     setStandaloneNotes('');
@@ -643,27 +672,115 @@ export default function FinishedGoodsPage() {
                   </div>
                 </div>
 
-                {/* Finished Good Selector */}
-                <div>
+                {/* Finished Good Selector (Searchable & Categorized) */}
+                <div className="relative">
                   <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Finished Good Sitting in PD (19)
                   </label>
-                  <select
-                    value={standaloneFormulationId}
-                    onChange={(e) => {
-                      setStandaloneFormulationId(e.target.value);
-                      setStandaloneBags('');
-                      setStandaloneKg('');
-                    }}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 shadow-2xs outline-none transition-colors focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20"
+                  <button
+                    type="button"
+                    onClick={() => setFgDropdownOpen((prev) => !prev)}
+                    className={`flex w-full items-center justify-between gap-3 rounded-xl border bg-white px-3.5 py-2.5 text-left text-sm shadow-2xs transition-colors ${
+                      fgDropdownOpen ? 'border-teal-600 ring-2 ring-teal-500/20' : 'border-slate-300 hover:border-slate-400'
+                    }`}
                   >
-                    {pdAvailableStock.length === 0 && <option value="">No finished goods with positive balance in PD</option>}
-                    {pdAvailableStock.map((item) => (
-                      <option key={item.formulation_id} value={item.formulation_id}>
-                        {item.raw_material_name} ({item.sage_code}) — {Number(item.sage_units).toLocaleString()} bags ({Number(item.sage_quantity).toLocaleString()} kg)
-                      </option>
-                    ))}
-                  </select>
+                    {selectedPdItem ? (
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="truncate font-bold text-slate-900">{selectedPdItem.raw_material_name}</span>
+                          <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-600">
+                            {selectedPdItem.sage_code}
+                          </span>
+                        </div>
+                        <span className="shrink-0 font-mono text-xs font-bold text-teal-700">
+                          {Number(selectedPdItem.sage_units).toLocaleString()} bags
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-slate-400">Select a finished good in PD (19)...</span>
+                    )}
+                    <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${fgDropdownOpen ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {fgDropdownOpen && (
+                    <div className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+                      <div className="border-b border-slate-100 bg-slate-50 p-2">
+                        <div className="relative">
+                          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                          <input
+                            type="text"
+                            autoFocus
+                            value={fgSearch}
+                            onChange={(e) => setFgSearch(e.target.value)}
+                            placeholder="Search by product name or Sage code..."
+                            className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-8 text-xs font-medium text-slate-800 outline-none focus:border-teal-600"
+                          />
+                          {fgSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setFgSearch('')}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+                        {categorizedPdStock.length === 0 ? (
+                          <div className="px-4 py-6 text-center text-xs text-slate-500">
+                            No finished goods in PD match "{fgSearch}"
+                          </div>
+                        ) : (
+                          categorizedPdStock.map(([category, items]) => (
+                            <div key={category}>
+                              <div className="sticky top-0 z-10 flex items-center justify-between bg-slate-100/95 px-3.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 backdrop-blur-xs">
+                                <span>{category}</span>
+                                <span>{items.length}</span>
+                              </div>
+                              <div className="divide-y divide-slate-50">
+                                {items.map((item) => {
+                                  const isSelected = item.formulation_id === standaloneFormulationId;
+                                  return (
+                                    <button
+                                      key={item.formulation_id}
+                                      type="button"
+                                      onClick={() => {
+                                        setStandaloneFormulationId(item.formulation_id);
+                                        setStandaloneBags('');
+                                        setStandaloneKg('');
+                                        setFgDropdownOpen(false);
+                                      }}
+                                      className={`flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors ${
+                                        isSelected ? 'bg-teal-50/90' : 'hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      <div className="min-w-0">
+                                        <p className={`truncate text-xs font-bold ${isSelected ? 'text-teal-900' : 'text-slate-900'}`}>
+                                          {item.raw_material_name}
+                                        </p>
+                                        <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                                          {item.sage_code} · {item.bag_size_kg} kg/bag
+                                        </p>
+                                      </div>
+                                      <div className="shrink-0 text-right">
+                                        <p className="font-mono text-xs font-extrabold text-teal-700">
+                                          {Number(item.sage_units).toLocaleString()} bags
+                                        </p>
+                                        <p className="font-mono text-[10px] text-slate-500">
+                                          {Number(item.sage_quantity).toLocaleString()} kg
+                                        </p>
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Live Balance & Remaining Preview */}
