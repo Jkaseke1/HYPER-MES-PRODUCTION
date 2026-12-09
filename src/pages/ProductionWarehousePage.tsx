@@ -278,15 +278,18 @@ export default function ProductionWarehousePage() {
     setBalances(balMap);
     const sagePdMap: Record<string, { quantity: number; syncedAt: string | null }> = {};
     const sagePdCodeMap: Record<string, { quantity: number; syncedAt: string | null }> = {};
+    const NON_STOCK_SAGE_CODES = new Set(['SERVICE ITEM', 'CIF0001', 'DIS0001']);
     (sagePdData as any || []).forEach((balance: any) => {
+      const qty = Number(balance.quantity || 0);
+      const codeKey = String(balance.sage_code || '').trim().toUpperCase();
+      if (NON_STOCK_SAGE_CODES.has(codeKey) || qty >= 2147483647) return;
       const entry = {
-        quantity: Number(balance.quantity || 0),
+        quantity: qty,
         syncedAt: balance.last_synced_at || null,
       };
       if (balance.raw_material_id) {
         sagePdMap[balance.raw_material_id] = entry;
       }
-      const codeKey = String(balance.sage_code || '').trim().toUpperCase();
       if (codeKey && !sagePdCodeMap[codeKey]) {
         sagePdCodeMap[codeKey] = entry;
       }
@@ -426,7 +429,10 @@ export default function ProductionWarehousePage() {
         map[id].last_transfer = t.movement_date || t.created_at;
       }
     }
+    const NON_STOCK_SAGE_CODES = new Set(['SERVICE ITEM', 'CIF0001', 'DIS0001']);
     for (const setting of materialSettings) {
+      const settingCode = String(setting.sage_code || setting.code || '').trim().toUpperCase();
+      if (NON_STOCK_SAGE_CODES.has(settingCode)) continue;
       const threshold = Number(setting.production_reorder_level ?? setting.reorder_level ?? 0);
       if (!map[setting.id]) {
         map[setting.id] = {
@@ -602,7 +608,8 @@ export default function ProductionWarehousePage() {
   }, [aggregated]);
   const floorReadiness = totalMaterials ? Math.round((stockHealth.healthy / totalMaterials) * 100) : 100;
   const movedThisWeek = transferQuantitySummary(transfers
-    .filter((transfer) => Date.now() - new Date(transfer.movement_date || transfer.created_at).getTime() <= 7 * 24 * 60 * 60 * 1000));
+    .filter((transfer) => Date.now() - new Date(transfer.movement_date || transfer.created_at).getTime() <= 7 * 24 * 60 * 60 * 1000)
+    .map((transfer) => ({ ...transfer, quantity: Math.abs(Number(transfer.quantity || 0)) })));
 
   useEffect(() => {
     const signature = [...stockHealth.critical, ...stockHealth.low].map((m) => `${m.raw_material_id}:${m.sage_pd_quantity}`).join('|');
