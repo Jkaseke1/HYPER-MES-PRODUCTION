@@ -57,7 +57,18 @@ interface Props {
 const STANDARD_MIX_KG = 1000;
 const PRESET_BATCHES = [1000, 2000, 3000, 5000, 10000];
 
-export function printProductionNoticeWindow(notice: ProductionNoticeRecord, formulation?: Formulation | null) {
+export interface FloorSignOffFields {
+  baggedOff?: string;
+  producedBy?: string;
+  batchNumber?: string;
+  mfpNumber?: string;
+}
+
+export function printProductionNoticeWindow(
+  notice: ProductionNoticeRecord,
+  formulation?: Formulation | null,
+  floorFields?: FloorSignOffFields
+) {
   const activeRows = (notice.ingredients_snapshot || []).filter((r) => r.changeStatus !== 'removed');
   const removedRows = (notice.ingredients_snapshot || []).filter((r) => r.changeStatus === 'removed');
   const perMixTotal = activeRows.reduce((s, r) => s + Number(r.baseQty || 0), 0) || 1000;
@@ -195,13 +206,13 @@ export function printProductionNoticeWindow(notice: ProductionNoticeRecord, form
   <div class="floor-footer">
     <div>
       <div class="line-item">Finished Product: <span class="line-blank">${notice.formulation_code} — ${notice.formulation_name}</span></div>
-      <div class="line-item">Bagged Off: <span class="line-blank"></span></div>
-      <div class="line-item">Produced by: <span class="line-blank"></span></div>
-      <div class="line-item">Batch Number: <span class="line-blank"></span></div>
+      <div class="line-item">Bagged Off: <span class="line-blank">${floorFields?.baggedOff || ''}</span></div>
+      <div class="line-item">Produced by: <span class="line-blank">${floorFields?.producedBy || ''}</span></div>
+      <div class="line-item">Batch Number: <span class="line-blank">${floorFields?.batchNumber || ''}</span></div>
       <div class="line-item">Signature: <span class="line-blank"></span></div>
     </div>
     <div style="text-align:right;font-size:11px;color:#475569;">
-      <div class="line-item" style="color:#0f172a;font-size:12px;">MFP / Order No: <span class="line-blank" style="min-width:160px;">${notice.verification_notes ? notice.verification_notes.replace(/^Completed on\s+/i, '') : ''}</span></div>
+      <div class="line-item" style="color:#0f172a;font-size:12px;">MFP / Order No: <span class="line-blank" style="min-width:160px;">${floorFields?.mfpNumber || (notice.verification_notes ? notice.verification_notes.replace(/^Completed on\s+/i, '') : '')}</span></div>
       <div>Issued By (Finance / MD): <strong>${notice.issued_by_name || 'Finance / MD'}</strong></div>
       <div style="margin-top:4px;">Serial: <strong>${notice.serial_number}</strong> · Issued: ${issueDate.toLocaleString()}</div>
       ${formulation ? `<div style="margin-top:4px;">Target Spec: CP ${formulation.target_protein}% · Fat ${formulation.target_fat}%</div>` : ''}
@@ -251,6 +262,10 @@ export default function ProductionNoticeModal({
   const [changeSummary, setChangeSummary] = useState('');
   const [notes, setNotes] = useState(formulation.description || '');
   const [checkedMixes, setCheckedMixes] = useState<Record<number, boolean>>({});
+  const [baggedOff, setBaggedOff] = useState('');
+  const [producedBy, setProducedBy] = useState('');
+  const [batchNumber, setBatchNumber] = useState('');
+  const [mfpNumber, setMfpNumber] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -436,7 +451,12 @@ export default function ProductionNoticeModal({
       if (error) throw error;
       toast.success(`Issued Production Notice ${serialNumber}`);
       onNoticeIssued?.();
-      printProductionNoticeWindow(inserted as ProductionNoticeRecord, formulation);
+      printProductionNoticeWindow(inserted as ProductionNoticeRecord, formulation, {
+        baggedOff: baggedOff.trim(),
+        producedBy: producedBy.trim(),
+        batchNumber: batchNumber.trim(),
+        mfpNumber: mfpNumber.trim(),
+      });
       onClose();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to issue Production Notice');
@@ -474,214 +494,325 @@ export default function ProductionNoticeModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-50/60">
-          {/* Ultra-Compact Single-Row Controls Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Batch (kg):</span>
-              <input
-                type="number"
-                min={1}
-                step="any"
-                value={targetBatchQty}
-                onChange={(e) => scaleBatch(Number(e.target.value) || 0)}
-                className="w-24 rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs font-extrabold text-slate-900 focus:border-teal-600 focus:outline-none"
-              />
-              <div className="flex flex-wrap items-center gap-1">
-                {PRESET_BATCHES.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => scaleBatch(q)}
-                    className={`rounded px-2 py-1 text-[11px] font-bold transition-colors ${targetBatchQty === q ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
-                  >
-                    {q / STANDARD_MIX_KG}×
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => scaleBatch(STANDARD_MIX_KG)}
-                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
-                  title="Reset to 1,000 kg (1 Mix)"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                </button>
-              </div>
-            </div>
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-100/70">
+          {/* Smart Controls Strip */}
+          {(() => {
+            const bagMatch = String(formulation.name || '').match(/(\d+)\s*kg/i) || String(formulation.code || '').match(/(\d+)$/);
+            const inferredBagKg = bagMatch ? Math.max(1, Number(bagMatch[1])) : 50;
+            const estBags = Math.round((targetBatchQty / inferredBagKg) * 10) / 10;
+            const completedMixCount = Array.from({ length: activeMixCols }, (_, i) => Boolean(checkedMixes[i])).filter(Boolean).length;
+            return (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-2xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Target Batch</span>
+                    <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white">
+                      <button
+                        type="button"
+                        onClick={() => scaleBatch(Math.max(STANDARD_MIX_KG, targetBatchQty - STANDARD_MIX_KG))}
+                        className="px-2.5 py-1 text-xs font-extrabold text-slate-600 hover:bg-slate-100"
+                        title="Minus 1 Mix (-1,000 kg)"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={1}
+                        step="any"
+                        value={targetBatchQty}
+                        onChange={(e) => scaleBatch(Number(e.target.value) || 0)}
+                        className="w-20 border-x border-slate-200 px-2 py-1 text-center font-mono text-xs font-extrabold text-slate-900 focus:bg-teal-50/40 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => scaleBatch(targetBatchQty + STANDARD_MIX_KG)}
+                        className="px-2.5 py-1 text-xs font-extrabold text-slate-600 hover:bg-slate-100"
+                        title="Plus 1 Mix (+1,000 kg)"
+                      >
+                        +
+                      </button>
+                    </div>
+                    <span className="text-xs font-semibold text-slate-500">kg</span>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50/80 px-2.5 py-1 text-[11px] font-bold text-amber-900 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isFormulaChanged}
-                  onChange={(e) => setIsFormulaChanged(e.target.checked)}
-                  className="rounded text-amber-600"
-                />
-                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-                Formula Changed
-              </label>
-              {isFormulaChanged && (
-                <input
-                  type="text"
-                  value={changeSummary}
-                  onChange={(e) => setChangeSummary(e.target.value)}
-                  placeholder="Change reason..."
-                  className="w-44 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs text-slate-800 focus:border-amber-500 focus:outline-none"
-                />
-              )}
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Floor notes (optional)..."
-                className="w-44 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 focus:border-teal-600 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {/* Exact Single-Page Fit Specification Sheet (Zero Horizontal Scroll) */}
-          <div className="rounded-lg border border-slate-300 bg-white p-3 shadow-2xs">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2 mb-2 text-xs">
-              <div className="flex items-center gap-3">
-                <span className="font-extrabold uppercase tracking-wider text-slate-800">SPECIFICATION</span>
-                <span className="font-mono font-bold text-slate-600">{specDateLabel}</span>
-                <span className="text-slate-400">·</span>
-                <span className="font-semibold text-slate-700">{fullDayLabel}</span>
-              </div>
-              <span className="font-mono text-[11px] font-bold text-teal-800">
-                1 Mix = 1,000 kg · Total: {targetBatchQty.toLocaleString()} kg ({mixCountDisplay} Mix{mixCountDisplay === 1 ? '' : 'es'})
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full table-fixed border-collapse text-[11px]">
-                <thead>
-                  <tr className="bg-slate-200/90 text-[10px] font-extrabold text-slate-800">
-                    <th className="border border-slate-400 px-1.5 py-1.5 text-left w-[74px]">Code</th>
-                    <th className="border border-slate-400 px-2 py-1.5 text-left w-[190px]">INGREDIENT</th>
-                    <th className="border border-slate-400 px-1.5 py-1.5 text-right w-[68px]">KG/Mix</th>
-                    {Array.from({ length: 15 }, (_, i) => {
-                      const isActive = i < activeMixCols;
-                      return (
-                        <th
-                          key={i}
-                          className={`border border-slate-400 px-0.5 py-1.5 text-center w-[28px] font-mono ${
-                            isActive ? 'bg-teal-100 text-teal-950' : 'bg-slate-100 text-slate-400'
+                    <div className="flex items-center gap-1 pl-1">
+                      {PRESET_BATCHES.map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => scaleBatch(q)}
+                          className={`rounded-md px-2 py-1 text-[11px] font-bold transition-all ${
+                            targetBatchQty === q
+                              ? 'bg-[#0a1829] text-white shadow-2xs'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                           }`}
                         >
-                          {i === 0 ? 'M1' : i + 1}
-                        </th>
-                      );
-                    })}
-                    <th className="border border-slate-400 px-1.5 py-1.5 text-right w-[88px]">Totals (kg)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r, idx) => (
-                    <tr key={r.raw_material_id} className={r.isPremix ? 'bg-amber-50/40' : 'hover:bg-slate-50/70'}>
-                      <td className="border border-slate-300 px-1.5 py-1 font-mono text-[10px] text-slate-600 truncate">{r.code}</td>
-                      <td className="border border-slate-300 px-2 py-1 font-semibold text-slate-900 truncate" title={r.name}>
-                        <span>{r.name}</span>
-                        {r.changeStatus === 'added' && (
-                          <span className="ml-1 rounded bg-emerald-100 px-1 py-0.2 text-[9px] font-extrabold text-emerald-800">NEW</span>
-                        )}
-                        {r.changeStatus === 'modified' && (
-                          <span className="ml-1 rounded bg-amber-100 px-1 py-0.2 text-[9px] font-extrabold text-amber-800">CHG</span>
-                        )}
-                      </td>
-                      <td className="border border-slate-300 px-1.5 py-1 text-right font-mono font-bold text-slate-800">
-                        {Number(r.baseQty.toFixed(3))}
-                      </td>
-                      {Array.from({ length: 15 }, (_, i) => {
-                        const isActive = i < activeMixCols;
-                        return (
-                          <td
-                            key={i}
-                            className={`border border-slate-300 text-center align-middle ${
-                              isActive ? 'bg-white' : 'bg-slate-50/60'
-                            }`}
-                          >
-                            {isActive && <span className="inline-block h-2.5 w-2.5 rounded-[1px] border border-slate-400" />}
+                          {q / STANDARD_MIX_KG}×
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          scaleBatch(STANDARD_MIX_KG);
+                          setCheckedMixes({});
+                        }}
+                        className="inline-flex items-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                        title="Reset to 1,000 kg (1 Mix)"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 font-mono text-[11px] font-bold text-teal-800">
+                      ≈ {estBags.toLocaleString()} × {inferredBagKg}kg bags
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-colors ${
+                      isFormulaChanged ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                    }`}>
+                      <input
+                        type="checkbox"
+                        checked={isFormulaChanged}
+                        onChange={(e) => setIsFormulaChanged(e.target.checked)}
+                        className="rounded text-amber-600"
+                      />
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                      Formula Changed
+                    </label>
+                    {isFormulaChanged && (
+                      <input
+                        type="text"
+                        value={changeSummary}
+                        onChange={(e) => setChangeSummary(e.target.value)}
+                        placeholder="Change reason..."
+                        className="w-40 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs text-slate-800 focus:border-amber-500 focus:outline-none"
+                      />
+                    )}
+                    <input
+                      type="text"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Floor notes (optional)..."
+                      className="w-40 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 focus:border-teal-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Modern Specification Sheet Card */}
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                  {/* Specification Title Strip */}
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="rounded bg-[#0a1829] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                        Specification
+                      </span>
+                      <span className="font-mono text-xs font-bold text-slate-700">{specDateLabel}</span>
+                      <span className="text-slate-300">|</span>
+                      <span className="text-xs font-semibold text-slate-600">{fullDayLabel}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono font-bold text-slate-700">
+                        1 Mix = 1,000 kg
+                      </span>
+                      <span className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-mono font-bold text-emerald-800">
+                        {completedMixCount} / {activeMixCols} Mix{activeMixCols === 1 ? '' : 'es'} Ticked
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Interactive Specification Grid (Mix 1–15) */}
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="w-full table-fixed border-collapse text-[11px]">
+                      <thead>
+                        <tr className="bg-slate-100 text-[10px] font-extrabold uppercase tracking-wider text-slate-600">
+                          <th className="border-b border-r border-slate-200 px-2 py-2 text-left w-[74px]">Code</th>
+                          <th className="border-b border-r border-slate-200 px-2.5 py-2 text-left w-[195px]">Ingredient</th>
+                          <th className="border-b border-r border-slate-200 px-2 py-2 text-right w-[70px]">KG/Mix</th>
+                          {Array.from({ length: 15 }, (_, i) => {
+                            const isActive = i < activeMixCols;
+                            const isDone = Boolean(checkedMixes[i]);
+                            return (
+                              <th
+                                key={i}
+                                onClick={() => isActive && setCheckedMixes((prev) => ({ ...prev, [i]: !prev[i] }))}
+                                className={`border-b border-r border-slate-200 px-0.5 py-2 text-center w-[28px] font-mono select-none transition-colors ${
+                                  isActive
+                                    ? isDone
+                                      ? 'cursor-pointer bg-emerald-600 text-white'
+                                      : 'cursor-pointer bg-teal-50 text-teal-900 hover:bg-teal-100'
+                                    : 'bg-slate-50 text-slate-300'
+                                }`}
+                                title={isActive ? `Click to toggle Mix ${i + 1} completed` : undefined}
+                              >
+                                {i === 0 ? 'M1' : i + 1}
+                              </th>
+                            );
+                          })}
+                          <th className="border-b border-slate-200 px-2 py-2 text-right w-[90px] bg-slate-100">Totals (kg)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {rows.map((r, idx) => (
+                          <tr key={r.raw_material_id} className={r.isPremix ? 'bg-amber-50/35 hover:bg-amber-50/60' : 'odd:bg-white even:bg-slate-50/40 hover:bg-teal-50/20'}>
+                            <td className="border-r border-slate-200 px-2 py-1.5 font-mono text-[10px] font-semibold text-slate-500 truncate">{r.code}</td>
+                            <td className="border-r border-slate-200 px-2.5 py-1.5 font-semibold text-slate-900 truncate" title={r.name}>
+                              <span>{r.name}</span>
+                              {r.changeStatus === 'added' && (
+                                <span className="ml-1.5 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-extrabold text-emerald-800">NEW</span>
+                              )}
+                              {r.changeStatus === 'modified' && (
+                                <span className="ml-1.5 rounded bg-amber-100 px-1 py-0.5 text-[9px] font-extrabold text-amber-800">CHG</span>
+                              )}
+                            </td>
+                            <td className="border-r border-slate-200 px-2 py-1.5 text-right font-mono font-bold text-slate-700">
+                              {Number(r.baseQty.toFixed(3))}
+                            </td>
+                            {Array.from({ length: 15 }, (_, i) => {
+                              const isActive = i < activeMixCols;
+                              const isDone = Boolean(checkedMixes[i]);
+                              return (
+                                <td
+                                  key={i}
+                                  onClick={() => isActive && setCheckedMixes((prev) => ({ ...prev, [i]: !prev[i] }))}
+                                  className={`border-r border-slate-200 text-center align-middle transition-colors ${
+                                    isActive
+                                      ? isDone
+                                        ? 'cursor-pointer bg-emerald-50/80 text-emerald-700 font-black'
+                                        : 'cursor-pointer bg-white hover:bg-teal-50/40'
+                                      : 'bg-slate-50/70'
+                                  }`}
+                                >
+                                  {isActive && (
+                                    isDone
+                                      ? <span className="text-[11px] font-black text-emerald-600">✓</span>
+                                      : <span className="inline-block h-3 w-3 rounded-[2px] border border-slate-300" />
+                                  )}
+                                </td>
+                              );
+                            })}
+                            <td className="px-1.5 py-1 text-right bg-slate-50/60">
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.001"
+                                value={Number(r.qty.toFixed(3))}
+                                onChange={(e) => updateRowQty(idx, Number(e.target.value) || 0)}
+                                className="w-full rounded border border-transparent bg-transparent px-1.5 py-0.5 text-right font-mono text-[11px] font-extrabold text-slate-900 hover:border-slate-300 hover:bg-white focus:border-teal-600 focus:bg-white focus:outline-none"
+                              />
+                            </td>
+                          </tr>
+                        ))}
+
+                        {/* TOTAL Row */}
+                        <tr className="border-t-2 border-slate-800 bg-slate-100 font-mono font-extrabold text-slate-900">
+                          <td colSpan={2} className="border-r border-slate-300 px-2.5 py-2 uppercase tracking-wide">TOTAL</td>
+                          <td className="border-r border-slate-300 px-2 py-2 text-right">
+                            {rows.reduce((s, r) => s + r.baseQty, 0).toFixed(2)}
                           </td>
-                        );
-                      })}
-                      <td className="border border-slate-300 px-1 py-0.5 text-right bg-slate-50/80">
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.001"
-                          value={Number(r.qty.toFixed(3))}
-                          onChange={(e) => updateRowQty(idx, Number(e.target.value) || 0)}
-                          className="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] font-extrabold text-slate-900 focus:border-teal-600 focus:outline-none"
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                          {Array.from({ length: 15 }, (_, i) => (
+                            <td key={i} className={`border-r border-slate-300 ${i < activeMixCols && checkedMixes[i] ? 'bg-emerald-100/60' : ''}`} />
+                          ))}
+                          <td className="px-2 py-2 text-right text-teal-800">
+                            {totals.totalQty.toLocaleString(undefined, { maximumFractionDigits: 3 })}
+                          </td>
+                        </tr>
 
-                  {/* TOTAL Row */}
-                  <tr className="bg-slate-100 font-mono font-extrabold text-slate-900">
-                    <td colSpan={2} className="border-2 border-slate-800 px-2 py-1.5 uppercase">TOTAL</td>
-                    <td className="border-2 border-slate-800 px-1.5 py-1.5 text-right">
-                      {rows.reduce((s, r) => s + r.baseQty, 0).toFixed(2)}
-                    </td>
-                    {Array.from({ length: 15 }, (_, i) => (
-                      <td key={i} className="border-2 border-slate-800" />
-                    ))}
-                    <td className="border-2 border-slate-800 px-1.5 py-1.5 text-right text-teal-800">
-                      {totals.totalQty.toLocaleString(undefined, { maximumFractionDigits: 3 })}
-                    </td>
-                  </tr>
+                        {/* Interactive BATCH COMPLETED Tick Row */}
+                        <tr className="border-t border-slate-300 bg-amber-50/80 font-bold text-slate-900">
+                          <td colSpan={3} className="border-r border-slate-300 px-2.5 py-2 text-[10px] uppercase tracking-wider text-amber-950">
+                            BATCH COMPLETED (CLICK TO TICK)
+                          </td>
+                          {Array.from({ length: 15 }, (_, i) => {
+                            const isActive = i < activeMixCols;
+                            const isChecked = Boolean(checkedMixes[i]);
+                            return (
+                              <td
+                                key={i}
+                                className={`border-r border-slate-300 text-center align-middle ${
+                                  isActive ? (isChecked ? 'bg-emerald-50' : 'bg-amber-50/90') : 'bg-slate-100/70'
+                                }`}
+                              >
+                                {isActive && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCheckedMixes((prev) => ({ ...prev, [i]: !prev[i] }))}
+                                    className={`inline-flex h-4 w-4 items-center justify-center rounded border-2 text-[10px] font-black transition-all ${
+                                      isChecked
+                                        ? 'border-emerald-700 bg-emerald-600 text-white scale-105'
+                                        : 'border-slate-700 bg-white text-transparent hover:border-teal-600'
+                                    }`}
+                                    title={`Mark Mix ${i + 1} completed`}
+                                  >
+                                    ✓
+                                  </button>
+                                )}
+                              </td>
+                            );
+                          })}
+                          <td className="px-2 py-1.5 text-center font-mono text-[10px] font-extrabold text-emerald-800">
+                            {completedMixCount}/{activeMixCols} done
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
 
-                  {/* Interactive BATCH COMPLETED Tick Row */}
-                  <tr className="bg-amber-50/90 font-bold text-slate-900">
-                    <td colSpan={3} className="border-2 border-slate-800 px-2 py-1.5 text-[10px] uppercase tracking-wider">
-                      BATCH COMPLETED (✓)
-                    </td>
-                    {Array.from({ length: 15 }, (_, i) => {
-                      const isActive = i < activeMixCols;
-                      const isChecked = Boolean(checkedMixes[i]);
-                      return (
-                        <td
-                          key={i}
-                          className={`border-2 border-slate-800 text-center align-middle ${
-                            isActive ? 'bg-amber-50' : 'bg-slate-100/70'
-                          }`}
-                        >
-                          {isActive && (
-                            <button
-                              type="button"
-                              onClick={() => setCheckedMixes((prev) => ({ ...prev, [i]: !prev[i] }))}
-                              className={`inline-flex h-4 w-4 items-center justify-center rounded-[2px] border-2 text-[10px] font-black transition-colors ${
-                                isChecked
-                                  ? 'border-emerald-700 bg-emerald-600 text-white'
-                                  : 'border-slate-800 bg-white text-transparent hover:border-teal-600'
-                              }`}
-                              title={`Mark Mix ${i + 1} completed`}
-                            >
-                              ✓
-                            </button>
-                          )}
-                        </td>
-                      );
-                    })}
-                    <td className="border-2 border-slate-800 px-1.5 py-1 text-center text-[10px] font-bold text-slate-700">
-                      {Object.values(checkedMixes).filter(Boolean).length}/{activeMixCols} done
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            {/* Compact Floor Sign-Off Strip */}
-            <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 border-t border-slate-200 pt-2 text-[11px] text-slate-600">
-              <div><span className="font-semibold text-slate-500">Product:</span> <strong className="text-slate-900">{formulation.code}</strong></div>
-              <div><span className="font-semibold text-slate-500">Bagged Off:</span> <span className="border-b border-dotted border-slate-400 inline-block w-16">&nbsp;</span></div>
-              <div><span className="font-semibold text-slate-500">Produced by:</span> <span className="border-b border-dotted border-slate-400 inline-block w-16">&nbsp;</span></div>
-              <div><span className="font-semibold text-slate-500">Batch No:</span> <span className="border-b border-dotted border-slate-400 inline-block w-16">&nbsp;</span></div>
-              <div><span className="font-semibold text-slate-500">MFP No:</span> <span className="border-b border-dotted border-slate-400 inline-block w-16">&nbsp;</span></div>
-              <div><span className="font-semibold text-slate-500">Signature:</span> <span className="border-b border-dotted border-slate-400 inline-block w-16">&nbsp;</span></div>
-            </div>
-          </div>
+                  {/* Compact Editable Floor Sign-Off Strip */}
+                  <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 border-t border-slate-200 pt-2.5 text-[11px] text-slate-600 items-center">
+                    <div className="truncate">
+                      <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">Product</span>
+                      <strong className="font-mono text-xs text-slate-900">{formulation.code}</strong>
+                    </div>
+                    <div>
+                      <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">Bagged Off</label>
+                      <input
+                        type="text"
+                        value={baggedOff}
+                        onChange={(e) => setBaggedOff(e.target.value)}
+                        placeholder={`${estBags}×${inferredBagKg}kg`}
+                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-slate-50/70 px-2 py-1 text-[11px] font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">Produced By</label>
+                      <input
+                        type="text"
+                        value={producedBy}
+                        onChange={(e) => setProducedBy(e.target.value)}
+                        placeholder="Operator name"
+                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-slate-50/70 px-2 py-1 text-[11px] font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">Batch No</label>
+                      <input
+                        type="text"
+                        value={batchNumber}
+                        onChange={(e) => setBatchNumber(e.target.value)}
+                        placeholder="Batch #"
+                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-slate-50/70 px-2 py-1 font-mono text-[11px] font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">MFP No</label>
+                      <input
+                        type="text"
+                        value={mfpNumber}
+                        onChange={(e) => setMfpNumber(e.target.value)}
+                        placeholder="e.g. MFP011116"
+                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-slate-50/70 px-2 py-1 font-mono text-[11px] font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">Signature</span>
+                      <span className="mt-2.5 block border-b border-dotted border-slate-400 text-[10px] text-slate-400">Sign on print</span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            );
+          })()}
         </div>
 
         <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-3.5">
