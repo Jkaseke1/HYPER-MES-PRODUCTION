@@ -172,6 +172,7 @@ export default function FormulationsPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [formulaStage, setFormulaStage] = useState<FormulaStage>('formula');
+  const [formulaSaveFeedback, setFormulaSaveFeedback] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [legacyBomNotice, setLegacyBomNotice] = useState<LegacyBomNotice | null>(null);
   const [selected, setSelected] = useState<Formulation | null>(null);
   const [detailIngs, setDetailIngs] = useState<FormulationIngredient[]>([]);
@@ -879,30 +880,102 @@ export default function FormulationsPage() {
     }
   };
 
-  const continueToBom = () => {
+  const continueToBom = async () => {
+    if (!form.name.trim() || !form.code.trim()) {
+      alert('Name and Code are required.');
+      return;
+    }
     const entered = ings.filter(i => i.raw_material_id);
     if (!formulaBatchSize || formulaBatchSize <= 0) {
-      alert('Enter a reference batch size before generating the BOM.');
+      alert('Enter a reference batch size before saving the formula.');
       return;
     }
     if (!entered.length || entered.some(i => !Number.isFinite(i.quantity) || i.quantity <= 0)) {
-      alert('Enter a positive quantity for every formula ingredient before generating the BOM.');
+      alert('Enter a positive quantity for every formula ingredient before saving the formula.');
       return;
     }
+
+    let preparedIngs: IngRow[];
     if (Math.abs(formulaIngredientTotal - formulaBatchSize) > 0.01) {
       if (!legacyBomNotice) {
-        alert(`The formula total must equal the reference batch size before generating the BOM. Current total: ${formulaIngredientTotal.toFixed(2)} kg; reference batch: ${formulaBatchSize.toFixed(2)} kg.`);
+        alert(`The formula total must equal the reference batch size before saving. Current total: ${formulaIngredientTotal.toFixed(2)} kg; reference batch: ${formulaBatchSize.toFixed(2)} kg.`);
         return;
       }
-      // Legacy BOMs may have been stored against the wrong batch size. Preserve
-      // their ingredient ratios, scale them to the corrected reference batch,
-      // and let Finance review the generated result before saving.
-      setIngs(recalculateFromFormula(ings, formulaBatchSize));
-      setFormulaStage('bom');
-      return;
+      preparedIngs = recalculateFromFormula(ings, formulaBatchSize);
+    } else {
+      preparedIngs = recalculatePercentages(ings, formulaBatchSize);
     }
-    setIngs(recalculatePercentages(ings, formulaBatchSize));
-    setFormulaStage('bom');
+    setIngs(preparedIngs);
+
+    // Persist the formula right on Stage 1 so it can be recalled via search immediately,
+    // show spinner -> "Formula saved", then advance to the BOM stage.
+    setSaving(true);
+    setFormulaSaveFeedback('saving');
+    try {
+      const validVariants = form.unit_size_variants
+        .map((variant, index) => index === 0 ? { ...variant, batch_size: formulaBatchSize } : variant)
+        .filter(v => v.size && v.batch_size > 0);
+
+      const sourceFormula = !editId && sourceFormulaId
+        ? formulations.find(f => f.id === sourceFormulaId)
+        : null;
+      const isNewProductFromTemplate = Boolean(
+        !editId && sourceFormula && form.code.trim().toUpperCase() !== String(sourceFormula.code || '').trim().toUpperCase()
+      );
+      const resolvedSourceId = editId || (isNewProductFromTemplate ? null : (sourceFormulaId || null));
+
+      const payload = {
+        ...form,
+        version: isNewProductFromTemplate ? 1 : form.version,
+        batch_unit: 'kg',
+        unit_size_variants: validVariants.length > 0 ? validVariants : null,
+        batch_size: formulaBatchSize,
+        target_protein: Number(form.target_protein) || 0,
+        target_fat: Number(form.target_fat) || 0,
+        target_fiber: Number(form.target_fiber) || 0,
+        target_moisture: Number(form.target_moisture) || 0,
+        updated_at: new Date().toISOString(),
+      };
+
+      const rows = [...preparedIngs, ...countedBomLines]
+        .filter(i => i.raw_material_id)
+        .map((i, idx) => ({
+          raw_material_id: i.raw_material_id,
+          quantity: i.quantity,
+          unit: i.unit,
+          percentage: countedBomLines.some(line => line.raw_material_id === i.raw_material_id)
+            ? 0
+            : Math.round((i.quantity / formulaBatchSize) * 100000000) / 1000000,
+          is_critical: i.is_critical,
+          notes: '',
+          sort_order: idx,
+        }));
+
+      const { data: saved, error } = await supabase.rpc('save_formula_revision', {
+        p_source_id: resolvedSourceId,
+        p_formula: payload,
+        p_bom: rows,
+      });
+      if (error) throw error;
+      const savedFormula = (Array.isArray(saved) ? saved[0] : saved) as Formulation;
+      if (!savedFormula?.id) throw new Error('Formula revision was not returned after save.');
+
+      setEditId(savedFormula.id);
+      setForm((prev) => ({ ...prev, version: savedFormula.version }));
+      setLegacyBomNotice(null);
+      void fetchFormulations();
+
+      setFormulaSaveFeedback('saved');
+      await new Promise((resolve) => window.setTimeout(resolve, 900));
+      setFormulaSaveFeedback('idle');
+      setFormulaStage('bom');
+    } catch (error: any) {
+      setFormulaSaveFeedback('idle');
+      console.error('Error saving formula on formula stage:', error);
+      alert(`Failed to save formula: ${error?.message || error}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
 
@@ -2147,12 +2220,39 @@ export default function FormulationsPage() {
           <button onClick={() => setEditOpen(false)} className="formula-editor-secondary-action px-3 py-2 text-sm font-medium text-slate-600 rounded-md hover:bg-slate-100">Cancel</button>
           {formulaStage === 'bom' && <button type="button" onClick={() => setFormulaStage('formula')} className="formula-editor-secondary-action px-3 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-md">Back to Formula</button>}
           {formulaStage === 'formula' ? (
-            <button type="button" onClick={continueToBom} disabled={saving || !form.name || !form.code} className="formula-editor-primary-action px-4 py-2 text-sm font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 disabled:opacity-50">{editId ? 'Recalculate BOM from Formula' : 'Generate BOM from Formula'}</button>
+            <button type="button" onClick={() => void continueToBom()} disabled={saving || !form.name || !form.code} className="formula-editor-primary-action inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 disabled:opacity-50">
+              {formulaSaveFeedback === 'saving' && <Loader2 className="h-4 w-4 animate-spin" />}
+              {formulaSaveFeedback === 'saved' && <CheckCircle2 className="h-4 w-4" />}
+              {formulaSaveFeedback === 'saving'
+                ? 'Saving Formula...'
+                : formulaSaveFeedback === 'saved'
+                  ? 'Formula Saved!'
+                  : editId ? 'Save Formula & Continue to BOM' : 'Save Formula & Generate BOM'}
+            </button>
           ) : (
             <button onClick={handleSave} disabled={saving || !form.name || !form.code} className="formula-editor-primary-action px-4 py-2 text-sm font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 disabled:opacity-50">{saving ? 'Saving...' : 'Generate & Save BOM'}</button>
           )}
         </div>
       }>
+        {formulaSaveFeedback !== 'idle' && (
+          <div className={`mb-4 flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-bold shadow-xs ${
+            formulaSaveFeedback === 'saved'
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+              : 'border-teal-300 bg-teal-50 text-teal-900'
+          }`}>
+            {formulaSaveFeedback === 'saving' ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin text-teal-600 shrink-0" />
+                <span>Saving formula specification...</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+                <span>Formula saved! Opening BOM section...</span>
+              </>
+            )}
+          </div>
+        )}
         <div className="formula-editor-stepper">
           <div className="formula-editor-stepper-copy">
             <p className="formula-editor-stepper-title">{formulaStage === 'formula' ? 'Build the formula specification' : 'Review the generated BOM'}</p>

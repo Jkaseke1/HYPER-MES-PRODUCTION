@@ -2958,11 +2958,11 @@ export default function ProductionOrdersPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl border border-slate-800 bg-[#0d2137] px-5 py-3.5 text-sm shadow-sm">
             <div className="flex items-center justify-between sm:block">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Planned Output</span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Actual Output</span>
               <strong className="text-base font-extrabold text-white font-mono tabular-nums">{Number(form.planned_qty || 0).toLocaleString()} kg</strong>
             </div>
             <div className="flex items-center justify-between sm:block sm:border-l sm:border-white/10 sm:pl-4">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Target Bags</span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Actual Bags</span>
               <strong className="text-base font-extrabold text-emerald-300 font-mono tabular-nums">{Math.ceil(Number(form.planned_qty || 0) / (parseInt(form.unit_size, 10) || 50) || 0).toLocaleString()} × {form.unit_size || 50} kg</strong>
             </div>
             <div className="flex items-center justify-between sm:block sm:border-l sm:border-white/10 sm:pl-4">
@@ -3053,7 +3053,7 @@ export default function ProductionOrdersPage() {
               </div>
 
               <div>
-                <label className={labelCls}>Planned Output (Bags) *</label>
+                <label className={labelCls}>Actual Output (Bags) *</label>
                 <div className="relative">
                   <input
                     type="number"
@@ -3287,7 +3287,7 @@ export default function ProductionOrdersPage() {
               <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                 <div className="flex items-center gap-2">
                   <Layers className="w-4 h-4 text-teal-600" />
-                  <h3 className="text-sm font-semibold text-slate-800">BOM Preview — Scaled to Planned Quantity</h3>
+                  <h3 className="text-sm font-semibold text-slate-800">BOM Preview — Scaled to Actual Quantity</h3>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -3318,7 +3318,7 @@ export default function ProductionOrdersPage() {
                         <th className="px-3 py-2 text-left font-medium text-slate-700">Ingredient Name</th>
                         <th className="px-3 py-2 text-right font-medium text-slate-700">BOM %</th>
                         <th className="px-3 py-2 text-right font-medium text-slate-700">Per Bag</th>
-                        <th className="px-3 py-2 text-right font-medium text-slate-700">Planned Quantity</th>
+                        <th className="px-3 py-2 text-right font-medium text-slate-700">Actual Quantity</th>
                         <th className="px-3 py-2 text-right font-medium text-slate-700">Unit Cost</th>
                         <th className="px-3 py-2 text-right font-medium text-slate-700">Cost / Bag</th>
                       </tr>
