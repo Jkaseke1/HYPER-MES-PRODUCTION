@@ -444,9 +444,15 @@ export default function ProductionNoticeModal({
 
   if (!open) return null;
 
+  const nowDate = new Date();
+  const specDateLabel = nowDate.toLocaleDateString('en-GB');
+  const fullDayLabel = nowDate.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+  const mixCountDisplay = Number((targetBatchQty / STANDARD_MIX_KG).toFixed(3));
+  const activeMixCols = Math.min(15, Math.max(1, Math.ceil(targetBatchQty / STANDARD_MIX_KG)));
+
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs" onClick={onClose}>
-      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-xs" onClick={onClose}>
+      <div className="flex max-h-[94vh] w-full max-w-[96vw] xl:max-w-[1340px] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-6 py-4 text-white">
           <div>
             <div className="flex items-center gap-2">
@@ -455,23 +461,24 @@ export default function ProductionNoticeModal({
               </span>
               <span className="text-xs text-teal-300 font-mono font-bold">{formulation.code} · v{formulation.version}</span>
             </div>
-            <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-white">{formulation.name}</h2>
-            <p className="text-xs text-slate-300">Production Notice Builder &amp; Print</p>
+            <h2 className="mt-1 text-xl sm:text-2xl font-extrabold tracking-tight text-white">{formulation.name}</h2>
+            <p className="text-xs text-slate-300">Production Specification Sheet · 1 Standard Mix = 1,000 kg</p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg bg-white/10 p-1.5 hover:bg-rose-500/80">
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
-          <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 md:grid-cols-3">
-            <div>
+        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-slate-50/50">
+          {/* Compact Controls Bar */}
+          <div className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-12 shadow-2xs">
+            <div className="lg:col-span-5">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   Target Batch Qty (kg)
                 </label>
-                <span className="rounded-full bg-teal-100 px-2 py-0.5 font-mono text-[11px] font-extrabold text-teal-800">
-                  {Number((targetBatchQty / STANDARD_MIX_KG).toFixed(3))} Mix{targetBatchQty / STANDARD_MIX_KG === 1 ? '' : 'es'}
+                <span className="rounded-full bg-teal-100 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-teal-800">
+                  {mixCountDisplay} Mix{mixCountDisplay === 1 ? '' : 'es'}
                 </span>
               </div>
               <input
@@ -480,7 +487,7 @@ export default function ProductionNoticeModal({
                 step="any"
                 value={targetBatchQty}
                 onChange={(e) => scaleBatch(Number(e.target.value) || 0)}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900"
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
               />
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {PRESET_BATCHES.map((q) => (
@@ -488,7 +495,7 @@ export default function ProductionNoticeModal({
                     key={q}
                     type="button"
                     onClick={() => scaleBatch(q)}
-                    className={`rounded-md px-2 py-1 text-[11px] font-bold ${targetBatchQty === q ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'}`}
+                    className={`rounded-md px-2 py-1 text-[11px] font-bold transition-colors ${targetBatchQty === q ? 'bg-slate-900 text-white' : 'bg-slate-50 border border-slate-200 text-slate-600 hover:bg-slate-100'}`}
                   >
                     {q.toLocaleString()} ({q / STANDARD_MIX_KG}×)
                   </button>
@@ -498,112 +505,204 @@ export default function ProductionNoticeModal({
                   onClick={() => scaleBatch(STANDARD_MIX_KG)}
                   className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
                 >
-                  <RotateCcw className="h-3 w-3" /> 1,000 kg
+                  <RotateCcw className="h-3 w-3" /> Reset
                 </button>
               </div>
             </div>
 
-            <div className="md:col-span-2 space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isFormulaChanged}
-                    onChange={(e) => setIsFormulaChanged(e.target.checked)}
-                    className="rounded text-amber-600"
-                  />
-                  <AlertTriangle className="h-4 w-4 text-amber-600" />
-                  Flag as &ldquo;Formula Changed&rdquo; on printed notice
-                </label>
-                <span className="font-mono text-xs font-bold text-teal-700">
-                  Est. Batch Cost: ${totals.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
+            <div className="lg:col-span-7 space-y-2">
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isFormulaChanged}
+                  onChange={(e) => setIsFormulaChanged(e.target.checked)}
+                  className="rounded text-amber-600"
+                />
+                <AlertTriangle className="h-4 w-4 text-amber-600" />
+                Flag as &ldquo;Formula Changed&rdquo; on printed specification sheet
+              </label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={changeSummary}
+                  onChange={(e) => setChangeSummary(e.target.value)}
+                  placeholder="Formula change summary (optional)..."
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-teal-600 focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Mill floor notes (optional)..."
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-teal-600 focus:outline-none"
+                />
               </div>
-              <input
-                type="text"
-                value={changeSummary}
-                onChange={(e) => setChangeSummary(e.target.value)}
-                placeholder="Reason / summary of formula change (printed on notice alert banner)..."
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800"
-              />
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Mill floor production notes (optional)..."
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800"
-              />
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-3 py-2 text-left">Material</th>
-                  <th className="px-2 py-2 text-center">Type</th>
-                  <th className="px-3 py-2 text-right">1,000kg Mix</th>
-                  <th className="px-3 py-2 text-center">Mixes ({Math.min(15, Math.max(1, Math.ceil(targetBatchQty / STANDARD_MIX_KG)))})</th>
-                  <th className="px-3 py-2 text-right">Total Qty (kg)</th>
-                  <th className="px-3 py-2 text-right">%</th>
-                  <th className="px-3 py-2 text-right">Cost ($)</th>
-                  <th className="px-3 py-2 text-center">Flag</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {rows.map((r, idx) => {
-                  const activeMixes = Math.min(15, Math.max(1, Math.ceil(targetBatchQty / STANDARD_MIX_KG)));
-                  return (
-                  <tr key={r.raw_material_id} className={r.isPremix ? 'bg-amber-50/40' : ''}>
-                    <td className="px-3 py-2">
-                      <span className="font-semibold text-slate-900">{r.name}</span>
-                      <span className="ml-2 font-mono text-[10px] text-slate-400">{r.code}</span>
-                    </td>
-                    <td className="px-2 py-2 text-center font-mono font-bold text-slate-600">{r.typeCode}</td>
-                    <td className="px-3 py-2 text-right font-mono font-bold text-slate-700">
-                      {Number(r.baseQty.toFixed(3)).toLocaleString()} kg
-                    </td>
-                    <td className="px-3 py-2 text-center">
-                      <div className="inline-flex items-center gap-1">
-                        {Array.from({ length: Math.min(activeMixes, 6) }, (_, i) => (
-                          <span key={i} className="inline-block h-3.5 w-3.5 rounded-[2px] border border-slate-400 bg-white" title={`Mix ${i + 1}`} />
-                        ))}
-                        {activeMixes > 6 && <span className="text-[10px] font-bold text-slate-500">+{activeMixes - 6}</span>}
-                      </div>
-                    </td>
-                    <td className="px-3 py-1.5 text-right">
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.001"
-                        value={Number(r.qty.toFixed(3))}
-                        onChange={(e) => updateRowQty(idx, Number(e.target.value) || 0)}
-                        className="w-28 rounded border border-slate-300 px-2 py-1 text-right font-mono font-bold text-slate-900"
-                      />
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono text-slate-600">{r.pct.toFixed(2)}%</td>
-                    <td className="px-3 py-2 text-right font-mono text-slate-700">${(r.qty * r.unitCost).toFixed(2)}</td>
-                    <td className="px-3 py-2 text-center">
-                      {r.changeStatus === 'added' && <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">NEW</span>}
-                      {r.changeStatus === 'modified' && <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">CHANGED</span>}
-                      {r.changeStatus === 'unchanged' && <span className="text-slate-400">—</span>}
+          {/* Exact Manual Specification Sheet Layout (On Screen + Print 1:1) */}
+          <div className="rounded-xl border-2 border-slate-300 bg-white p-4 shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
+                <tbody>
+                  <tr className="bg-slate-100 font-bold text-slate-800">
+                    <td colSpan={2} className="border border-slate-400 px-2.5 py-1.5 uppercase tracking-wide">SPECIFICATION</td>
+                    <td className="border border-slate-400 px-2 py-1.5 text-center font-mono">{specDateLabel}</td>
+                    {Array.from({ length: 15 }, (_, i) => (
+                      <td key={i} className="border border-slate-400" />
+                    ))}
+                    <td className="border border-slate-400 px-2 py-1.5 text-right font-mono text-[11px] text-teal-800">
+                      {mixCountDisplay} Mix{mixCountDisplay === 1 ? '' : 'es'}
                     </td>
                   </tr>
-                  );
-                })}
-                <tr className="border-t-2 border-slate-300 bg-slate-50 font-mono font-extrabold text-slate-900">
-                  <td colSpan={2} className="px-3 py-2">TOTAL (1 Standard Mix = 1,000 kg)</td>
-                  <td className="px-3 py-2 text-right">{rows.reduce((s, r) => s + r.baseQty, 0).toFixed(2)} kg</td>
-                  <td className="px-3 py-2 text-center text-[10px] font-bold text-teal-700">
-                    {Number((targetBatchQty / STANDARD_MIX_KG).toFixed(3))} Mix{targetBatchQty / STANDARD_MIX_KG === 1 ? '' : 'es'} · Tick on print
-                  </td>
-                  <td className="px-3 py-2 text-right">{totals.totalQty.toLocaleString(undefined, { maximumFractionDigits: 3 })} kg</td>
-                  <td className="px-3 py-2 text-right">100.00%</td>
-                  <td className="px-3 py-2 text-right text-teal-700">${totals.totalCost.toFixed(2)}</td>
-                  <td className="px-3 py-2 text-center">—</td>
-                </tr>
-              </tbody>
-            </table>
+                  <tr className="font-extrabold text-slate-900">
+                    <td colSpan={2} className="border border-slate-400 px-2.5 py-1.5 text-sm">
+                      {formulation.code} — {formulation.name}
+                    </td>
+                    <td className="border border-slate-400 px-2 py-1.5 text-right font-mono text-[11px]">1,000 kg / Mix</td>
+                    {Array.from({ length: 15 }, (_, i) => (
+                      <td key={i} className="border border-slate-400" />
+                    ))}
+                    <td className="border border-slate-400 px-2 py-1.5 text-right font-mono">
+                      {targetBatchQty.toLocaleString()} kg
+                    </td>
+                  </tr>
+                  <tr className="bg-slate-50 font-semibold text-slate-700">
+                    <td colSpan={2} className="border border-slate-400 px-2.5 py-1.5">{fullDayLabel}</td>
+                    <td className="border border-slate-400 px-2 py-1.5 text-center font-mono text-[10px] text-slate-500">v{formulation.version}</td>
+                    {Array.from({ length: 15 }, (_, i) => (
+                      <td key={i} className="border border-slate-400" />
+                    ))}
+                    <td className="border border-slate-400 px-2 py-1.5 text-right font-mono text-[10px] text-slate-500">
+                      PN-{nowDate.getFullYear()}-XXXX
+                    </td>
+                  </tr>
+                </tbody>
+                <thead>
+                  <tr className="bg-slate-200/90 text-[11px] font-extrabold text-slate-800">
+                    <th className="border border-slate-500 px-2 py-2 text-left w-20">Code</th>
+                    <th className="border border-slate-500 px-2.5 py-2 text-left min-w-[180px]">INGREDIENT</th>
+                    <th className="border border-slate-500 px-2 py-2 text-right w-20">KG</th>
+                    {Array.from({ length: 15 }, (_, i) => {
+                      const isActive = i < activeMixCols;
+                      return (
+                        <th
+                          key={i}
+                          className={`border border-slate-500 px-1 py-2 text-center w-8 font-mono ${
+                            isActive ? 'bg-teal-100/80 text-teal-950' : 'bg-slate-100 text-slate-400'
+                          }`}
+                        >
+                          {i === 0 ? 'Mix 1' : i + 1}
+                        </th>
+                      );
+                    })}
+                    <th className="border border-slate-500 px-2 py-2 text-right w-28">Totals</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r, idx) => (
+                    <tr key={r.raw_material_id} className={r.isPremix ? 'bg-amber-50/40' : 'hover:bg-slate-50/60'}>
+                      <td className="border border-slate-400 px-2 py-1.5 font-mono text-[11px] text-slate-600">{r.code}</td>
+                      <td className="border border-slate-400 px-2.5 py-1.5 font-semibold text-slate-900">
+                        <span>{r.name}</span>
+                        {r.changeStatus === 'added' && (
+                          <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-800">NEW</span>
+                        )}
+                        {r.changeStatus === 'modified' && (
+                          <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-800">CHG</span>
+                        )}
+                      </td>
+                      <td className="border border-slate-400 px-2 py-1.5 text-right font-mono font-bold text-slate-800">
+                        {Number(r.baseQty.toFixed(3))}
+                      </td>
+                      {Array.from({ length: 15 }, (_, i) => {
+                        const isActive = i < activeMixCols;
+                        return (
+                          <td
+                            key={i}
+                            className={`border border-slate-400 text-center align-middle ${
+                              isActive ? 'bg-white' : 'bg-slate-50/70'
+                            }`}
+                          >
+                            {isActive && (
+                              <span className="inline-block h-3 w-3 rounded-[2px] border border-slate-400" />
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className="border border-slate-400 px-1.5 py-1 text-right bg-slate-50/80">
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.001"
+                          value={Number(r.qty.toFixed(3))}
+                          onChange={(e) => updateRowQty(idx, Number(e.target.value) || 0)}
+                          className="w-24 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs font-extrabold text-slate-900 focus:border-teal-600 focus:outline-none"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+
+                  {/* TOTAL Row */}
+                  <tr className="bg-slate-100 font-mono font-extrabold text-slate-900">
+                    <td colSpan={2} className="border-2 border-slate-800 px-2.5 py-2 uppercase">TOTAL</td>
+                    <td className="border-2 border-slate-800 px-2 py-2 text-right">
+                      {rows.reduce((s, r) => s + r.baseQty, 0).toFixed(2)}
+                    </td>
+                    {Array.from({ length: 15 }, (_, i) => (
+                      <td key={i} className="border-2 border-slate-800" />
+                    ))}
+                    <td className="border-2 border-slate-800 px-2 py-2 text-right text-teal-800">
+                      {totals.totalQty.toLocaleString(undefined, { maximumFractionDigits: 3 })}
+                    </td>
+                  </tr>
+
+                  {/* BATCH COMPLETED Tick Row */}
+                  <tr className="bg-amber-50/90 font-bold text-slate-900">
+                    <td colSpan={3} className="border-2 border-slate-800 px-2.5 py-2 text-[11px] uppercase tracking-wider">
+                      BATCH COMPLETED (✓)
+                    </td>
+                    {Array.from({ length: 15 }, (_, i) => {
+                      const isActive = i < activeMixCols;
+                      return (
+                        <td
+                          key={i}
+                          className={`border-2 border-slate-800 text-center align-middle ${
+                            isActive ? 'bg-amber-50' : 'bg-slate-100/70'
+                          }`}
+                        >
+                          {isActive && (
+                            <span className="inline-block h-4 w-4 rounded-[2px] border-2 border-slate-800 bg-white" />
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="border-2 border-slate-800 px-2 py-2 text-center text-[10px] font-semibold text-slate-600">
+                      Tick each mix
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Floor Sign-Off Footer Preview */}
+            <div className="mt-4 grid gap-4 pt-2 sm:grid-cols-2 text-xs text-slate-700">
+              <div className="space-y-1.5">
+                <div>Finished Product: <span className="inline-block min-w-[200px] border-b border-dotted border-slate-500 font-bold text-slate-900">{formulation.code} — {formulation.name}</span></div>
+                <div>Bagged Off: <span className="inline-block min-w-[200px] border-b border-dotted border-slate-500">&nbsp;</span></div>
+                <div>Produced by: <span className="inline-block min-w-[200px] border-b border-dotted border-slate-500">&nbsp;</span></div>
+                <div>Batch Number: <span className="inline-block min-w-[200px] border-b border-dotted border-slate-500">&nbsp;</span></div>
+                <div>Signature: <span className="inline-block min-w-[200px] border-b border-dotted border-slate-500">&nbsp;</span></div>
+              </div>
+              <div className="flex flex-col justify-between sm:items-end text-slate-500">
+                <div className="text-slate-800 font-semibold">
+                  MFP / Order No: <span className="inline-block min-w-[140px] border-b border-dotted border-slate-500">&nbsp;</span>
+                </div>
+                <div className="text-[11px]">
+                  Issued By: <strong className="text-slate-700">{issuedByName}</strong>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
