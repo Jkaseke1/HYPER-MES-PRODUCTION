@@ -50,9 +50,19 @@ function nativeBody(order, expected, units, itemCode) {
     throw new Error('Native UAT manufacturing requires the dedicated test item or an exact authorized BSG50/MFP010447 order.');
   }
   const rawMfgDate = order?.planned_start ? String(order.planned_start).slice(0, 10) : '';
-  const transactionDate = /^\d{4}-\d{2}-\d{2}$/.test(rawMfgDate)
-    ? rawMfgDate
-    : new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Harare' });
+  const harareParts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Harare',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date());
+  const p = Object.fromEntries(harareParts.map((part) => [part.type, part.value]));
+  const datePart = /^\d{4}-\d{2}-\d{2}$/.test(rawMfgDate) ? rawMfgDate : `${p.year}-${p.month}-${p.day}`;
+  const transactionDate = `${datePart}T${p.hour}:${p.minute}:${p.second}`;
   return {
     processReference: order.batch_number,
     externalReference: String(order.sage_mfp_external_reference || order.batch_number).trim().slice(0, 50),
