@@ -1431,8 +1431,8 @@ export default function ProductionOrdersPage() {
       const sageVal = stockMap[material.raw_material_id];
       const mesVal = rmStockMap[material.raw_material_id] ?? Number(material.raw_materials?.current_stock || 0);
       
-      // Use Sage balance if available, otherwise fallback to MES stock
-      const available = normalizeQty(typeof sageVal === 'number' && sageVal > 0 ? sageVal : mesVal);
+      // Use Sage PD balance whenever present (including 0) so RM stock never masks an empty PD floor
+      const available = normalizeQty(typeof sageVal === 'number' ? sageVal : mesVal);
 
       if (available + 0.001 < required) {
         insufficient.push(`${name} (required: ${formatQty(required)} ${unit}, available: ${formatQty(available)} ${unit})`);
@@ -1451,7 +1451,7 @@ export default function ProductionOrdersPage() {
 
   const getAvailableStock = (material: OrderMaterial) => {
     const sageQty = sageStockBalances[material.raw_material_id];
-    if (typeof sageQty === 'number' && sageQty > 0) return sageQty;
+    if (typeof sageQty === 'number') return sageQty;
     
     const floorQty = productionFloorStock[material.raw_material_id];
     if (typeof floorQty === 'number' && floorQty > 0) return floorQty;
