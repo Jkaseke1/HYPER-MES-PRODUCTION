@@ -173,14 +173,17 @@ async function syncSageStock(itemCodes, { fullSync = false, warehouseCodes } = {
       try {
         const stock = await getJson(`${SDK_BASE_URL}/api/v1/stock?itemCode=${encodeURIComponent(itemCode)}&warehouse=${encodeURIComponent(warehouse.code)}`);
         const nativeManufacturing = process.env.SAGE_NATIVE_MANUFACTURING_ENABLED === 'true';
-        if (nativeManufacturing && (typeof stock.availableQuantity !== 'number' || !Number.isFinite(stock.availableQuantity))) {
+        const resolvedQty = typeof stock.availableQuantity === 'number' && Number.isFinite(stock.availableQuantity)
+          ? stock.availableQuantity
+          : stock.quantity;
+        if (nativeManufacturing && (typeof resolvedQty !== 'number' || !Number.isFinite(resolvedQty))) {
           throw new Error(`Sage available quantity is missing or invalid for ${itemCode}/${warehouse.code}`);
         }
         const { error } = await supabase.from('sage_stock_balances').upsert({
           raw_material_id: material.id,
           sage_code: itemCode,
           warehouse_id: warehouse.id,
-          quantity: nativeManufacturing ? stock.availableQuantity : Number(stock.quantity || 0),
+          quantity: nativeManufacturing ? resolvedQty : Number(stock.quantity || 0),
           average_unit_cost: stock.averageUnitCost != null && Number.isFinite(Number(stock.averageUnitCost)) && Number(stock.averageUnitCost) >= 0
             ? Number(stock.averageUnitCost) : null,
           cost_synced_at: stock.averageUnitCost != null && Number.isFinite(Number(stock.averageUnitCost)) && Number(stock.averageUnitCost) >= 0
