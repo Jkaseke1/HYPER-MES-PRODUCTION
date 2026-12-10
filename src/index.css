@@ -36,6 +36,9 @@
 
   body {
     @apply bg-slate-50 text-slate-800;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    -webkit-tap-highlight-color: transparent;
   }
 
   input[type="date"]::-webkit-calendar-picker-indicator {

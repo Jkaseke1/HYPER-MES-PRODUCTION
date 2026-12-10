@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
+import MobileBottomNav from './MobileBottomNav';
 import OfflineBanner from '../ui/OfflineBanner';
 
 import { useAuth } from '../../context/AuthContext';
@@ -18,6 +19,13 @@ const pageTitles: Record<string, string> = {
   '/material-transfer': 'Material Transfer',
   '/rm-prices': 'Raw Material Prices',
   '/production-orders': 'Production Orders',
+  '/production-notices': 'Production Notices',
+  '/production-warehouse': 'Production Warehouse',
+  '/finished-goods': 'Finished Goods Warehouse',
+  '/branch-ordering': 'Branch Ordering',
+  '/crm': 'CRM & Sales',
+  '/weigh-bridge': 'Weigh Bridge',
+  '/stock-take': 'Stock Take',
   '/production-efficiency': 'Production Efficiency Dashboard',
   '/daily-production-report': 'Daily Production Reports',
   '/macropack': 'Macropack Manufacturing',
@@ -107,11 +115,17 @@ export default function Layout() {
           title={title}
           onMobileMenuToggle={() => setMobileMenuOpen(!mobileMenuOpen)}
         />
-        <main className="p-4 sm:p-6">
+        <main className="p-4 pb-24 sm:p-6 lg:pb-6">
           {profile?.role === 'md' && <div role="status" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">Managing Director: read-only access</div>}
           <Outlet />
         </main>
       </div>
+
+      {/* Native-style Mobile Bottom Tab Bar */}
+      <MobileBottomNav
+        role={profile?.role}
+        onOpenMenu={() => setMobileMenuOpen(true)}
+      />
     </div>
   );
 }
