@@ -54,7 +54,8 @@ interface Props {
   onNoticeIssued?: () => void;
 }
 
-const PRESET_BATCHES = [1000, 2000, 2500, 3500, 5000];
+const STANDARD_MIX_KG = 1000;
+const PRESET_BATCHES = [1000, 2000, 3000, 5000, 10000];
 
 export function printProductionNoticeWindow(notice: ProductionNoticeRecord, formulation?: Formulation | null) {
   const activeRows = (notice.ingredients_snapshot || []).filter((r) => r.changeStatus !== 'removed');
@@ -242,8 +243,7 @@ export default function ProductionNoticeModal({
   issuedByName,
   onNoticeIssued,
 }: Props) {
-  const baseBatch = Number(formulation.batch_size || 1000) || 1000;
-  const [targetBatchQty, setTargetBatchQty] = useState<number>(baseBatch);
+  const [targetBatchQty, setTargetBatchQty] = useState<number>(STANDARD_MIX_KG);
   const [rows, setRows] = useState<NoticeIngredientRow[]>([]);
   const [isFormulaChanged, setIsFormulaChanged] = useState(false);
   const [changeSummary, setChangeSummary] = useState('');
@@ -260,27 +260,58 @@ export default function ProductionNoticeModal({
           .from('formulation_ingredients')
           .select('raw_material_id, quantity, raw_materials(code, name, unit)')
           .eq('formulation_id', previousVersion.id);
+        const prevTotal = (prevIngs || []).reduce((s: number, p: any) => s + Number(p.quantity || 0), 0);
+        const prevScale = prevTotal > 0 ? STANDARD_MIX_KG / prevTotal : 1;
         for (const p of prevIngs || []) {
-          prevMap.set((p as any).raw_material_id, Number((p as any).quantity || 0));
+          prevMap.set((p as any).raw_material_id, Math.round(Number((p as any).quantity || 0) * prevScale * 1000) / 1000);
         }
       }
+
+      // Fetch live Sage PD (WH 19) unit costs so Est. Batch Cost reflects real USD costs
+      const ingCodes = Array.from(
+        new Set(
+          ingredients
+            .map((ing) => String((ing.raw_materials as any)?.sage_code || (ing.raw_materials as any)?.code || '').trim().toUpperCase())
+            .filter(Boolean)
+        )
+      );
+      const sageCostMap = new Map<string, number>();
+      if (ingCodes.length > 0) {
+        const { data: costRows } = await supabase
+          .from('sage_stock_balances')
+          .select('sage_code, average_unit_cost')
+          .eq('warehouse_id', 19)
+          .in('sage_code', ingCodes);
+        for (const c of costRows || []) {
+          const codeKey = String((c as any).sage_code || '').trim().toUpperCase();
+          const avg = Number((c as any).average_unit_cost);
+          if (codeKey && Number.isFinite(avg) && avg > 0) sageCostMap.set(codeKey, avg);
+        }
+      }
+
+      // Always normalize 1 Standard Mix to 1,000 kg (Hyperfeeds standard manufacturing batch)
+      const rawTotal = ingredients.reduce((s, ing) => s + Number(ing.quantity || 0), 0);
+      const scaleTo1000 = rawTotal > 0 ? STANDARD_MIX_KG / rawTotal : 1;
 
       const initialRows: NoticeIngredientRow[] = ingredients.map((ing) => {
         const mat = ing.raw_materials as any;
         const typeInfo = getIngredientTypeCode(mat?.name || '', mat?.code || '');
-        const qty = Number(ing.quantity || 0);
+        const rawQty = Number(ing.quantity || 0);
+        const qtyPer1000 = Math.round(rawQty * scaleTo1000 * 1000) / 1000;
         const prevQty = prevMap.get(ing.raw_material_id);
         let changeStatus: NoticeIngredientRow['changeStatus'] = 'unchanged';
         let deltaFromPrev = 0;
         if (previousVersion) {
           if (prevQty === undefined) {
             changeStatus = 'added';
-            deltaFromPrev = qty;
-          } else if (Math.abs(qty - prevQty) > 0.001) {
+            deltaFromPrev = qtyPer1000;
+          } else if (Math.abs(qtyPer1000 - prevQty) > 0.01) {
             changeStatus = 'modified';
-            deltaFromPrev = qty - prevQty;
+            deltaFromPrev = Math.round((qtyPer1000 - prevQty) * 1000) / 1000;
           }
         }
+        const codeKey = String(mat?.sage_code || mat?.code || '').trim().toUpperCase();
+        const unitCost = sageCostMap.get(codeKey) ?? Number(mat?.cost_per_unit || 0);
         return {
           raw_material_id: ing.raw_material_id,
           code: mat?.code || '',
@@ -288,10 +319,10 @@ export default function ProductionNoticeModal({
           unit: ing.unit || mat?.unit || 'kg',
           typeCode: typeInfo.typeCode,
           isPremix: typeInfo.isPremix,
-          baseQty: qty,
-          qty,
-          pct: Number(ing.percentage || 0),
-          unitCost: Number(mat?.cost_per_unit || 0),
+          baseQty: qtyPer1000,
+          qty: qtyPer1000,
+          pct: STANDARD_MIX_KG > 0 ? (qtyPer1000 / STANDARD_MIX_KG) * 100 : Number(ing.percentage || 0),
+          unitCost,
           changeStatus,
           deltaFromPrev,
         };
@@ -299,7 +330,7 @@ export default function ProductionNoticeModal({
 
       if (!active) return;
       const anyChanged = initialRows.some((r) => r.changeStatus !== 'unchanged');
-      setTargetBatchQty(baseBatch);
+      setTargetBatchQty(STANDARD_MIX_KG);
       setRows(initialRows);
       setIsFormulaChanged(anyChanged);
       setChangeSummary(
@@ -313,12 +344,12 @@ export default function ProductionNoticeModal({
     return () => {
       active = false;
     };
-  }, [open, formulation, ingredients, previousVersion, baseBatch]);
+  }, [open, formulation, ingredients, previousVersion]);
 
   const scaleBatch = (newQty: number) => {
     const safeQty = Math.max(0, newQty);
     setTargetBatchQty(safeQty);
-    const factor = baseBatch > 0 ? safeQty / baseBatch : 1;
+    const factor = safeQty / STANDARD_MIX_KG;
     setRows((prev) => {
       const scaled = prev.map((r) => ({
         ...r,
@@ -336,7 +367,7 @@ export default function ProductionNoticeModal({
           ? {
               ...r,
               qty: Math.max(0, val),
-              changeStatus: Math.abs(val - r.baseQty * (targetBatchQty / baseBatch)) > 0.001 ? ('modified' as const) : r.changeStatus,
+              changeStatus: Math.abs(val - r.baseQty * (targetBatchQty / STANDARD_MIX_KG)) > 0.01 ? ('modified' as const) : r.changeStatus,
             }
           : r
       );
@@ -435,7 +466,14 @@ export default function ProductionNoticeModal({
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 md:grid-cols-3">
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">Target Batch Qty ({formulation.batch_unit || 'kg'})</label>
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Target Batch Qty (kg)
+                </label>
+                <span className="rounded-full bg-teal-100 px-2 py-0.5 font-mono text-[11px] font-extrabold text-teal-800">
+                  {Number((targetBatchQty / STANDARD_MIX_KG).toFixed(3))} Mix{targetBatchQty / STANDARD_MIX_KG === 1 ? '' : 'es'}
+                </span>
+              </div>
               <input
                 type="number"
                 min={1}
@@ -452,15 +490,15 @@ export default function ProductionNoticeModal({
                     onClick={() => scaleBatch(q)}
                     className={`rounded-md px-2 py-1 text-[11px] font-bold ${targetBatchQty === q ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'}`}
                   >
-                    {q.toLocaleString()}
+                    {q.toLocaleString()} ({q / STANDARD_MIX_KG}×)
                   </button>
                 ))}
                 <button
                   type="button"
-                  onClick={() => scaleBatch(baseBatch)}
+                  onClick={() => scaleBatch(STANDARD_MIX_KG)}
                   className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
                 >
-                  <RotateCcw className="h-3 w-3" /> Reset
+                  <RotateCcw className="h-3 w-3" /> 1,000 kg
                 </button>
               </div>
             </div>
@@ -498,26 +536,41 @@ export default function ProductionNoticeModal({
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-slate-200">
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="px-3 py-2 text-left">Material</th>
                   <th className="px-2 py-2 text-center">Type</th>
-                  <th className="px-3 py-2 text-right">Edit Qty ({formulation.batch_unit || 'kg'})</th>
+                  <th className="px-3 py-2 text-right">1,000kg Mix</th>
+                  <th className="px-3 py-2 text-center">Mixes ({Math.min(15, Math.max(1, Math.ceil(targetBatchQty / STANDARD_MIX_KG)))})</th>
+                  <th className="px-3 py-2 text-right">Total Qty (kg)</th>
                   <th className="px-3 py-2 text-right">%</th>
                   <th className="px-3 py-2 text-right">Cost ($)</th>
-                  <th className="px-3 py-2 text-center">Change Flag</th>
+                  <th className="px-3 py-2 text-center">Flag</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rows.map((r, idx) => (
+                {rows.map((r, idx) => {
+                  const activeMixes = Math.min(15, Math.max(1, Math.ceil(targetBatchQty / STANDARD_MIX_KG)));
+                  return (
                   <tr key={r.raw_material_id} className={r.isPremix ? 'bg-amber-50/40' : ''}>
                     <td className="px-3 py-2">
                       <span className="font-semibold text-slate-900">{r.name}</span>
                       <span className="ml-2 font-mono text-[10px] text-slate-400">{r.code}</span>
                     </td>
                     <td className="px-2 py-2 text-center font-mono font-bold text-slate-600">{r.typeCode}</td>
+                    <td className="px-3 py-2 text-right font-mono font-bold text-slate-700">
+                      {Number(r.baseQty.toFixed(3)).toLocaleString()} kg
+                    </td>
+                    <td className="px-3 py-2 text-center">
+                      <div className="inline-flex items-center gap-1">
+                        {Array.from({ length: Math.min(activeMixes, 6) }, (_, i) => (
+                          <span key={i} className="inline-block h-3.5 w-3.5 rounded-[2px] border border-slate-400 bg-white" title={`Mix ${i + 1}`} />
+                        ))}
+                        {activeMixes > 6 && <span className="text-[10px] font-bold text-slate-500">+{activeMixes - 6}</span>}
+                      </div>
+                    </td>
                     <td className="px-3 py-1.5 text-right">
                       <input
                         type="number"
@@ -536,7 +589,19 @@ export default function ProductionNoticeModal({
                       {r.changeStatus === 'unchanged' && <span className="text-slate-400">—</span>}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
+                <tr className="border-t-2 border-slate-300 bg-slate-50 font-mono font-extrabold text-slate-900">
+                  <td colSpan={2} className="px-3 py-2">TOTAL (1 Standard Mix = 1,000 kg)</td>
+                  <td className="px-3 py-2 text-right">{rows.reduce((s, r) => s + r.baseQty, 0).toFixed(2)} kg</td>
+                  <td className="px-3 py-2 text-center text-[10px] font-bold text-teal-700">
+                    {Number((targetBatchQty / STANDARD_MIX_KG).toFixed(3))} Mix{targetBatchQty / STANDARD_MIX_KG === 1 ? '' : 'es'} · Tick on print
+                  </td>
+                  <td className="px-3 py-2 text-right">{totals.totalQty.toLocaleString(undefined, { maximumFractionDigits: 3 })} kg</td>
+                  <td className="px-3 py-2 text-right">100.00%</td>
+                  <td className="px-3 py-2 text-right text-teal-700">${totals.totalCost.toFixed(2)}</td>
+                  <td className="px-3 py-2 text-center">—</td>
+                </tr>
               </tbody>
             </table>
           </div>
