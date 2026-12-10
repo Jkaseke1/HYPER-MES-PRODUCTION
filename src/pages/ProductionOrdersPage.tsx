@@ -4594,21 +4594,38 @@ export default function ProductionOrdersPage() {
                                 <tr>
                                   <th className="text-left px-3 py-2 font-semibold">Sage Code</th>
                                   <th className="text-left px-3 py-2 font-semibold">Description</th>
+                                  <th className="text-left px-3 py-2 font-semibold">Type</th>
                                   <th className="text-right px-3 py-2 font-semibold">Posted Qty</th>
                                   <th className="text-right px-3 py-2 font-semibold">Posted Unit Cost</th>
                                   <th className="text-right px-3 py-2 font-semibold">Posted Total</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
-                                {postedComp.components.map((c, idx) => (
-                                  <tr key={`${c.sageCode}-${idx}`}>
-                                    <td className="px-3 py-2 font-mono text-slate-700">{c.sageCode}</td>
-                                    <td className="px-3 py-2 text-slate-800">{c.description}</td>
-                                    <td className="px-3 py-2 text-right font-mono">{c.quantity.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
-                                    <td className="px-3 py-2 text-right font-mono">{formatVerifiedCurrency(c.unitCost, postedComp.currency, 4)}</td>
-                                    <td className="px-3 py-2 text-right font-mono font-semibold">{formatVerifiedCurrency(c.totalCost, postedComp.currency, 2)}</td>
-                                  </tr>
-                                ))}
+                                {postedComp.components.map((c, idx) => {
+                                  const codeUp = String(c.sageCode || '').trim().toUpperCase();
+                                  const matchedPkg = detailBomPackaging.find((p: any) => String(p.item_code || '').trim().toUpperCase() === codeUp);
+                                  const matchedIng = detailMaterials.find((m) => String(m.raw_materials?.sage_code || m.raw_materials?.code || '').trim().toUpperCase() === codeUp);
+                                  const isPkg = Boolean(matchedPkg) || /^PA[A-Z0-9]/i.test(codeUp);
+                                  const unitLabel = isPkg ? (matchedPkg?.unit || 'bags') : (matchedIng?.unit || 'kg');
+                                  const friendlyName = matchedPkg?.description || matchedIng?.raw_materials?.name || c.description;
+                                  return (
+                                    <tr key={`${c.sageCode}-${idx}`}>
+                                      <td className="px-3 py-2 font-mono text-slate-700">{c.sageCode}</td>
+                                      <td className="px-3 py-2 text-slate-800 font-medium">{friendlyName}</td>
+                                      <td className="px-3 py-2">
+                                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isPkg ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}`}>
+                                          {isPkg ? 'Packaging' : 'Ingredient'}
+                                        </span>
+                                      </td>
+                                      <td className="px-3 py-2 text-right font-mono font-semibold">
+                                        {c.quantity.toLocaleString(undefined, { maximumFractionDigits: 4 })}{' '}
+                                        <span className="text-[10px] font-bold text-slate-500">{unitLabel}</span>
+                                      </td>
+                                      <td className="px-3 py-2 text-right font-mono">{formatVerifiedCurrency(c.unitCost, postedComp.currency, 4)}</td>
+                                      <td className="px-3 py-2 text-right font-mono font-semibold">{formatVerifiedCurrency(c.totalCost, postedComp.currency, 2)}</td>
+                                    </tr>
+                                  );
+                                })}
                               </tbody>
                             </table>
                           </div>
@@ -4660,7 +4677,27 @@ export default function ProductionOrdersPage() {
                       </div>
 
                       {/* Cost Per Unit Cards */}
-                      <div className="grid grid-cols-3 gap-4 border-t border-slate-200 pt-4">
+                      {(() => {
+                        const bagKg = bagSizeKg(selected.unit_size);
+                        const bagsBasis = output.actual_bags > 0
+                          ? output.actual_bags
+                          : bagsFromKg(output.actual_qty > 0 ? output.actual_qty : selected.planned_qty, selected.unit_size);
+                        const fullCostPerBag = bagsBasis > 0 ? totalCost / bagsBasis : 0;
+                        const matPkgPerBag = bagsBasis > 0 ? rawMaterialCost / bagsBasis : 0;
+                        return (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 border-t border-slate-200 pt-4">
+                        <div className="bg-teal-50 border border-teal-200 rounded-lg p-4">
+                          <div className="text-xs font-bold uppercase tracking-wide text-teal-700 mb-1">Cost per {bagKg}kg Bag (All-In)</div>
+                          <div className="text-xl font-extrabold text-teal-800 font-mono">
+                            {formatVerifiedCurrency(fullCostPerBag, displayCurrency, 2)}
+                          </div>
+                          <div className="text-xs text-teal-700 mt-1">
+                            {bagsBasis.toLocaleString()} bags · Mat &amp; Pkg: {formatVerifiedCurrency(matPkgPerBag, displayCurrency, 2)}/bag
+                            {usdZigRate !== null && displayCurrency === 'USD' && (
+                              <span className="block text-teal-600">≈ ZiG {(fullCostPerBag * usdZigRate).toFixed(2)}/bag</span>
+                            )}
+                          </div>
+                        </div>
                         <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
                           <div className="text-xs font-medium text-amber-600 mb-1">Actual Cost per kg</div>
                           <div className="text-xl font-bold text-amber-700 font-mono">
@@ -4687,6 +4724,8 @@ export default function ProductionOrdersPage() {
                           </div>
                         </div>
                       </div>
+                        );
+                      })()}
 
                       {/* Editable Fields with auto-calc */}
                       {(() => {
