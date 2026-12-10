@@ -1746,7 +1746,17 @@ export default function ProductionOrdersPage() {
     if (!selected) {
       return { lines: [] as any[], total: 0, currency: null as string | null, syncedAt: null as string | null, complete: false };
     }
-    const ingredientLines = detailMaterials.map((m) => {
+    const packagingCodes = new Set(
+      detailBomPackaging
+        .map((p: any) => String(p.item_code || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    const ingredientLines = detailMaterials
+      .filter((m) => {
+        const code = String(m.raw_materials?.sage_code || m.raw_materials?.code || '').trim().toUpperCase();
+        return !packagingCodes.has(code);
+      })
+      .map((m) => {
       const code = String(m.raw_materials?.sage_code || m.raw_materials?.code || '').trim().toUpperCase();
       const pd = sagePdCosts[code];
       const qty = Number(m.planned_qty || 0);

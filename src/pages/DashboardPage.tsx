@@ -122,6 +122,9 @@ export default function DashboardPage() {
     if (sageStockRes?.data) {
       for (const row of sageStockRes.data as any[]) {
         const wh = String(row.warehouse_code || row.warehouse || '').toUpperCase().trim();
+        const whId = Number(row.warehouse_id || 0);
+        const isRm = whId === 18 || wh === 'RM';
+        const isPd = whId === 19 || wh === 'PD';
         const qty = Number(
           row.quantity !== undefined && row.quantity !== null 
             ? row.quantity 
@@ -129,18 +132,19 @@ export default function DashboardPage() {
                 ? row.quantity_on_hand 
                 : (row.balance || 0))
         );
+        if (qty >= 2147483647) continue;
 
         if (row.raw_material_id) {
           sageMapByMatId[row.raw_material_id] = (sageMapByMatId[row.raw_material_id] || 0) + qty;
-          if (wh === 'RM') rmByMatId[row.raw_material_id] = (rmByMatId[row.raw_material_id] || 0) + qty;
-          if (wh === 'PD') pdByMatId[row.raw_material_id] = (pdByMatId[row.raw_material_id] || 0) + qty;
+          if (isRm) rmByMatId[row.raw_material_id] = (rmByMatId[row.raw_material_id] || 0) + qty;
+          if (isPd) pdByMatId[row.raw_material_id] = (pdByMatId[row.raw_material_id] || 0) + qty;
         }
         for (const rawCode of [row.sage_code, row.item_code, row.code]) {
           if (!rawCode) continue;
           const k = String(rawCode).toUpperCase().trim();
           sageMapByCode[k] = (sageMapByCode[k] || 0) + qty;
-          if (wh === 'RM') rmByCode[k] = (rmByCode[k] || 0) + qty;
-          if (wh === 'PD') pdByCode[k] = (pdByCode[k] || 0) + qty;
+          if (isRm) rmByCode[k] = (rmByCode[k] || 0) + qty;
+          if (isPd) pdByCode[k] = (pdByCode[k] || 0) + qty;
         }
       }
     }
@@ -203,9 +207,9 @@ export default function DashboardPage() {
     const codeKey = (item.code || '').toUpperCase().trim();
     const nameKey = (item.name || '').toUpperCase().trim();
 
-    // Multi-tier Sage stock resolution (strict Sage DB sources only)
-    const sageByMatId = sageStockByMatId[item.id];
-    const sageByCode = sageStockMap[codeKey];
+    // Multi-tier Sage RM stock resolution (WH 18 only for RM reorder alerts)
+    const sageByMatId = sageRmByMatId[item.id] ?? sageStockByMatId[item.id];
+    const sageByCode = sageRmByCode[codeKey] ?? sageStockMap[codeKey];
     const sageBySnap = snapshotStockMap[nameKey];
     
     let sageStock: number | null = null;
@@ -262,7 +266,7 @@ export default function DashboardPage() {
       reorderLevel,
       forecast,
     };
-  }, [forecastMap, sageStockByMatId, sageStockMap, snapshotStockMap]);
+  }, [forecastMap, sageRmByMatId, sageRmByCode, sageStockByMatId, sageStockMap, snapshotStockMap]);
 
   const filteredLowStock = useMemo(() => {
     return lowStockItems
