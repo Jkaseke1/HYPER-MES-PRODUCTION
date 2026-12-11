@@ -57,6 +57,16 @@ interface Props {
 const STANDARD_MIX_KG = 1000;
 const PRESET_BATCHES = [1000, 2000, 3000, 5000, 10000];
 
+function isPackagingMaterial(name?: string | null, code?: string | null, unit?: string | null): boolean {
+  const n = String(name || '').trim().toUpperCase();
+  const c = String(code || '').trim().toUpperCase();
+  const u = String(unit || '').trim().toLowerCase();
+  if (['bag', 'bags', 'ea', 'each', 'unit', 'units', 'pc', 'pcs'].includes(u)) return true;
+  if (n.startsWith('PACKAGING') || n.includes('PACKAGING BAG')) return true;
+  if (/^PA[A-Z0-9]{2,}\d{2}$/.test(c)) return true;
+  return false;
+}
+
 export interface FloorSignOffFields {
   baggedOff?: string;
   producedBy?: string;
@@ -115,13 +125,12 @@ export function printProductionNoticeWindow(
   const html = `<!doctype html>
 <html>
 <head>
-  <title>Production Notice ${notice.serial_number}</title>
+  <title>${notice.formulation_name}</title>
   <style>
-    @page { size: A4 landscape; margin: 6mm; }
+    @page { size: A4 landscape; margin: 0; }
     * { box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 0; font-size: 10px; }
-    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
-    .serial { font-family: monospace; font-size: 14px; font-weight: 800; border: 2px solid #0f172a; padding: 2px 8px; border-radius: 4px; background: #f1f5f9; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 0; padding: 8mm 10mm; font-size: 10px; }
+    .topbar { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 2px solid #0f172a; }
     .alert { background: #fef3c7; border: 1.5px solid #d97706; color: #78350f; padding: 4px 8px; border-radius: 4px; margin-bottom: 5px; font-weight: 700; font-size: 10px; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; page-break-inside: avoid; }
     th { background: #e2e8f0; border: 1px solid #475569; padding: 3px 2px; font-size: 9px; font-weight: 700; overflow: hidden; }
@@ -136,13 +145,9 @@ export function printProductionNoticeWindow(
 </head>
 <body>
   <div class="topbar">
-    <div>
-      <span style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#0f766e;">Hyperfeeds Animal Nutrition · Production Specification</span>
-      <span style="margin-left:10px;font-size:13px;font-weight:800;">${notice.formulation_name} (${notice.formulation_code} · v${notice.version})</span>
-    </div>
-    <div style="display:flex;align-items:center;gap:12px;">
-      <span style="font-size:11px;">Mixes: <strong>${Number(mixCount.toFixed(3))}</strong> &nbsp;|&nbsp; Total Target: <strong>${notice.target_batch_qty.toLocaleString()} ${notice.batch_unit}</strong></span>
-      <div class="serial">${notice.serial_number}</div>
+    <div style="font-size:15px;font-weight:800;color:#0f172a;">${notice.formulation_name}</div>
+    <div style="font-family:monospace;font-size:13px;font-weight:800;color:#0f172a;">
+      PN — ${notice.serial_number.replace(/^PN-?/i, '')}
     </div>
   </div>
 
@@ -154,16 +159,11 @@ export function printProductionNoticeWindow(
 
   <table>
     <tr class="spec-row" style="background:#f8fafc;">
-      <td colspan="2">SPECIFICATION</td>
-      <td style="text-align:center;">${specDateStr}</td>
-      ${emptySpecCells}
-    </tr>
-    <tr class="spec-row">
-      <td colspan="2" style="font-size:12px;">${notice.formulation_code} — ${notice.formulation_name}</td>
+      <td colspan="2" style="font-size:12px;">${notice.formulation_name}</td>
       <td style="text-align:right;font-family:monospace;">Mixes: ${Number(mixCount.toFixed(3))}</td>
       ${emptySpecCells}
     </tr>
-    <tr class="spec-row" style="background:#f8fafc;">
+    <tr class="spec-row">
       <td colspan="2">${dayDateStr}</td>
       <td style="text-align:right;font-family:monospace;">${notice.target_batch_qty.toLocaleString()} ${notice.batch_unit}</td>
       ${emptySpecCells}
@@ -205,17 +205,16 @@ export function printProductionNoticeWindow(
 
   <div class="floor-footer">
     <div>
-      <div class="line-item">Finished Product: <span class="line-blank">${notice.formulation_code} — ${notice.formulation_name}</span></div>
+      <div class="line-item">Finished Product: <span class="line-blank">${notice.formulation_name}</span></div>
       <div class="line-item">Bagged Off: <span class="line-blank">${floorFields?.baggedOff || ''}</span></div>
       <div class="line-item">Produced by: <span class="line-blank">${floorFields?.producedBy || ''}</span></div>
       <div class="line-item">Batch Number: <span class="line-blank">${floorFields?.batchNumber || ''}</span></div>
       <div class="line-item">Signature: <span class="line-blank"></span></div>
+      <div class="line-item" style="margin-top:6px;font-size:11px;color:#334155;">Serial Number: <strong style="font-family:monospace;font-size:12px;color:#0f172a;">${notice.serial_number}</strong></div>
     </div>
     <div style="text-align:right;font-size:11px;color:#475569;">
       <div class="line-item" style="color:#0f172a;font-size:12px;">MFP / Order No: <span class="line-blank" style="min-width:160px;">${floorFields?.mfpNumber || (notice.verification_notes ? notice.verification_notes.replace(/^Completed on\s+/i, '') : '')}</span></div>
-      <div>Issued By (Finance / MD): <strong>${notice.issued_by_name || 'Finance / MD'}</strong></div>
-      <div style="margin-top:4px;">Serial: <strong>${notice.serial_number}</strong> · Issued: ${issueDate.toLocaleString()}</div>
-      ${formulation ? `<div style="margin-top:4px;">Target Spec: CP ${formulation.target_protein}% · Fat ${formulation.target_fat}%</div>` : ''}
+      ${formulation && (Number(formulation.target_protein || 0) > 0 || Number(formulation.target_fat || 0) > 0) ? `<div style="margin-top:4px;">Target Spec: CP ${formulation.target_protein}% · Fat ${formulation.target_fat}%</div>` : ''}
     </div>
   </div>
 </body>
@@ -307,11 +306,17 @@ export default function ProductionNoticeModal({
         }
       }
 
+      // Exclude packaging items from the 1,000 kg feed mix (packaging is counted in bags, not kg)
+      const feedIngredients = ingredients.filter((ing) => {
+        const mat = ing.raw_materials as any;
+        return !isPackagingMaterial(mat?.name, mat?.sage_code || mat?.code, ing.unit || mat?.unit);
+      });
+
       // Always normalize 1 Standard Mix to 1,000 kg (Hyperfeeds standard manufacturing batch)
-      const rawTotal = ingredients.reduce((s, ing) => s + Number(ing.quantity || 0), 0);
+      const rawTotal = feedIngredients.reduce((s, ing) => s + Number(ing.quantity || 0), 0);
       const scaleTo1000 = rawTotal > 0 ? STANDARD_MIX_KG / rawTotal : 1;
 
-      const initialRows: NoticeIngredientRow[] = ingredients.map((ing) => {
+      const initialRows: NoticeIngredientRow[] = feedIngredients.map((ing) => {
         const mat = ing.raw_materials as any;
         const typeInfo = getIngredientTypeCode(mat?.name || '', mat?.code || '');
         const rawQty = Number(ing.quantity || 0);
