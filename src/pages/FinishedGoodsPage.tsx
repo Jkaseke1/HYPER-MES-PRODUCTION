@@ -4,7 +4,6 @@ import { Package, ArrowRightLeft, RefreshCw, Search, ShieldCheck, ArrowRight, Ch
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { bagSizeKg, bagsFromKg } from '../lib/bagUnits';
-import { useAuth } from '../context/AuthContext';
 
 const WHSE_NAMES: Record<number, string> = {
   18: 'Raw Materials',
@@ -48,7 +47,6 @@ type StockRow = any;
 type MovementRow = any;
 
 export default function FinishedGoodsPage() {
-  const { user } = useAuth();
   const [stock, setStock] = useState<StockRow[]>([]);
   const [movements, setMovements] = useState<MovementRow[]>([]);
   const [readyForTransfer, setReadyForTransfer] = useState<any[]>([]);
@@ -172,7 +170,6 @@ export default function FinishedGoodsPage() {
         from_warehouse: 'PD',
         to_warehouse: 'DEB',
         status: 'pending',
-        created_by: user?.id || null,
         notes: `PD -> DEB transfer for ${order.batch_number}`,
       });
       if (error) throw error;
@@ -237,7 +234,6 @@ export default function FinishedGoodsPage() {
         from_warehouse: 'PD',
         to_warehouse: 'DEB',
         status: 'pending',
-        created_by: user?.id || null,
         notes: standaloneNotes.trim() || `Standalone PD -> DEB transfer (${selectedPdItem.sage_code})`,
       });
       if (error) throw error;
