@@ -1135,6 +1135,8 @@ export default function ProductionOrdersPage() {
         machine_id: form.machine_id, // Required field - NOT NULL in database
         planned_qty: plannedQty, 
         planned_bags: Number(form.planned_bags || bagsFromKg(plannedQty, form.unit_size)),
+        actual_qty: plannedQty,
+        actual_bags: Number(form.planned_bags || bagsFromKg(plannedQty, form.unit_size)),
         unit: 'kg',
         unit_size: form.unit_size,
         priority: form.priority, 
@@ -1482,9 +1484,11 @@ export default function ProductionOrdersPage() {
     setSelected(order);
     setSageIssueStatus(null);
     setCosting({ raw_material_cost: order.raw_material_cost, labour_cost: order.labour_cost, production_line_cost: order.machine_cost, overhead_cost: order.overhead_cost });
+    const resolvedActualQty = Number(order.actual_qty || order.planned_qty || 0);
+    const resolvedActualBags = Number(order.actual_bags || order.planned_bags || bagsFromKg(resolvedActualQty, order.unit_size));
     setOutput({
-      actual_qty: order.actual_qty,
-      actual_bags: Number(order.actual_bags ?? bagsFromKg(order.actual_qty, order.unit_size)),
+      actual_qty: resolvedActualQty,
+      actual_bags: resolvedActualBags,
       rejected_qty: order.rejected_qty,
       rejected_bags: Number(order.rejected_bags ?? bagsFromKg(order.rejected_qty, order.unit_size)),
       wastage_qty: order.wastage_qty,
@@ -2042,13 +2046,15 @@ export default function ProductionOrdersPage() {
     try {
       const ratio = newQty / selected.planned_qty;
       
+      const newBags = bagsFromKg(newQty, selected.unit_size);
       // Update production order
       const { error: orderError } = await supabase
         .from('production_orders')
-        .update({ planned_qty: newQty })
+        .update({ planned_qty: newQty, planned_bags: newBags, actual_qty: newQty, actual_bags: newBags })
         .eq('id', selected.id);
       
       if (orderError) throw orderError;
+      setOutput((prev) => ({ ...prev, actual_qty: newQty, actual_bags: newBags }));
 
       // Recalculate BOM quantities proportionally
       const updatePromises = detailMaterials.map(material => {
@@ -4266,36 +4272,20 @@ export default function ProductionOrdersPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h4 className="text-sm font-extrabold text-slate-900">Production Output &amp; Warehouse Metrics</h4>
-                      <p className="text-xs text-slate-500">Required by Production Warehouse before sending BOM to Finance</p>
+                      <p className="text-xs text-slate-500">Batch output is locked from order creation and confirmed at Complete Manufacture</p>
                     </div>
-                    {selected.formulations?.code && (
-                      <a href="#/formulations" className="rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-xs font-bold text-teal-700 hover:bg-teal-50">
-                        Linked Formula: {selected.formulations.code}
-                      </a>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div>
-                      <label className={labelCls}>Actual Output (Bags) *</label>
-                      <input
-                        type="number"
-                        step="1"
-                        min="0"
-                        value={output.actual_bags || ''}
-                        onChange={(e) => {
-                          const actualBags = parseFloat(e.target.value) || 0;
-                          setOutput({ ...output, actual_bags: actualBags, actual_qty: kgFromBags(actualBags, selected.unit_size) });
-                        }}
-                        className={inputCls}
-                        disabled={!['pending', 'materials_issued', 'in_progress'].includes(selected.status)}
-                      />
-                      <p className="mt-1 text-[11px] text-slate-500">{output.actual_qty.toLocaleString()} kg ({bagSizeKg(selected.unit_size)} kg/bag)</p>
-                      {selected.planned_qty > 0 && output.actual_qty > 0 && ((output.actual_qty / selected.planned_qty) * 100 > 115 || (output.actual_qty / selected.planned_qty) * 100 < 50) && (
-                        <p className="mt-1 text-[11px] font-bold text-red-600">
-                          ⚠️ Yield {((output.actual_qty / selected.planned_qty) * 100).toFixed(0)}% vs target ({Math.round(selected.planned_qty / bagSizeKg(selected.unit_size)).toLocaleString()} bags). Check for extra zero or kg typed in bags.
-                        </p>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-extrabold text-emerald-800 font-mono">
+                        Output: {Number(output.actual_bags || selected.planned_bags || bagsFromKg(selected.planned_qty, selected.unit_size)).toLocaleString()} Bags ({Number(output.actual_qty || selected.planned_qty || 0).toLocaleString()} kg)
+                      </span>
+                      {selected.formulations?.code && (
+                        <a href="#/formulations" className="rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-xs font-bold text-teal-700 hover:bg-teal-50">
+                          Linked Formula: {selected.formulations.code}
+                        </a>
                       )}
                     </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className={labelCls}>Rejected (Bags) *</label>
                       <input
