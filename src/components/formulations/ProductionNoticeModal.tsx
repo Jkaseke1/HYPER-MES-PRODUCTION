@@ -86,7 +86,7 @@ export function printProductionNoticeWindow(
   const activeMixCols = Math.min(15, Math.max(1, Math.ceil(mixCount)));
   const mixHeaders = Array.from({ length: 15 }, (_, i) => {
     const isActive = i < activeMixCols;
-    return `<th style="text-align:center;width:28px;${isActive ? 'background:#e2e8f0;color:#0f172a;' : 'background:#f8fafc;color:#94a3b8;'}">${i === 0 ? 'Mix 1' : i + 1}</th>`;
+    return `<th style="text-align:center;width:28px;${isActive ? 'background:#0f766e;color:#ffffff;' : 'background:#1e293b;color:#94a3b8;'}">${i === 0 ? 'Mix 1' : i + 1}</th>`;
   }).join('');
   const mixCells = Array.from({ length: 15 }, (_, i) => {
     const isActive = i < activeMixCols;
@@ -118,37 +118,42 @@ export function printProductionNoticeWindow(
       .join('');
 
   const issueDate = new Date(notice.issued_at);
-  const specDateStr = issueDate.toLocaleDateString('en-GB');
   const dayDateStr = issueDate.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
-  const emptySpecCells = Array.from({ length: 16 }, () => `<td style="border:1px solid #475569;"></td>`).join('');
+  const cleanProductName = String(notice.formulation_name || '').replace(/\s*\b\d+\s*kg\b/gi, '').trim() || notice.formulation_name;
 
   const html = `<!doctype html>
 <html>
 <head>
-  <title>${notice.formulation_name}</title>
+  <title>${cleanProductName}</title>
   <style>
     @page { size: A4 landscape; margin: 0; }
     * { box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 0; padding: 8mm 10mm; font-size: 10px; }
-    .topbar { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 2px solid #0f172a; }
-    .alert { background: #fef3c7; border: 1.5px solid #d97706; color: #78350f; padding: 4px 8px; border-radius: 4px; margin-bottom: 5px; font-weight: 700; font-size: 10px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 0; padding: 9mm 11mm; font-size: 10.5px; }
+    .topbar { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 10px; padding-bottom: 7px; border-bottom: 2.5px solid #0f172a; }
+    .title-block { display: flex; flex-direction: column; gap: 2px; }
+    .product-title { font-size: 19px; font-weight: 800; letter-spacing: -0.01em; color: #0f172a; line-height: 1.1; }
+    .date-sub { font-size: 11px; font-weight: 600; color: #475569; }
+    .pn-badge { font-family: monospace; font-size: 13.5px; font-weight: 800; color: #0f172a; letter-spacing: 0.04em; background: #f1f5f9; border: 1.5px solid #cbd5e1; padding: 4px 10px; border-radius: 5px; }
+    .alert { background: #fef3c7; border: 1.5px solid #d97706; color: #78350f; padding: 5px 9px; border-radius: 5px; margin-bottom: 8px; font-weight: 700; font-size: 10px; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; page-break-inside: avoid; }
-    th { background: #e2e8f0; border: 1px solid #475569; padding: 3px 2px; font-size: 9px; font-weight: 700; overflow: hidden; }
-    td { padding: 3px 4px; font-size: 10px; overflow: hidden; }
-    .spec-row td { border: 1px solid #475569; padding: 3px 5px; font-weight: 700; font-size: 10px; height: 16px; }
-    .batch-row td { border: 1.5px solid #0f172a; padding: 3px 4px; font-weight: 800; font-size: 9px; background: #fefce8; }
-    .total-row td { border: 1.5px solid #0f172a; padding: 4px 5px; font-weight: 800; background: #f1f5f9; font-family: monospace; }
-    .floor-footer { margin-top: 10px; display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; font-size: 11px; page-break-inside: avoid; }
-    .line-item { margin-bottom: 5px; }
-    .line-blank { display: inline-block; min-width: 210px; border-bottom: 1.5px dotted #334155; padding-left: 6px; font-weight: 700; }
+    thead th { background: #0f172a; color: #ffffff; border: 1px solid #0f172a; padding: 6px 4px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.03em; overflow: hidden; }
+    tbody tr:nth-child(even) td { background: #f8fafc; }
+    td { padding: 4.5px 6px; font-size: 10.5px; overflow: hidden; }
+    .batch-row td { border: 1.5px solid #0f172a; padding: 5px 6px; font-weight: 800; font-size: 9.5px; background: #fefce8 !important; }
+    .total-row td { border: 1.5px solid #0f172a; padding: 5.5px 6px; font-weight: 800; background: #e2e8f0 !important; font-family: monospace; font-size: 11px; }
+    .floor-footer { margin-top: 14px; display: grid; grid-template-columns: 1.25fr 1fr; gap: 20px; font-size: 11px; page-break-inside: avoid; }
+    .line-item { margin-bottom: 6px; display: flex; align-items: baseline; gap: 6px; }
+    .line-label { font-weight: 600; color: #334155; min-width: 108px; }
+    .line-blank { flex: 1; max-width: 240px; border-bottom: 1.5px dotted #475569; padding-left: 4px; font-weight: 700; color: #0f172a; min-height: 15px; }
   </style>
 </head>
 <body>
   <div class="topbar">
-    <div style="font-size:15px;font-weight:800;color:#0f172a;">${notice.formulation_name}</div>
-    <div style="font-family:monospace;font-size:13px;font-weight:800;color:#0f172a;">
-      PN — ${notice.serial_number.replace(/^PN-?/i, '')}
+    <div class="title-block">
+      <div class="product-title">${cleanProductName}</div>
+      <div class="date-sub">${dayDateStr}</div>
     </div>
+    <div class="pn-badge">PN — ${notice.serial_number.replace(/^PN-?/i, '')}</div>
   </div>
 
   ${
@@ -158,23 +163,13 @@ export function printProductionNoticeWindow(
   }
 
   <table>
-    <tr class="spec-row" style="background:#f8fafc;">
-      <td colspan="2" style="font-size:12px;">${notice.formulation_name}</td>
-      <td style="text-align:right;font-family:monospace;">Mixes: ${Number(mixCount.toFixed(3))}</td>
-      ${emptySpecCells}
-    </tr>
-    <tr class="spec-row">
-      <td colspan="2">${dayDateStr}</td>
-      <td style="text-align:right;font-family:monospace;">${notice.target_batch_qty.toLocaleString()} ${notice.batch_unit}</td>
-      ${emptySpecCells}
-    </tr>
     <thead>
       <tr>
-        <th style="text-align:left;width:68px;">Code</th>
-        <th style="text-align:left;min-width:170px;">INGREDIENT</th>
-        <th style="text-align:right;width:62px;">KG</th>
+        <th style="text-align:left;width:72px;">Code</th>
+        <th style="text-align:left;min-width:175px;">INGREDIENT</th>
+        <th style="text-align:right;width:64px;">KG</th>
         ${mixHeaders}
-        <th style="text-align:right;width:78px;">Totals</th>
+        <th style="text-align:right;width:80px;">Totals</th>
       </tr>
     </thead>
     <tbody>
@@ -205,16 +200,18 @@ export function printProductionNoticeWindow(
 
   <div class="floor-footer">
     <div>
-      <div class="line-item">Finished Product: <span class="line-blank">${notice.formulation_name}</span></div>
-      <div class="line-item">Bagged Off: <span class="line-blank">${floorFields?.baggedOff || ''}</span></div>
-      <div class="line-item">Produced by: <span class="line-blank">${floorFields?.producedBy || ''}</span></div>
-      <div class="line-item">Batch Number: <span class="line-blank">${floorFields?.batchNumber || ''}</span></div>
-      <div class="line-item">Signature: <span class="line-blank"></span></div>
-      <div class="line-item" style="margin-top:6px;font-size:11px;color:#334155;">Serial Number: <strong style="font-family:monospace;font-size:12px;color:#0f172a;">${notice.serial_number}</strong></div>
+      <div class="line-item"><span class="line-label">Finished Product:</span><span class="line-blank">${cleanProductName}</span></div>
+      <div class="line-item"><span class="line-label">Bagged Off:</span><span class="line-blank">${floorFields?.baggedOff || ''}</span></div>
+      <div class="line-item"><span class="line-label">Produced by:</span><span class="line-blank">${floorFields?.producedBy || ''}</span></div>
+      <div class="line-item"><span class="line-label">Batch Number:</span><span class="line-blank">${floorFields?.batchNumber || ''}</span></div>
+      <div class="line-item"><span class="line-label">Signature:</span><span class="line-blank"></span></div>
+      <div class="line-item" style="margin-top:6px;"><span class="line-label">Serial Number:</span><strong style="font-family:monospace;font-size:12px;color:#0f172a;">${notice.serial_number}</strong></div>
     </div>
-    <div style="text-align:right;font-size:11px;color:#475569;">
-      <div class="line-item" style="color:#0f172a;font-size:12px;">MFP / Order No: <span class="line-blank" style="min-width:160px;">${floorFields?.mfpNumber || (notice.verification_notes ? notice.verification_notes.replace(/^Completed on\s+/i, '') : '')}</span></div>
-      ${formulation && (Number(formulation.target_protein || 0) > 0 || Number(formulation.target_fat || 0) > 0) ? `<div style="margin-top:4px;">Target Spec: CP ${formulation.target_protein}% · Fat ${formulation.target_fat}%</div>` : ''}
+    <div style="display:flex;flex-direction:column;align-items:flex-end;font-size:11px;color:#475569;">
+      <div class="line-item" style="color:#0f172a;font-size:12px;justify-content:flex-end;width:100%;">
+        <span style="font-weight:700;">MFP / Order No:</span>
+        <span class="line-blank" style="max-width:170px;">${floorFields?.mfpNumber || (notice.verification_notes ? notice.verification_notes.replace(/^Completed on\s+/i, '') : '')}</span>
+      </div>
     </div>
   </div>
 </body>
