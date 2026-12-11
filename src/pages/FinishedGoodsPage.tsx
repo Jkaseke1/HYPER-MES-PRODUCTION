@@ -167,8 +167,7 @@ export default function FinishedGoodsPage() {
         formulation_id: order.formulation_id,
         quantity: qty,
         unit: order.unit || 'kg',
-        from_warehouse: 'PD',
-        to_warehouse: 'DEB',
+        transfer_date: new Date().toISOString().split('T')[0],
         status: 'pending',
         notes: `PD -> DEB transfer for ${order.batch_number}`,
       });
@@ -231,8 +230,7 @@ export default function FinishedGoodsPage() {
         formulation_id: selectedPdItem.formulation_id,
         quantity: qtyKg,
         unit: 'kg',
-        from_warehouse: 'PD',
-        to_warehouse: 'DEB',
+        transfer_date: new Date().toISOString().split('T')[0],
         status: 'pending',
         notes: standaloneNotes.trim() || `Standalone PD -> DEB transfer (${selectedPdItem.sage_code})`,
       });
