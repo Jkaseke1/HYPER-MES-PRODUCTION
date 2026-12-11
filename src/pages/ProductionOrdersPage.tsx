@@ -1826,6 +1826,18 @@ export default function ProductionOrdersPage() {
       setWorkflowError('Production Warehouse must enter Actual Output (Bags / kg) on the BOM page before sending to Finance.');
       return;
     }
+    const plannedQtyForYield = Number(selected.planned_qty || 0);
+    if (plannedQtyForYield > 0) {
+      const yieldPct = (actualQty / plannedQtyForYield) * 100;
+      if (yieldPct > 115 || yieldPct < 50) {
+        const expectedBags = Math.round(plannedQtyForYield / bagSizeKg(selected.unit_size));
+        const enteredBags = Math.round(actualQty / bagSizeKg(selected.unit_size));
+        setWorkflowError(
+          `Blocked: Yield is ${yieldPct.toFixed(1)}% (${enteredBags.toLocaleString()} bags / ${actualQty.toLocaleString()} kg vs Batch Target ${expectedBags.toLocaleString()} bags / ${plannedQtyForYield.toLocaleString()} kg). Check Actual Output (Bags) — make sure you entered BAGS (not kg) with no extra zero.`
+        );
+        return;
+      }
+    }
     if (!Number.isFinite(actualHours) || actualHours <= 0) {
       setWorkflowError('Production Warehouse must enter Actual Production Hours (> 0) before sending to Finance.');
       return;
@@ -2229,6 +2241,18 @@ export default function ProductionOrdersPage() {
     if (currentActual <= 0) {
       setWorkflowError('Cannot complete — enter actual output quantity on the BOM tab first.');
       return;
+    }
+    const plannedQtyForCompletion = Number(selected.planned_qty || 0);
+    if (plannedQtyForCompletion > 0) {
+      const yieldPct = (currentActual / plannedQtyForCompletion) * 100;
+      if (yieldPct > 115 || yieldPct < 50) {
+        const expectedBags = Math.round(plannedQtyForCompletion / bagSizeKg(selected.unit_size));
+        const enteredBags = Math.round(currentActual / bagSizeKg(selected.unit_size));
+        setWorkflowError(
+          `Blocked: Yield is ${yieldPct.toFixed(1)}% (${enteredBags.toLocaleString()} bags / ${currentActual.toLocaleString()} kg vs Batch Target ${expectedBags.toLocaleString()} bags / ${plannedQtyForCompletion.toLocaleString()} kg). Fix Actual Output (Bags) first before completing manufacture.`
+        );
+        return;
+      }
     }
     setShowPkgModal(true);
   }
@@ -4266,6 +4290,11 @@ export default function ProductionOrdersPage() {
                         disabled={!['pending', 'materials_issued', 'in_progress'].includes(selected.status)}
                       />
                       <p className="mt-1 text-[11px] text-slate-500">{output.actual_qty.toLocaleString()} kg ({bagSizeKg(selected.unit_size)} kg/bag)</p>
+                      {selected.planned_qty > 0 && output.actual_qty > 0 && ((output.actual_qty / selected.planned_qty) * 100 > 115 || (output.actual_qty / selected.planned_qty) * 100 < 50) && (
+                        <p className="mt-1 text-[11px] font-bold text-red-600">
+                          ⚠️ Yield {((output.actual_qty / selected.planned_qty) * 100).toFixed(0)}% vs target ({Math.round(selected.planned_qty / bagSizeKg(selected.unit_size)).toLocaleString()} bags). Check for extra zero or kg typed in bags.
+                        </p>
+                      )}
                     </div>
                     <div>
                       <label className={labelCls}>Rejected (Bags) *</label>
