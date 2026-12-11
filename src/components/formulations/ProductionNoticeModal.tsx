@@ -72,6 +72,7 @@ export interface FloorSignOffFields {
   producedBy?: string;
   batchNumber?: string;
   mfpNumber?: string;
+  totalMixCols?: number;
 }
 
 export function printProductionNoticeWindow(
@@ -83,22 +84,32 @@ export function printProductionNoticeWindow(
   const removedRows = (notice.ingredients_snapshot || []).filter((r) => r.changeStatus === 'removed');
   const perMixTotal = activeRows.reduce((s, r) => s + Number(r.baseQty || 0), 0) || 1000;
   const mixCount = perMixTotal > 0 ? notice.target_batch_qty / perMixTotal : 1;
-  const activeMixCols = Math.min(15, Math.max(1, Math.ceil(mixCount)));
-  const mixHeaders = Array.from({ length: 15 }, (_, i) => {
-    const isActive = i < activeMixCols;
-    return `<th style="text-align:center;width:28px;${isActive ? 'background:#ccfbf1;color:#0f172a;border-bottom:2px solid #0f766e;' : 'background:#f8fafc;color:#64748b;'}">${i === 0 ? 'Mix 1' : i + 1}</th>`;
-  }).join('');
-  const mixCells = Array.from({ length: 15 }, (_, i) => {
-    const isActive = i < activeMixCols;
-    return `<td style="border:1px solid #475569;height:21px;text-align:center;vertical-align:middle;${isActive ? 'background:#ffffff;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:10px;height:10px;border:1px solid #94a3b8;border-radius:1px;"></span>' : ''}</td>`;
-  }).join('');
-  const batchCompletedCells = Array.from({ length: 15 }, (_, i) => {
-    const isActive = i < activeMixCols;
-    return `<td style="border:1.5px solid #0f172a;height:24px;text-align:center;vertical-align:middle;${isActive ? 'background:#fefce8;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:13px;height:13px;border:1.5px solid #0f172a;border-radius:2px;background:#fff;"></span>' : ''}</td>`;
-  }).join('');
+  const activeMixCols = Math.max(1, Math.ceil(mixCount));
+  const totalMixCols = Math.max(15, activeMixCols, Number(floorFields?.totalMixCols || 15));
+  const MIXES_PER_PAGE = 15;
+  const totalPages = Math.ceil(totalMixCols / MIXES_PER_PAGE);
 
-  const renderRows = (rows: NoticeIngredientRow[]) =>
-    rows
+  const renderPageTable = (pageIdx: number) => {
+    const startIdx = pageIdx * MIXES_PER_PAGE;
+    const endIdx = startIdx + MIXES_PER_PAGE;
+    const mixHeaders = Array.from({ length: MIXES_PER_PAGE }, (_, offset) => {
+      const i = startIdx + offset;
+      const isActive = i < activeMixCols;
+      const label = i === 0 ? 'Mix 1' : String(i + 1);
+      return `<th style="text-align:center;width:28px;${isActive ? 'background:#ccfbf1;color:#0f172a;border-bottom:2px solid #0f766e;' : 'background:#f8fafc;color:#64748b;'}">${label}</th>`;
+    }).join('');
+    const mixCells = Array.from({ length: MIXES_PER_PAGE }, (_, offset) => {
+      const i = startIdx + offset;
+      const isActive = i < activeMixCols;
+      return `<td style="border:1px solid #475569;height:21px;text-align:center;vertical-align:middle;${isActive ? 'background:#ffffff;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:10px;height:10px;border:1px solid #94a3b8;border-radius:1px;"></span>' : ''}</td>`;
+    }).join('');
+    const batchCompletedCells = Array.from({ length: MIXES_PER_PAGE }, (_, offset) => {
+      const i = startIdx + offset;
+      const isActive = i < activeMixCols;
+      return `<td style="border:1.5px solid #0f172a;height:24px;text-align:center;vertical-align:middle;${isActive ? 'background:#fefce8;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:13px;height:13px;border:1.5px solid #0f172a;border-radius:2px;background:#fff;"></span>' : ''}</td>`;
+    }).join('');
+
+    const rowsHtml = activeRows
       .map((r) => {
         const badge =
           r.changeStatus === 'added'
@@ -116,6 +127,34 @@ export function printProductionNoticeWindow(
           </tr>`;
       })
       .join('');
+
+    return `
+      <table>
+        <thead>
+          <tr>
+            <th style="text-align:left;width:72px;">Code</th>
+            <th style="text-align:left;min-width:175px;">INGREDIENT</th>
+            <th style="text-align:right;width:64px;">KG</th>
+            ${mixHeaders}
+            <th style="text-align:right;width:80px;">Totals</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+          <tr class="total-row">
+            <td colspan="2">TOTAL</td>
+            <td style="text-align:right;">${perMixTotal.toFixed(2)}</td>
+            ${Array.from({ length: MIXES_PER_PAGE }, () => `<td style="border:1.5px solid #0f172a;"></td>`).join('')}
+            <td style="text-align:right;">${notice.target_batch_qty.toLocaleString(undefined, { maximumFractionDigits: 3 })}</td>
+          </tr>
+          <tr class="batch-row">
+            <td colspan="3" style="text-transform:uppercase;letter-spacing:0.04em;">BATCH COMPLETED (✓) ${totalPages > 1 ? `· MIX ${startIdx + 1}–${endIdx}` : ''}</td>
+            ${batchCompletedCells}
+            <td style="text-align:center;font-size:9px;color:#475569;">Tick each mix</td>
+          </tr>
+        </tbody>
+      </table>`;
+  };
 
   const issueDate = new Date(notice.issued_at);
   const dayDateStr = issueDate.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
@@ -163,31 +202,12 @@ export function printProductionNoticeWindow(
       : ''
   }
 
-  <table>
-    <thead>
-      <tr>
-        <th style="text-align:left;width:72px;">Code</th>
-        <th style="text-align:left;min-width:175px;">INGREDIENT</th>
-        <th style="text-align:right;width:64px;">KG</th>
-        ${mixHeaders}
-        <th style="text-align:right;width:80px;">Totals</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${renderRows(activeRows)}
-      <tr class="total-row">
-        <td colspan="2">TOTAL</td>
-        <td style="text-align:right;">${perMixTotal.toFixed(2)}</td>
-        ${Array.from({ length: 15 }, () => `<td style="border:1.5px solid #0f172a;"></td>`).join('')}
-        <td style="text-align:right;">${notice.target_batch_qty.toLocaleString(undefined, { maximumFractionDigits: 3 })}</td>
-      </tr>
-      <tr class="batch-row">
-        <td colspan="3" style="text-transform:uppercase;letter-spacing:0.04em;">BATCH COMPLETED (✓)</td>
-        ${batchCompletedCells}
-        <td style="text-align:center;font-size:9px;color:#475569;">Tick each mix</td>
-      </tr>
-    </tbody>
-  </table>
+  ${Array.from({ length: totalPages }, (_, pageIdx) => `
+    <div style="${pageIdx > 0 ? 'page-break-before: always; padding-top: 2mm;' : ''}">
+      ${pageIdx > 0 ? `<div class="topbar"><div class="title-block"><div class="product-title">${cleanProductName}</div><div class="date-sub">${dayDateStr}</div></div><div class="pn-badge">PN — ${notice.serial_number.replace(/^PN-?/i, '')} (${pageIdx + 1}/${totalPages})</div></div>` : ''}
+      ${renderPageTable(pageIdx)}
+    </div>
+  `).join('')}
 
   ${
     removedRows.length > 0
@@ -259,6 +279,7 @@ export default function ProductionNoticeModal({
   const [changeSummary, setChangeSummary] = useState('');
   const [notes, setNotes] = useState(formulation.description || '');
   const [checkedMixes, setCheckedMixes] = useState<Record<number, boolean>>({});
+  const [extraMixCols, setExtraMixCols] = useState<number>(0);
   const [baggedOff, setBaggedOff] = useState('');
   const [producedBy, setProducedBy] = useState('');
   const [batchNumber, setBatchNumber] = useState('');
@@ -459,6 +480,7 @@ export default function ProductionNoticeModal({
         producedBy: producedBy.trim(),
         batchNumber: batchNumber.trim(),
         mfpNumber: mfpNumber.trim(),
+        totalMixCols: Math.max(15, Math.ceil(targetBatchQty / STANDARD_MIX_KG)) + extraMixCols,
       });
       onClose();
     } catch (err: any) {
@@ -474,7 +496,8 @@ export default function ProductionNoticeModal({
   const fullDayLabel = nowDate.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
   const cleanFormulationName = String(formulation.name || '').replace(/\s*\b\d+\s*kg\b/gi, '').trim() || formulation.name;
   const mixCountDisplay = Number((targetBatchQty / STANDARD_MIX_KG).toFixed(3));
-  const activeMixCols = Math.min(15, Math.max(1, Math.ceil(targetBatchQty / STANDARD_MIX_KG)));
+  const activeMixCols = Math.max(1, Math.ceil(targetBatchQty / STANDARD_MIX_KG));
+  const displayMixCols = Math.max(15, activeMixCols) + extraMixCols;
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-2 sm:p-3 backdrop-blur-xs" onClick={onClose}>
@@ -554,6 +577,7 @@ export default function ProductionNoticeModal({
                         onClick={() => {
                           scaleBatch(STANDARD_MIX_KG);
                           setCheckedMixes({});
+                          setExtraMixCols(0);
                         }}
                         className="inline-flex items-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
                         title="Reset to 1,000 kg (1 Mix)"
@@ -611,18 +635,34 @@ export default function ProductionNoticeModal({
                       <span className="rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-mono font-bold text-emerald-800">
                         {completedMixCount} / {activeMixCols} Mix{activeMixCols === 1 ? '' : 'es'} Ticked
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => scaleBatch(targetBatchQty + STANDARD_MIX_KG)}
+                        className="rounded-md border border-teal-300 bg-teal-50 px-2.5 py-0.5 font-bold text-teal-800 hover:bg-teal-100 transition-colors"
+                        title="Add 1 more 1,000 kg mix (expands columns automatically past 15, 50, etc.)"
+                      >
+                        + Add Mix
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scaleBatch(targetBatchQty + STANDARD_MIX_KG * 5)}
+                        className="rounded-md border border-slate-300 bg-white px-2 py-0.5 font-bold text-slate-700 hover:bg-slate-100 transition-colors"
+                        title="Add 5 mixes (+5,000 kg)"
+                      >
+                        +5 Mixes
+                      </button>
                     </div>
                   </div>
 
                   {/* Interactive Specification Grid (Mix 1–15) */}
                   <div className="overflow-x-auto rounded-lg border border-slate-300 shadow-2xs">
-                    <table className="w-full table-fixed border-collapse text-[11px]">
+                    <table className={`border-collapse text-[11px] ${displayMixCols > 15 ? 'w-max min-w-full' : 'w-full table-fixed'}`}>
                       <thead>
                         <tr className="bg-[#0a1829] text-[10px] font-extrabold uppercase tracking-wider text-slate-100">
                           <th className="border-b border-r border-slate-700 px-2.5 py-2.5 text-left w-[74px]">Code</th>
                           <th className="border-b border-r border-slate-700 px-3 py-2.5 text-left w-[195px]">Ingredient</th>
                           <th className="border-b border-r border-slate-700 px-2.5 py-2.5 text-right w-[70px]">KG/Mix</th>
-                          {Array.from({ length: 15 }, (_, i) => {
+                          {Array.from({ length: displayMixCols }, (_, i) => {
                             const isActive = i < activeMixCols;
                             const isDone = Boolean(checkedMixes[i]);
                             return (
@@ -661,7 +701,7 @@ export default function ProductionNoticeModal({
                             <td className="border-r border-slate-200 px-2 py-1.5 text-right font-mono font-bold text-slate-700">
                               {Number(r.baseQty.toFixed(3))}
                             </td>
-                            {Array.from({ length: 15 }, (_, i) => {
+                            {Array.from({ length: displayMixCols }, (_, i) => {
                               const isActive = i < activeMixCols;
                               const isDone = Boolean(checkedMixes[i]);
                               return (
@@ -703,7 +743,7 @@ export default function ProductionNoticeModal({
                           <td className="border-r border-slate-300 px-2 py-2 text-right">
                             {rows.reduce((s, r) => s + r.baseQty, 0).toFixed(2)}
                           </td>
-                          {Array.from({ length: 15 }, (_, i) => (
+                          {Array.from({ length: displayMixCols }, (_, i) => (
                             <td key={i} className={`border-r border-slate-300 ${i < activeMixCols && checkedMixes[i] ? 'bg-emerald-100/60' : ''}`} />
                           ))}
                           <td className="px-2 py-2 text-right text-teal-800">
@@ -716,7 +756,7 @@ export default function ProductionNoticeModal({
                           <td colSpan={3} className="border-r border-slate-300 px-2.5 py-2 text-[10px] uppercase tracking-wider text-amber-950">
                             BATCH COMPLETED (CLICK TO TICK)
                           </td>
-                          {Array.from({ length: 15 }, (_, i) => {
+                          {Array.from({ length: displayMixCols }, (_, i) => {
                             const isActive = i < activeMixCols;
                             const isChecked = Boolean(checkedMixes[i]);
                             return (
