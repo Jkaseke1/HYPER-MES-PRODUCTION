@@ -187,6 +187,7 @@ async function completeNative(order, expected, packaging, endpoint, quantityKg, 
   const result = await nativeRequest(endpoint, 'complete', body, options);
   return { message: 'Native Sage manufacturing reconciled: ' + quantityKg + 'kg / ' + units + ' units of ' + code,
     sage_response: result, details: { nativeManufacturing: true, manufacturingProcess: result,
+      sdkFinishedGoodsReceipt: { itemCode: code, quantity: units, warehouse: 'PD' },
       actualComponentCost: result.componentValue, quantityKg, kgPerSageUnit } };
 }
 module.exports = { nativeBody, nativeRequest, issueNative, completeNative };
