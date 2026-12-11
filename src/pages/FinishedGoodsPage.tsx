@@ -4,6 +4,7 @@ import { Package, ArrowRightLeft, RefreshCw, Search, ShieldCheck, ArrowRight, Ch
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { bagSizeKg, bagsFromKg } from '../lib/bagUnits';
+import { useAuth } from '../context/AuthContext';
 
 const WHSE_NAMES: Record<number, string> = {
   18: 'Raw Materials',
@@ -47,6 +48,7 @@ type StockRow = any;
 type MovementRow = any;
 
 export default function FinishedGoodsPage() {
+  const { user } = useAuth();
   const [stock, setStock] = useState<StockRow[]>([]);
   const [movements, setMovements] = useState<MovementRow[]>([]);
   const [readyForTransfer, setReadyForTransfer] = useState<any[]>([]);
@@ -157,22 +159,43 @@ export default function FinishedGoodsPage() {
     fetchData();
   }, []);
 
+  async function nextFinishedGoodsTransferNumber(): Promise<string> {
+    const year = new Date().getFullYear();
+    const prefix = `FGT-${year}-`;
+    const { data } = await supabase
+      .from('finished_goods_transfers')
+      .select('transfer_number')
+      .ilike('transfer_number', `${prefix}%`)
+      .order('transfer_number', { ascending: false })
+      .limit(1);
+    const last = data?.[0]?.transfer_number || '';
+    const match = String(last).match(/(\d+)$/);
+    const nextSeq = (match ? parseInt(match[1], 10) : 0) + 1;
+    return `${prefix}${String(nextSeq).padStart(6, '0')}`;
+  }
+
   async function queuePdToDebTransfer(order: any) {
     const qty = Number(order.actual_qty || 0);
     if (!(qty > 0)) return toast.error('Batch has no actual output kg to transfer');
     setTransferringId(order.id);
     try {
+      const transferNumber = await nextFinishedGoodsTransferNumber();
+      const bags = Number(order.actual_bags || bagsFromKg(qty, order.unit_size || 50));
       const { error } = await supabase.from('finished_goods_transfers').insert({
+        transfer_number: transferNumber,
         production_order_id: order.id,
         formulation_id: order.formulation_id,
         quantity: qty,
+        verified_quantity: qty,
+        verified_bags: bags,
         unit: order.unit || 'kg',
         transfer_date: new Date().toISOString().split('T')[0],
         status: 'pending',
+        initiated_by: user?.id || null,
         notes: `PD -> DEB transfer for ${order.batch_number}`,
       });
       if (error) throw error;
-      toast.success(`Queued PD → DEB transfer for ${order.batch_number} (${qty.toLocaleString()} kg)`);
+      toast.success(`Queued ${transferNumber} — PD → DEB for ${order.batch_number} (${bags.toLocaleString()} bags · ${qty.toLocaleString()} kg)`);
       await fetchData();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to queue PD -> DEB transfer');
@@ -225,17 +248,23 @@ export default function FinishedGoodsPage() {
     }
     setSavingStandalone(true);
     try {
+      const transferNumber = await nextFinishedGoodsTransferNumber();
+      const bags = Number(standaloneBags || bagsFromKg(qtyKg, selectedPdItem.bag_size_kg || 50));
       const { error } = await supabase.from('finished_goods_transfers').insert({
+        transfer_number: transferNumber,
         production_order_id: null,
         formulation_id: selectedPdItem.formulation_id,
         quantity: qtyKg,
+        verified_quantity: qtyKg,
+        verified_bags: bags,
         unit: 'kg',
         transfer_date: new Date().toISOString().split('T')[0],
         status: 'pending',
+        initiated_by: user?.id || null,
         notes: standaloneNotes.trim() || `Standalone PD -> DEB transfer (${selectedPdItem.sage_code})`,
       });
       if (error) throw error;
-      toast.success(`Queued standalone PD → DEB transfer for ${selectedPdItem.raw_material_name} (${qtyKg.toLocaleString()} kg)`);
+      toast.success(`Queued ${transferNumber} — standalone PD → DEB for ${selectedPdItem.raw_material_name} (${bags.toLocaleString()} bags · ${qtyKg.toLocaleString()} kg)`);
       setStandaloneOpen(false);
       await fetchData();
     } catch (err: any) {
