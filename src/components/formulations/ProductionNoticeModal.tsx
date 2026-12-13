@@ -679,9 +679,9 @@ export default function ProductionNoticeModal({
                       <button
                         type="button"
                         onClick={() => setAddingMaterial((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-0.5 font-bold text-slate-800 hover:bg-slate-100 transition-colors"
+                        className="inline-flex items-center gap-1 rounded-md bg-teal-700 px-3 py-1 font-bold text-white shadow-2xs hover:bg-teal-800 transition-colors"
                       >
-                        <Plus className="h-3 w-3" /> Add Material
+                        <Plus className="h-3.5 w-3.5" /> Add Material
                       </button>
                       <button
                         type="button"
@@ -786,9 +786,9 @@ export default function ProductionNoticeModal({
                                   type="button"
                                   onClick={() => removeRow(idx)}
                                   title={`Remove ${r.name} from notice`}
-                                  className="opacity-0 group-hover:opacity-100 rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-opacity shrink-0"
+                                  className="rounded p-0.5 text-rose-400 hover:bg-rose-50 hover:text-rose-600 transition-colors shrink-0"
                                 >
-                                  <Trash2 className="h-3 w-3" />
+                                  <Trash2 className="h-3.5 w-3.5" />
                                 </button>
                               </div>
                             </td>
@@ -799,7 +799,7 @@ export default function ProductionNoticeModal({
                                 step="0.001"
                                 value={Number(r.baseQty.toFixed(3))}
                                 onChange={(e) => updateRowBaseQty(idx, Number(e.target.value) || 0)}
-                                className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-right font-mono text-[11px] font-bold text-slate-800 hover:border-slate-300 hover:bg-white focus:border-teal-600 focus:bg-white focus:outline-none"
+                                className="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] font-bold text-slate-900 shadow-2xs hover:border-teal-500 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 focus:outline-none"
                                 title="Click to edit KG/Mix"
                               />
                             </td>
