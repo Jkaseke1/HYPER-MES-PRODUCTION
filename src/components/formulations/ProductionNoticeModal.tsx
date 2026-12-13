@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileText, Loader2, Printer, RotateCcw, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileText, Loader2, Plus, Printer, RotateCcw, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../lib/supabase';
 import { Formulation, FormulationIngredient } from '../../types/database';
@@ -55,6 +55,7 @@ interface Props {
 }
 
 const STANDARD_MIX_KG = 1000;
+const DEFAULT_MIX_COLS = 25;
 const PRESET_BATCHES = [1000, 2000, 3000, 5000, 10000];
 
 function isPackagingMaterial(name?: string | null, code?: string | null, unit?: string | null): boolean {
@@ -85,8 +86,8 @@ export function printProductionNoticeWindow(
   const perMixTotal = activeRows.reduce((s, r) => s + Number(r.baseQty || 0), 0) || 1000;
   const mixCount = perMixTotal > 0 ? notice.target_batch_qty / perMixTotal : 1;
   const activeMixCols = Math.max(1, Math.ceil(mixCount));
-  const totalMixCols = Math.max(15, activeMixCols, Number(floorFields?.totalMixCols || 15));
-  const MIXES_PER_PAGE = 15;
+  const totalMixCols = Math.max(DEFAULT_MIX_COLS, activeMixCols, Number(floorFields?.totalMixCols || DEFAULT_MIX_COLS));
+  const MIXES_PER_PAGE = DEFAULT_MIX_COLS;
   const totalPages = Math.ceil(totalMixCols / MIXES_PER_PAGE);
 
   const renderPageTable = (pageIdx: number) => {
@@ -95,48 +96,40 @@ export function printProductionNoticeWindow(
     const mixHeaders = Array.from({ length: MIXES_PER_PAGE }, (_, offset) => {
       const i = startIdx + offset;
       const isActive = i < activeMixCols;
-      const label = i === 0 ? 'Mix 1' : String(i + 1);
-      return `<th style="text-align:center;width:28px;${isActive ? 'background:#ccfbf1;color:#0f172a;border-bottom:2px solid #0f766e;' : 'background:#f8fafc;color:#64748b;'}">${label}</th>`;
+      const label = i === 0 ? 'M1' : String(i + 1);
+      return `<th style="text-align:center;width:21px;padding:5px 1px;font-size:8.5px;${isActive ? 'background:#ccfbf1;color:#0f172a;border-bottom:2px solid #0f766e;' : 'background:#f8fafc;color:#64748b;'}">${label}</th>`;
     }).join('');
     const mixCells = Array.from({ length: MIXES_PER_PAGE }, (_, offset) => {
       const i = startIdx + offset;
       const isActive = i < activeMixCols;
-      return `<td style="border:1px solid #475569;height:21px;text-align:center;vertical-align:middle;${isActive ? 'background:#ffffff;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:10px;height:10px;border:1px solid #94a3b8;border-radius:1px;"></span>' : ''}</td>`;
+      return `<td style="border:1px solid #475569;height:20px;padding:2px 1px;text-align:center;vertical-align:middle;${isActive ? 'background:#ffffff;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:9px;height:9px;border:1px solid #94a3b8;border-radius:1px;"></span>' : ''}</td>`;
     }).join('');
     const batchCompletedCells = Array.from({ length: MIXES_PER_PAGE }, (_, offset) => {
       const i = startIdx + offset;
       const isActive = i < activeMixCols;
-      return `<td style="border:1.5px solid #0f172a;height:24px;text-align:center;vertical-align:middle;${isActive ? 'background:#fefce8;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:13px;height:13px;border:1.5px solid #0f172a;border-radius:2px;background:#fff;"></span>' : ''}</td>`;
+      return `<td style="border:1.5px solid #0f172a;height:23px;padding:2px 1px;text-align:center;vertical-align:middle;${isActive ? 'background:#fefce8;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:11px;height:11px;border:1.5px solid #0f172a;border-radius:2px;background:#fff;"></span>' : ''}</td>`;
     }).join('');
 
     const rowsHtml = activeRows
-      .map((r) => {
-        const badge =
-          r.changeStatus === 'added'
-            ? '<span style="background:#dcfce7;color:#166534;padding:1px 4px;border-radius:3px;font-size:9px;font-weight:700;">NEW</span>'
-            : r.changeStatus === 'modified'
-            ? `<span style="background:#fef3c7;color:#92400e;padding:1px 4px;border-radius:3px;font-size:9px;font-weight:700;">CHG (${r.deltaFromPrev >= 0 ? '+' : ''}${Number(r.deltaFromPrev.toFixed(3))})</span>`
-            : '';
-        return `
+      .map((r) => `
           <tr>
-            <td style="padding:4px 6px;border:1px solid #475569;font-family:monospace;font-size:10px;">${r.code}</td>
-            <td style="padding:4px 6px;border:1px solid #475569;font-weight:600;">${r.name} ${badge}</td>
-            <td style="padding:4px 6px;border:1px solid #475569;text-align:right;font-family:monospace;font-weight:700;">${Number(r.baseQty.toFixed(3))}</td>
+            <td style="padding:4px 5px;border:1px solid #475569;font-family:monospace;font-size:9.5px;">${r.code}</td>
+            <td style="padding:4px 5px;border:1px solid #475569;font-weight:600;font-size:10px;">${r.name}</td>
+            <td style="padding:4px 5px;border:1px solid #475569;text-align:right;font-family:monospace;font-weight:700;font-size:10px;">${Number(r.baseQty.toFixed(3))}</td>
             ${mixCells}
-            <td style="padding:4px 6px;border:1px solid #475569;text-align:right;font-family:monospace;font-weight:800;background:#f8fafc;">${Number(r.qty.toFixed(3)).toLocaleString()}</td>
-          </tr>`;
-      })
+            <td style="padding:4px 5px;border:1px solid #475569;background:#ffffff;"></td>
+          </tr>`)
       .join('');
 
     return `
       <table>
         <thead>
           <tr>
-            <th style="text-align:left;width:72px;">Code</th>
-            <th style="text-align:left;min-width:175px;">INGREDIENT</th>
-            <th style="text-align:right;width:64px;">KG</th>
+            <th style="text-align:left;width:62px;">Code</th>
+            <th style="text-align:left;min-width:148px;">INGREDIENT</th>
+            <th style="text-align:right;width:54px;">KG</th>
             ${mixHeaders}
-            <th style="text-align:right;width:80px;">Totals</th>
+            <th style="text-align:right;width:70px;">Totals</th>
           </tr>
         </thead>
         <tbody>
@@ -145,12 +138,12 @@ export function printProductionNoticeWindow(
             <td colspan="2">TOTAL</td>
             <td style="text-align:right;">${perMixTotal.toFixed(2)}</td>
             ${Array.from({ length: MIXES_PER_PAGE }, () => `<td style="border:1.5px solid #0f172a;"></td>`).join('')}
-            <td style="text-align:right;">${notice.target_batch_qty.toLocaleString(undefined, { maximumFractionDigits: 3 })}</td>
+            <td style="border:1.5px solid #0f172a;background:#ffffff !important;"></td>
           </tr>
           <tr class="batch-row">
             <td colspan="3" style="text-transform:uppercase;letter-spacing:0.04em;">BATCH COMPLETED (✓) ${totalPages > 1 ? `· MIX ${startIdx + 1}–${endIdx}` : ''}</td>
             ${batchCompletedCells}
-            <td style="text-align:center;font-size:9px;color:#475569;">Tick each mix</td>
+            <td style="text-align:center;font-size:8.5px;color:#475569;">Tick each mix</td>
           </tr>
         </tbody>
       </table>`;
@@ -280,6 +273,10 @@ export default function ProductionNoticeModal({
   const [notes, setNotes] = useState(formulation.description || '');
   const [checkedMixes, setCheckedMixes] = useState<Record<number, boolean>>({});
   const [extraMixCols, setExtraMixCols] = useState<number>(0);
+  const [availableMaterials, setAvailableMaterials] = useState<{ id: string; code: string; name: string; unit: string; cost_per_unit: number }[]>([]);
+  const [addingMaterial, setAddingMaterial] = useState(false);
+  const [newMatId, setNewMatId] = useState('');
+  const [newMatKg, setNewMatKg] = useState('');
   const [baggedOff, setBaggedOff] = useState('');
   const [producedBy, setProducedBy] = useState('');
   const [batchNumber, setBatchNumber] = useState('');
@@ -370,17 +367,26 @@ export default function ProductionNoticeModal({
         };
       });
 
+      // Also load raw materials for Add Material picker
+      const { data: allMats } = await supabase
+        .from('raw_materials')
+        .select('id, code, name, unit, cost_per_unit')
+        .order('name');
+      if (active && allMats) {
+        setAvailableMaterials(
+          (allMats as any[]).filter((m) => !isPackagingMaterial(m.name, m.code, m.unit))
+        );
+      }
+
       if (!active) return;
-      const anyChanged = initialRows.some((r) => r.changeStatus !== 'unchanged');
       setTargetBatchQty(STANDARD_MIX_KG);
       setRows(initialRows);
-      setIsFormulaChanged(anyChanged);
-      setChangeSummary(
-        anyChanged && previousVersion
-          ? `Updated from v${previousVersion.version} to v${formulation.version}`
-          : ''
-      );
+      setIsFormulaChanged(false);
+      setChangeSummary('');
       setNotes(formulation.description || '');
+      setAddingMaterial(false);
+      setNewMatId('');
+      setNewMatKg('');
     };
     void init();
     return () => {
@@ -402,23 +408,58 @@ export default function ProductionNoticeModal({
     });
   };
 
-  const updateRowQty = (idx: number, val: number) => {
+  const updateRowBaseQty = (idx: number, val: number) => {
+    const safeVal = Math.max(0, val);
+    const factor = targetBatchQty / STANDARD_MIX_KG;
     setRows((prev) => {
       const next = prev.map((r, i) =>
         i === idx
           ? {
               ...r,
-              qty: Math.max(0, val),
-              changeStatus: Math.abs(val - r.baseQty * (targetBatchQty / STANDARD_MIX_KG)) > 0.01 ? ('modified' as const) : r.changeStatus,
+              baseQty: safeVal,
+              qty: Math.round(safeVal * factor * 1000) / 1000,
             }
           : r
       );
       const total = next.reduce((s, r) => s + r.qty, 0);
-      setTargetBatchQty(Math.round(total * 1000) / 1000);
       return next.map((r) => ({ ...r, pct: total > 0 ? (r.qty / total) * 100 : 0 }));
     });
-    setIsFormulaChanged(true);
-    if (!changeSummary) setChangeSummary('Quantity adjusted on Production Notice');
+  };
+
+  const removeRow = (idx: number) => {
+    setRows((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const addMaterialRow = () => {
+    const mat = availableMaterials.find((m) => m.id === newMatId);
+    const kgVal = Number(newMatKg || 0);
+    if (!mat) return toast.error('Select a material to add');
+    if (!(kgVal > 0)) return toast.error('Enter a valid KG/Mix quantity');
+    if (rows.some((r) => r.raw_material_id === mat.id)) {
+      return toast.error(`${mat.name} is already on this notice`);
+    }
+    const factor = targetBatchQty / STANDARD_MIX_KG;
+    const typeInfo = getIngredientTypeCode(mat.name, mat.code);
+    setRows((prev) => [
+      ...prev,
+      {
+        raw_material_id: mat.id,
+        code: mat.code || '',
+        name: mat.name,
+        unit: mat.unit || 'kg',
+        typeCode: typeInfo.typeCode,
+        isPremix: typeInfo.isPremix,
+        baseQty: kgVal,
+        qty: Math.round(kgVal * factor * 1000) / 1000,
+        pct: 0,
+        unitCost: Number(mat.cost_per_unit || 0),
+        changeStatus: 'unchanged',
+        deltaFromPrev: 0,
+      },
+    ]);
+    setNewMatId('');
+    setNewMatKg('');
+    setAddingMaterial(false);
   };
 
   const totals = useMemo(() => {
@@ -480,7 +521,7 @@ export default function ProductionNoticeModal({
         producedBy: producedBy.trim(),
         batchNumber: batchNumber.trim(),
         mfpNumber: mfpNumber.trim(),
-        totalMixCols: Math.max(15, Math.ceil(targetBatchQty / STANDARD_MIX_KG)) + extraMixCols,
+        totalMixCols: Math.max(DEFAULT_MIX_COLS, Math.ceil(targetBatchQty / STANDARD_MIX_KG)) + extraMixCols,
       });
       onClose();
     } catch (err: any) {
@@ -497,7 +538,7 @@ export default function ProductionNoticeModal({
   const cleanFormulationName = String(formulation.name || '').replace(/\s*\b\d+\s*kg\b/gi, '').trim() || formulation.name;
   const mixCountDisplay = Number((targetBatchQty / STANDARD_MIX_KG).toFixed(3));
   const activeMixCols = Math.max(1, Math.ceil(targetBatchQty / STANDARD_MIX_KG));
-  const displayMixCols = Math.max(15, activeMixCols) + extraMixCols;
+  const displayMixCols = Math.max(DEFAULT_MIX_COLS, activeMixCols) + extraMixCols;
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-2 sm:p-3 backdrop-blur-xs" onClick={onClose}>
@@ -637,9 +678,16 @@ export default function ProductionNoticeModal({
                       </span>
                       <button
                         type="button"
+                        onClick={() => setAddingMaterial((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-0.5 font-bold text-slate-800 hover:bg-slate-100 transition-colors"
+                      >
+                        <Plus className="h-3 w-3" /> Add Material
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => scaleBatch(targetBatchQty + STANDARD_MIX_KG)}
                         className="rounded-md border border-teal-300 bg-teal-50 px-2.5 py-0.5 font-bold text-teal-800 hover:bg-teal-100 transition-colors"
-                        title="Add 1 more 1,000 kg mix (expands columns automatically past 15, 50, etc.)"
+                        title="Add 1 more 1,000 kg mix (expands columns automatically past 25, 50, etc.)"
                       >
                         + Add Mix
                       </button>
@@ -654,14 +702,56 @@ export default function ProductionNoticeModal({
                     </div>
                   </div>
 
-                  {/* Interactive Specification Grid (Mix 1–15) */}
+                  {addingMaterial && (
+                    <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/60 p-2.5 text-xs">
+                      <select
+                        value={newMatId}
+                        onChange={(e) => setNewMatId(e.target.value)}
+                        className="min-w-[240px] flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
+                      >
+                        <option value="">Select raw material to add...</option>
+                        {availableMaterials
+                          .filter((m) => !rows.some((r) => r.raw_material_id === m.id))
+                          .map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.code} — {m.name}
+                            </option>
+                          ))}
+                      </select>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.001"
+                        value={newMatKg}
+                        onChange={(e) => setNewMatKg(e.target.value)}
+                        placeholder="KG / Mix"
+                        className="w-28 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={addMaterialRow}
+                        className="rounded-md bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
+                      >
+                        Add Row
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAddingMaterial(false)}
+                        className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Interactive Specification Grid (Mix 1–25+) */}
                   <div className="overflow-x-auto rounded-lg border border-slate-300 shadow-2xs">
-                    <table className={`border-collapse text-[11px] ${displayMixCols > 15 ? 'w-max min-w-full' : 'w-full table-fixed'}`}>
+                    <table className={`border-collapse text-[11px] ${displayMixCols > DEFAULT_MIX_COLS ? 'w-max min-w-full' : 'w-full table-fixed'}`}>
                       <thead>
                         <tr className="bg-[#0a1829] text-[10px] font-extrabold uppercase tracking-wider text-slate-100">
-                          <th className="border-b border-r border-slate-700 px-2.5 py-2.5 text-left w-[74px]">Code</th>
-                          <th className="border-b border-r border-slate-700 px-3 py-2.5 text-left w-[195px]">Ingredient</th>
-                          <th className="border-b border-r border-slate-700 px-2.5 py-2.5 text-right w-[70px]">KG/Mix</th>
+                          <th className="border-b border-r border-slate-700 px-2 py-2.5 text-left w-[68px]">Code</th>
+                          <th className="border-b border-r border-slate-700 px-2.5 py-2.5 text-left w-[170px]">Ingredient</th>
+                          <th className="border-b border-r border-slate-700 px-2 py-2.5 text-right w-[68px]">KG/Mix</th>
                           {Array.from({ length: displayMixCols }, (_, i) => {
                             const isActive = i < activeMixCols;
                             const isDone = Boolean(checkedMixes[i]);
@@ -669,7 +759,7 @@ export default function ProductionNoticeModal({
                               <th
                                 key={i}
                                 onClick={() => isActive && setCheckedMixes((prev) => ({ ...prev, [i]: !prev[i] }))}
-                                className={`border-b border-r border-slate-700 px-0.5 py-2.5 text-center w-[28px] font-mono select-none transition-colors ${
+                                className={`border-b border-r border-slate-700 px-0.5 py-2.5 text-center w-[24px] font-mono text-[9.5px] select-none transition-colors ${
                                   isActive
                                     ? isDone
                                       ? 'cursor-pointer bg-emerald-600 text-white'
@@ -682,24 +772,36 @@ export default function ProductionNoticeModal({
                               </th>
                             );
                           })}
-                          <th className="border-b border-slate-700 px-2.5 py-2.5 text-right w-[90px] bg-[#0a1829]">Totals (kg)</th>
+                          <th className="border-b border-slate-700 px-2 py-2.5 text-right w-[74px] bg-[#0a1829]">Totals</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {rows.map((r, idx) => (
-                          <tr key={r.raw_material_id} className={r.isPremix ? 'bg-amber-50/35 hover:bg-amber-50/60' : 'odd:bg-white even:bg-slate-50/40 hover:bg-teal-50/20'}>
+                          <tr key={r.raw_material_id} className={r.isPremix ? 'bg-amber-50/35 hover:bg-amber-50/60 group' : 'odd:bg-white even:bg-slate-50/40 hover:bg-teal-50/20 group'}>
                             <td className="border-r border-slate-200 px-2 py-1.5 font-mono text-[10px] font-semibold text-slate-500 truncate">{r.code}</td>
-                            <td className="border-r border-slate-200 px-2.5 py-1.5 font-semibold text-slate-900 truncate" title={r.name}>
-                              <span>{r.name}</span>
-                              {r.changeStatus === 'added' && (
-                                <span className="ml-1.5 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-extrabold text-emerald-800">NEW</span>
-                              )}
-                              {r.changeStatus === 'modified' && (
-                                <span className="ml-1.5 rounded bg-amber-100 px-1 py-0.5 text-[9px] font-extrabold text-amber-800">CHG</span>
-                              )}
+                            <td className="border-r border-slate-200 px-2 py-1.5 font-semibold text-slate-900">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="truncate" title={r.name}>{r.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => removeRow(idx)}
+                                  title={`Remove ${r.name} from notice`}
+                                  className="opacity-0 group-hover:opacity-100 rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-opacity shrink-0"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
                             </td>
-                            <td className="border-r border-slate-200 px-2 py-1.5 text-right font-mono font-bold text-slate-700">
-                              {Number(r.baseQty.toFixed(3))}
+                            <td className="border-r border-slate-200 px-1 py-1 text-right">
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.001"
+                                value={Number(r.baseQty.toFixed(3))}
+                                onChange={(e) => updateRowBaseQty(idx, Number(e.target.value) || 0)}
+                                className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-right font-mono text-[11px] font-bold text-slate-800 hover:border-slate-300 hover:bg-white focus:border-teal-600 focus:bg-white focus:outline-none"
+                                title="Click to edit KG/Mix"
+                              />
                             </td>
                             {Array.from({ length: displayMixCols }, (_, i) => {
                               const isActive = i < activeMixCols;
@@ -724,16 +826,7 @@ export default function ProductionNoticeModal({
                                 </td>
                               );
                             })}
-                            <td className="px-1.5 py-1 text-right bg-slate-50/60">
-                              <input
-                                type="number"
-                                min={0}
-                                step="0.001"
-                                value={Number(r.qty.toFixed(3))}
-                                onChange={(e) => updateRowQty(idx, Number(e.target.value) || 0)}
-                                className="w-full rounded border border-transparent bg-transparent px-1.5 py-0.5 text-right font-mono text-[11px] font-extrabold text-slate-900 hover:border-slate-300 hover:bg-white focus:border-teal-600 focus:bg-white focus:outline-none"
-                              />
-                            </td>
+                            <td className="px-2 py-1 text-right bg-white" />
                           </tr>
                         ))}
 
@@ -746,9 +839,7 @@ export default function ProductionNoticeModal({
                           {Array.from({ length: displayMixCols }, (_, i) => (
                             <td key={i} className={`border-r border-slate-300 ${i < activeMixCols && checkedMixes[i] ? 'bg-emerald-100/60' : ''}`} />
                           ))}
-                          <td className="px-2 py-2 text-right text-teal-800">
-                            {totals.totalQty.toLocaleString(undefined, { maximumFractionDigits: 3 })}
-                          </td>
+                          <td className="px-2 py-2 bg-white" />
                         </tr>
 
                         {/* Interactive BATCH COMPLETED Tick Row */}
