@@ -492,6 +492,33 @@ export default function ProductionNoticeModal({
     );
   };
 
+  const changeRowMaterial = (idx: number, newMaterialId: string) => {
+    const mat = availableMaterials.find((m) => m.id === newMaterialId);
+    if (!mat) return;
+    if (rows.some((r, i) => i !== idx && r.raw_material_id === mat.id)) {
+      toast.error(`${mat.name} is already on this notice`);
+      return;
+    }
+    const typeInfo = getIngredientTypeCode(mat.name, mat.code);
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === idx
+          ? {
+              ...r,
+              raw_material_id: mat.id,
+              code: mat.code || '',
+              name: mat.name,
+              displayLabel: getProductionNoticeIngredientLabel(mat.name, mat.code),
+              unit: mat.unit || 'kg',
+              typeCode: typeInfo.typeCode,
+              isPremix: typeInfo.isPremix,
+              unitCost: Number(mat.cost_per_unit || 0),
+            }
+          : r
+      )
+    );
+  };
+
   const removeRow = (idx: number) => {
     setRows((prev) => prev.filter((_, i) => i !== idx));
   };
@@ -816,7 +843,7 @@ export default function ProductionNoticeModal({
                     <table className={`border-collapse text-[11px] ${displayMixCols > DEFAULT_MIX_COLS ? 'w-max min-w-full' : 'w-full table-fixed'}`}>
                       <thead>
                         <tr className="bg-[#0a1829] text-[10px] font-extrabold uppercase tracking-wider text-slate-100">
-                          <th className="border-b border-r border-slate-700 px-2 py-2.5 text-left w-[68px]">Code</th>
+                          <th className="border-b border-r border-slate-700 px-2 py-2.5 text-left w-[92px]">Code</th>
                           <th className="border-b border-r border-slate-700 px-2.5 py-2.5 text-left w-[170px]">Ingredient</th>
                           <th className="border-b border-r border-slate-700 px-2 py-2.5 text-right w-[68px]">KG/Mix</th>
                           {Array.from({ length: displayMixCols }, (_, i) => {
@@ -845,7 +872,26 @@ export default function ProductionNoticeModal({
                       <tbody className="divide-y divide-slate-100">
                         {rows.map((r, idx) => (
                           <tr key={r.raw_material_id} className={r.isPremix ? 'bg-amber-50/35 hover:bg-amber-50/60 group' : 'odd:bg-white even:bg-slate-50/40 hover:bg-teal-50/20 group'}>
-                            <td className="border-r border-slate-200 px-2 py-1.5 font-mono text-[10px] font-semibold text-slate-500 truncate">{r.code}</td>
+                            <td className="border-r border-slate-200 px-1 py-1">
+                              <select
+                                value={r.raw_material_id}
+                                onChange={(e) => changeRowMaterial(idx, e.target.value)}
+                                title={`Swap material (${r.code} — ${r.name})`}
+                                className="w-full rounded border border-slate-200 bg-white px-1 py-0.5 font-mono text-[10px] font-bold text-slate-700 hover:border-teal-500 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 focus:outline-none cursor-pointer"
+                              >
+                                {!availableMaterials.some((m) => m.id === r.raw_material_id) && (
+                                  <option value={r.raw_material_id}>{r.code} — {r.name}</option>
+                                )}
+                                {availableMaterials.map((m) => {
+                                  const floorCode = getProductionNoticeIngredientLabel(m.name, m.code);
+                                  return (
+                                    <option key={m.id} value={m.id}>
+                                      {m.code} — {m.name}{floorCode !== m.name ? ` (${floorCode})` : ''}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                            </td>
                             <td className="border-r border-slate-200 px-2 py-1.5 font-semibold text-slate-900">
                               <div className="flex items-center justify-between gap-1">
                                 <input
