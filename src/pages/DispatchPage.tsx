@@ -19,6 +19,7 @@ import ApprovalHistory from '../components/approval/ApprovalHistory';
 import { validateFGStockAvailability, StockError } from '../lib/stockValidation';
 import StockOverrideModal from '../components/stock/StockOverrideModal';
 import DeliveryNoteModal from '../components/dispatch/DeliveryNoteModal';
+import BranchReturnsPanel from '../components/dispatch/BranchReturnsPanel';
 import { bagSizeKg, bagsFromKg, kgFromBags } from '../lib/bagUnits';
 
 type Tab = 'all' | 'pending' | 'loading' | 'dispatched' | 'in_transit' | 'delivered';
@@ -52,6 +53,8 @@ export default function DispatchPage() {
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [formulations, setFormulations] = useState<Formulation[]>([]);
   const [tab, setTab] = useState<Tab>('all');
+  const [hubMode, setHubMode] = useState<'dispatches' | 'branch_to_pd' | 'branch_to_deb'>('dispatches');
+  const [raisingIbtId, setRaisingIbtId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [viewOrder, setViewOrder] = useState<DispatchOrder | null>(null);
@@ -149,7 +152,75 @@ export default function DispatchPage() {
     if (data) setOrders(data as DispatchOrder[]);
   }, [tab]);
 
-  useEffect(() => { fetchOrders(); }, [fetchOrders]);
+  useEffect(() => {
+    fetchOrders();
+    const channel = supabase
+      .channel('dispatch-orders-live-ibt')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dispatch_orders' }, () => {
+        void fetchOrders();
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [fetchOrders]);
+
+  // Step 2 IBT: Finance raises IBT from D-Note -> moves stock DEB (17) -> GIT (Goods In Transit, 14)
+  const handleRaiseIbtToTransit = async (order: DispatchOrder) => {
+    if (!isFinance) {
+      toast.error('Only Finance / Admin can raise an IBT to Goods In Transit (GIT).');
+      return;
+    }
+    if (order.dispatch_type !== 'branch_transfer') return;
+    const ibtRef = `IBT-${order.dispatch_number}`;
+    if (!window.confirm(`Raise IBT (${ibtRef}) for ${order.dispatch_number}?\n\nThis moves finished goods in Sage from DEB (17) → GIT (Goods In Transit · 14) while the truck travels to ${(order.branches as any)?.name || 'the branch'}.`)) {
+      return;
+    }
+    setRaisingIbtId(order.id);
+    try {
+      const { data: claimed, error: updErr } = await supabase
+        .from('dispatch_orders')
+        .update({
+          ibt_transit_status: 'queued',
+          ibt_transit_reference: ibtRef,
+          ibt_transit_raised_by: profile?.id || null,
+          ibt_transit_raised_at: new Date().toISOString(),
+          status: 'in_transit',
+          updated_at: new Date().toISOString(),
+        } as any)
+        .eq('id', order.id)
+        .in('ibt_transit_status', ['not_started', 'failed'])
+        .select('id')
+        .maybeSingle();
+      if (updErr) throw updErr;
+      if (!claimed) {
+        toast.error(`IBT for ${order.dispatch_number} was already raised or posted.`);
+        await fetchOrders();
+        return;
+      }
+
+      const { error: syncErr } = await supabase.from('sync_log').insert({
+        event_type: 'dispatch_ibt_to_transit',
+        reference_type: 'dispatch_orders',
+        reference_id: order.id,
+        status: 'pending',
+        message: `Finance raised IBT ${ibtRef} (DEB -> GIT)`,
+        details: {
+          dispatch_number: order.dispatch_number,
+          ibt_reference: ibtRef,
+          branch_id: order.branch_id,
+        },
+      });
+      if (syncErr) throw syncErr;
+
+      toast.success(`IBT ${ibtRef} raised — moving stock DEB → GIT (Goods In Transit) in Sage...`);
+      await fetchOrders();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to raise IBT to Goods In Transit.');
+    } finally {
+      setRaisingIbtId(null);
+    }
+  };
 
   useEffect(() => {
     const load = async () => {
@@ -429,8 +500,8 @@ export default function DispatchPage() {
   const [branchNotes, setBranchNotes] = useState('');
 
   const openBranchConfirmModal = async (order: DispatchOrder) => {
-    if (order.status !== 'delivered') {
-      toast.error('Branch receipt can only be confirmed after the dispatch has been delivered.');
+    if (!['in_transit', 'dispatched', 'delivered'].includes(order.status)) {
+      toast.error('Branch receipt can only be confirmed once the truck is in transit or delivered.');
       return;
     }
 
@@ -530,6 +601,13 @@ export default function DispatchPage() {
         branch_confirmed_at: new Date().toISOString(),
         branch_confirmation_notes: formattedNotes,
       };
+
+      if (branchConfirmOrder.status !== 'delivered') {
+        await supabase
+          .from('dispatch_orders')
+          .update({ status: 'delivered', delivered_at: new Date().toISOString() })
+          .eq('id', branchConfirmOrder.id);
+      }
 
       const { error } = await supabase.rpc('confirm_branch_dispatch_receipt', {
         p_dispatch_id: branchConfirmOrder.id,
@@ -775,6 +853,30 @@ export default function DispatchPage() {
             </div>
           </div>
 
+          {/* 3-FLOW MODE SWITCHER (DEB->Branch IBT | Branch->PD Returns | Branch->DEB Recalls) */}
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm">
+            {[
+              { key: 'dispatches' as const, label: '1. DEB → Branch Dispatches (D-Note · GIT · IBT)' },
+              { key: 'branch_to_pd' as const, label: '2. Branch → PD Returns (Expired / Issues)' },
+              { key: 'branch_to_deb' as const, label: '3. Branch → DEB Recalls (For Invoicing)' },
+            ].map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => setHubMode(m.key)}
+                className={`rounded-xl px-4 py-2 text-xs font-extrabold transition-all ${
+                  hubMode === m.key
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {hubMode === 'dispatches' && (
+          <>
           {/* STREAMLINED KPI CARDS */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex items-center gap-3">
@@ -847,9 +949,21 @@ export default function DispatchPage() {
               </div>
             </div>
           </div>
+          </>
+          )}
         </div>
 
-        {/* CARD-BASED DISPATCH LIST */}
+        {hubMode !== 'dispatches' ? (
+          <div className="flex-1 overflow-y-auto min-h-0">
+            <BranchReturnsPanel
+              mode={hubMode}
+              branches={branches}
+              formulations={formulations}
+              isFinance={isFinance}
+            />
+          </div>
+        ) : (
+        /* CARD-BASED DISPATCH LIST */
         <div className="flex-1 overflow-y-auto min-h-0 bg-slate-50 rounded-2xl border border-slate-200 shadow-sm relative">
 
           {/* Sticky Column Header */}
@@ -992,24 +1106,49 @@ export default function DispatchPage() {
                               <FileText className="w-3 h-3 text-amber-400" /> D-Note
                             </button>
 
-                            {o.dispatch_type === 'branch_transfer' && (
-                              isBranchConfirmed ? (
-                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[10px] shrink-0">
-                                  <Check className="w-3 h-3" /> Branch Confirmed
-                                </span>
-                              ) : o.status !== 'delivered' ? (
-                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 font-bold text-[10px] shrink-0" title="Available after the dispatch is delivered">
-                                  <Clock className="w-3 h-3" /> Receipt After Delivery
-                                </span>
-                              ) : (
-                                <button
-                                  onClick={() => openBranchConfirmModal(o)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-[10px] shadow-sm active:scale-95 transition-all shrink-0"
-                                >
-                                  <Check className="w-3 h-3" /> Confirm Receipt
-                                </button>
-                              )
-                            )}
+                            {o.dispatch_type === 'branch_transfer' && (() => {
+                              const ibtStatus = (o as any).ibt_transit_status || 'not_started';
+                              return (
+                                <>
+                                  {ibtStatus === 'posted' ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 font-bold text-[10px] shrink-0" title="Stock moved DEB → GIT (Goods In Transit) in Sage">
+                                      <Truck className="w-3 h-3" /> In Transit (GIT)
+                                    </span>
+                                  ) : ibtStatus === 'queued' ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[10px] shrink-0">
+                                      <Clock className="w-3 h-3 animate-spin" /> Posting IBT → GIT
+                                    </span>
+                                  ) : !isAccountsApproved && isFinance ? (
+                                    <button
+                                      type="button"
+                                      disabled={raisingIbtId === o.id}
+                                      onClick={() => void handleRaiseIbtToTransit(o)}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-[10px] shadow-sm active:scale-95 transition-all shrink-0 disabled:opacity-50"
+                                      title="Finance Step 2: Raise IBT to move stock DEB (17) → GIT (Goods In Transit · 14) in Sage"
+                                    >
+                                      <ArrowRight className="w-3 h-3" /> {ibtStatus === 'failed' ? 'Retry IBT → GIT' : 'Raise IBT → Transit'}
+                                    </button>
+                                  ) : null}
+
+                                  {isBranchConfirmed ? (
+                                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[10px] shrink-0">
+                                      <Check className="w-3 h-3" /> Branch Confirmed
+                                    </span>
+                                  ) : ['in_transit', 'dispatched', 'delivered'].includes(o.status) || ibtStatus === 'posted' ? (
+                                    <button
+                                      onClick={() => openBranchConfirmModal(o)}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-[10px] shadow-sm active:scale-95 transition-all shrink-0"
+                                    >
+                                      <Check className="w-3 h-3" /> Confirm Branch Receipt
+                                    </button>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 font-bold text-[10px] shrink-0" title="Available once Finance raises IBT to Transit (GIT)">
+                                      <Clock className="w-3 h-3" /> Awaiting IBT / Transit
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
 
                             {isAccountsApproved ? (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 font-bold text-[10px] shrink-0">
@@ -1059,6 +1198,7 @@ export default function DispatchPage() {
             )}
           </div>
         </div>
+        )}
 
       </div>
 

@@ -7,7 +7,7 @@ const { handleGoodsReceipt }  = require('./goodsReceiptAuto');
 const { handleReturnToSupplier } = require('./returnToSupplierAuto');
 const { handleGoodsIssue }    = require('./goodsIssueAuto');
 const { handleBatchComplete } = require('./batchCompleteAuto');
-const { handleDispatch }      = require('./dispatchAuto');
+const { handleDispatch, handleDispatchIbtToTransit, handleBranchReturnTransfer } = require('./dispatchAuto');
 const { handleMaterialTransferToProduction } = require('./materialTransferSdkAuto');
 const { handleMaterialTransferReturnToRm } = require('./materialTransferReturnSdkAuto');
 const { handleFinishedGoodsTransfer } = require('./finishedGoodsTransferSdkAuto');
@@ -572,8 +572,14 @@ async function processPendingEvents() {
         case 'production_completed':
           handlerResult = await handleBatchComplete(event);
           break;
+        case 'dispatch_ibt_to_transit':
+          handlerResult = await handleDispatchIbtToTransit(event);
+          break;
         case 'dispatch_delivered':
           handlerResult = await handleDispatch(event);
+          break;
+        case 'branch_return_transfer':
+          handlerResult = await handleBranchReturnTransfer(event);
           break;
         case 'material_transfer_to_production':
           handlerResult = await handleMaterialTransferToProduction(event);
@@ -672,10 +678,14 @@ async function processPendingEvents() {
           const finishedGoodCode = handlerResult?.details?.sdkFinishedGoodsTransfer?.itemCode;
           if (finishedGoodCode) void refreshFinishedGoodsStock([finishedGoodCode], 'after finished_goods_transfer_to_dispatch', ['PD', 'DEB']);
         }
-        if (event.event_type === 'dispatch_delivered') {
+        if (event.event_type === 'dispatch_ibt_to_transit' || event.event_type === 'dispatch_delivered') {
           const transfer = handlerResult?.details?.sdkBranchDispatchTransfer;
           const finishedGoodCodes = transfer?.items?.map((item) => item.itemCode).filter(Boolean) || [];
-          if (finishedGoodCodes.length) void refreshFinishedGoodsStock(finishedGoodCodes, 'after dispatch_delivered', [transfer.sourceWarehouse, transfer.destinationWarehouse]);
+          if (finishedGoodCodes.length) void refreshFinishedGoodsStock(finishedGoodCodes, `after ${event.event_type}`, [transfer.sourceWarehouse, transfer.destinationWarehouse]);
+        }
+        if (event.event_type === 'branch_return_transfer') {
+          const transfer = handlerResult?.details?.sdkBranchReturnTransfer;
+          if (transfer?.itemCode) void refreshFinishedGoodsStock([transfer.itemCode], 'after branch_return_transfer', [transfer.sourceWarehouse, transfer.destinationWarehouse]);
         }
       }
 
@@ -683,6 +693,30 @@ async function processPendingEvents() {
       console.error(`  ❌ Failed: ${err.message}`);
       const reconciliationRequired = handlerCompleted || Boolean(err.postingOutcomeUnknown)
         || ['materials_issued', 'production_completed'].includes(event.event_type);
+
+      if (event.event_type === 'dispatch_ibt_to_transit' && !reconciliationRequired) {
+        await supabase
+          .from('dispatch_orders')
+          .update({
+            ibt_transit_status: 'failed',
+            ibt_transit_sage_response: { status: 'failed', message: err.message, failed_at: new Date().toISOString() },
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', event.reference_id)
+          .eq('ibt_transit_status', 'queued');
+      }
+
+      if (event.event_type === 'branch_return_transfer' && !reconciliationRequired) {
+        await supabase
+          .from('branch_return_transfers')
+          .update({
+            status: 'failed',
+            sage_response: { status: 'failed', message: err.message, failed_at: new Date().toISOString() },
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', event.reference_id)
+          .eq('status', 'posting');
+      }
 
       if (event.event_type === 'finished_goods_transfer_to_dispatch' && !reconciliationRequired) {
         const { error: transferUpdateError } = await supabase
