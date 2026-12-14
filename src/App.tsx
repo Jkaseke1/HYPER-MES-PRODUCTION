@@ -89,7 +89,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
 
   if (!user) return <Navigate to="/login" replace />;
-  if (!canAccessPath(profile?.role, location.pathname)) {
+  if (!canAccessPath(profile?.role, location.pathname, profile)) {
     return <Navigate to={defaultPathForRole(profile?.role)} replace />;
   }
   return <>{children}</>;

@@ -41,7 +41,7 @@ import {
   LockKeyhole,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { canAccessPath } from '../../lib/roleAccess';
+import { canAccessPath, canAccessProductionNotices } from '../../lib/roleAccess';
 import toast from 'react-hot-toast';
 
 interface NavItem {
@@ -203,8 +203,12 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
   const { profile, signOut: doSignOut } = useAuth() as any;
 
   const normalizedQuery = query.trim().toLowerCase();
+  const showProductionNotices = canAccessProductionNotices(profile);
   const visibleGroups = useMemo(() => {
-    const groups = navGroups;
+    const groups = navGroups.map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.to !== '/production-notices' || showProductionNotices),
+    }));
     if (!normalizedQuery) return groups;
     return groups
       .map((group) => ({
@@ -212,7 +216,7 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
         items: group.items.filter((item) => item.label.toLowerCase().includes(normalizedQuery)),
       }))
       .filter((group) => group.items.length > 0);
-  }, [normalizedQuery]);
+  }, [normalizedQuery, showProductionNotices]);
   const initials = (profile?.full_name || profile?.email || 'U').split(' ').map((s: string) => s[0]).join('').slice(0, 2).toUpperCase();
 
   return (
@@ -298,7 +302,7 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
               {isExpanded && !collapsed && (
                 <div>
                   {group.items.map((item) => (
-                    !canAccessPath(profile?.role, item.to) ? <button
+                    !canAccessPath(profile?.role, item.to, profile) ? <button
                       key={item.to}
                       type="button"
                       aria-disabled="true"
@@ -333,7 +337,7 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
               {isExpanded && collapsed && (
                 <div>
                   {group.items.map((item) => (
-                    !canAccessPath(profile?.role, item.to) ? <button
+                    !canAccessPath(profile?.role, item.to, profile) ? <button
                       key={item.to}
                       type="button"
                       aria-label={`${item.label}: access restricted`}

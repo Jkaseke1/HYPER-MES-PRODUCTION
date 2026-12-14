@@ -15,9 +15,9 @@ const rolePaths: Record<string, string[]> = {
   operator: ['/formulations', '/production-planning', '/production-orders', '/production-control', '/production-warehouse', '/macropack', '/finished-goods', '/shift-reports', '/daily-production-report', '/production-efficiency', '/production-report', '/reports/process-loss', '/reports/macropack-reconciliation', '/reports/bulk-rm-position'],
   logistics: ['/dispatch', '/branch-ordering', '/finished-goods', '/dispatch-planning', '/fleet', '/reports/sold-tonnage', '/reports/intake-movement', '/crm'],
   sales_manager: ['/crm', '/reports/sold-tonnage'],
-  finance: ['/crm', '/weigh-bridge', '/goods-received', '/quality-inspection', '/warehouse', '/stock-take', '/material-transfer', '/rm-stock-dashboard', '/rm-receipts-matrix', '/rm-issues-matrix', '/rm-history', '/rm-prices', '/formulations', '/production-notices', '/production-orders', '/production-control', '/production-warehouse', '/finished-goods', '/branch-ordering', '/reports/gross-margin', '/production-report', '/daily-production-report', '/reports/process-loss', '/reports/macropack-reconciliation', '/reports/rm-reconciliation', '/reports/sold-tonnage', '/reports/intake-movement', '/reports/bulk-rm-position', '/reconciliation'],
+  finance: ['/crm', '/weigh-bridge', '/goods-received', '/quality-inspection', '/warehouse', '/stock-take', '/material-transfer', '/rm-stock-dashboard', '/rm-receipts-matrix', '/rm-issues-matrix', '/rm-history', '/rm-prices', '/formulations', '/production-orders', '/production-control', '/production-warehouse', '/finished-goods', '/branch-ordering', '/reports/gross-margin', '/production-report', '/daily-production-report', '/reports/process-loss', '/reports/macropack-reconciliation', '/reports/rm-reconciliation', '/reports/sold-tonnage', '/reports/intake-movement', '/reports/bulk-rm-position', '/reconciliation'],
   finance_viewer: ['/weigh-bridge', '/goods-received', '/quality-inspection', '/warehouse', '/stock-take', '/material-transfer', '/rm-stock-dashboard', '/rm-receipts-matrix', '/rm-issues-matrix', '/rm-history', '/rm-prices', '/formulations', '/production-orders', '/production-control', '/production-warehouse', '/finished-goods', '/reports/gross-margin', '/production-report', '/daily-production-report', '/reports/process-loss', '/reports/macropack-reconciliation', '/reports/rm-reconciliation', '/reports/intake-movement', '/reports/bulk-rm-position', '/reconciliation'],
-  accountant: ['/goods-received', '/stock-take', '/formulations', '/production-notices', '/production-orders', '/production-control', '/production-warehouse', '/finished-goods', '/reports/gross-margin', '/production-report', '/daily-production-report', '/reports/process-loss', '/reports/macropack-reconciliation', '/reports/rm-reconciliation', '/reports/sold-tonnage', '/reports/intake-movement', '/reports/bulk-rm-position', '/reconciliation'],
+  accountant: ['/goods-received', '/stock-take', '/formulations', '/production-orders', '/production-control', '/production-warehouse', '/finished-goods', '/reports/gross-margin', '/production-report', '/daily-production-report', '/reports/process-loss', '/reports/macropack-reconciliation', '/reports/rm-reconciliation', '/reports/sold-tonnage', '/reports/intake-movement', '/reports/bulk-rm-position', '/reconciliation'],
   maintenance_tech: ['/maintenance', '/maintenance-procurement', '/maintenance-work-orders', '/maintenance-schedules', '/spare-parts', '/maintenance-transactions', '/maintenance-low-stock'],
   procurement: ['/maintenance-procurement'],
 };
@@ -34,10 +34,32 @@ export function defaultPathForRole(role: MesRole): string {
   return roleLandingPaths[role ?? ''] ?? '/';
 }
 
-export function canAccessPath(role: MesRole, path: string): boolean {
+export interface AccessProfile {
+  role?: MesRole;
+  email?: string | null;
+  full_name?: string | null;
+}
+
+export function canAccessProductionNotices(profile?: AccessProfile | null): boolean {
+  const role = String(profile?.role || '').trim().toLowerCase();
+  const email = String(profile?.email || '').trim().toLowerCase();
+  const fullName = String(profile?.full_name || '').trim().toLowerCase();
+  if (role === 'admin' || role === 'administrator' || role === 'md' || role === 'managing_director') {
+    return true;
+  }
+  if (email.includes('jonga') || email.includes('matthew') || fullName.includes('matthew') || fullName.includes('jonga')) {
+    return true;
+  }
+  return false;
+}
+
+export function canAccessPath(role: MesRole, path: string, profile?: AccessProfile | null): boolean {
   const cleanPath = path.split('?')[0];
   // Dashboard access never implies access to any other module.
   if (cleanPath === '/') return true;
+  if (cleanPath === '/production-notices' || cleanPath.startsWith('/production-notices/')) {
+    return canAccessProductionNotices(profile ? { ...profile, role: profile.role ?? role } : { role });
+  }
   if (adminOnlyPaths.some((adminPath) => cleanPath === adminPath || cleanPath.startsWith(`${adminPath}/`))) {
     return role === 'admin';
   }

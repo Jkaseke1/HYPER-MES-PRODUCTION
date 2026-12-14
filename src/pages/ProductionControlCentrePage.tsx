@@ -22,6 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import ProductionNoticeAttachments from '../components/production/ProductionNoticeAttachments';
 import { printProductionNoticeWindow, type ProductionNoticeRecord } from '../components/formulations/ProductionNoticeModal';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
+import { canAccessProductionNotices } from '../lib/roleAccess';
 
 type ControlTab = 'declarations' | 'formula_notices' | 'exceptions' | 'stock_take';
 
@@ -87,6 +88,7 @@ export default function ProductionControlCentrePage() {
 
   const userRole = (profile?.role || '').toLowerCase();
   const canVerify = ['admin', 'administrator', 'production_manager', 'supervisor', 'finance', 'finance_manager', 'accountant', 'md', 'managing_director'].some((r) => userRole.includes(r));
+  const canSeeProductionNotices = canAccessProductionNotices(profile);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -266,11 +268,13 @@ export default function ProductionControlCentrePage() {
             <p className="mt-1 text-2xl font-extrabold tabular-nums text-amber-300">{awaitingVerification.length}</p>
             <p className="mt-0.5 text-[11px] text-slate-400">Supervisor / Finance review</p>
           </button>
-          <button type="button" onClick={() => setTab('formula_notices')} className="text-left px-5 py-3.5 border-r border-white/10 hover:bg-white/5 transition-colors">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Formula Notices Issued</p>
-            <p className="mt-1 text-2xl font-extrabold tabular-nums text-teal-300">{formulaNotices.length}</p>
-            <p className="mt-0.5 text-[11px] text-slate-400">Finance &amp; MD serial log</p>
-          </button>
+          {canSeeProductionNotices && (
+            <button type="button" onClick={() => setTab('formula_notices')} className="text-left px-5 py-3.5 border-r border-white/10 hover:bg-white/5 transition-colors">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Formula Notices Issued</p>
+              <p className="mt-1 text-2xl font-extrabold tabular-nums text-teal-300">{formulaNotices.length}</p>
+              <p className="mt-0.5 text-[11px] text-slate-400">MD, Admin &amp; Matthew only</p>
+            </button>
+          )}
           <button type="button" onClick={() => setTab('stock_take')} className="text-left px-5 py-3.5 hover:bg-white/5 transition-colors">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">FG Transfers &amp; Stock Take</p>
             <p className="mt-1 text-2xl font-extrabold tabular-nums text-white">{pendingFgTransfers.length} <span className="text-xs font-semibold text-slate-300">pending</span></p>
@@ -283,7 +287,7 @@ export default function ProductionControlCentrePage() {
       <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200/80 bg-slate-100/80 p-1.5 w-fit">
         {[
           { key: 'declarations' as ControlTab, label: 'Output Declarations', icon: ClipboardCheck, badge: awaitingVerification.length },
-          { key: 'formula_notices' as ControlTab, label: 'Formula Notices (PN)', icon: FileText, badge: formulaNotices.length },
+          ...(canSeeProductionNotices ? [{ key: 'formula_notices' as ControlTab, label: 'Formula Notices (PN)', icon: FileText, badge: formulaNotices.length }] : []),
           { key: 'exceptions' as ControlTab, label: 'Overdue & FG Transfers', icon: FileWarning, badge: overdueOrders.length },
           { key: 'stock_take' as ControlTab, label: 'Stock Take & RM', icon: ShieldCheck, badge: 0 },
         ].map(({ key, label, icon: Icon, badge }) => (

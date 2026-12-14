@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { Formulation, FormulationIngredient } from '../types/database';
 import ProductionNoticeModal, { printProductionNoticeWindow, type ProductionNoticeRecord } from '../components/formulations/ProductionNoticeModal';
 import StatusBadge from '../components/ui/StatusBadge';
+import { canAccessProductionNotices } from '../lib/roleAccess';
 
 export default function ProductionNoticesPage() {
   const { profile } = useAuth();
@@ -24,18 +25,7 @@ export default function ProductionNoticesPage() {
   const [manualMfpRef, setManualMfpRef] = useState('');
   const [savingLink, setSavingLink] = useState(false);
 
-  const userRole = (profile?.role || '').toLowerCase();
-  const userEmail = (profile?.email || '').toLowerCase();
-  const isFinanceOrMd =
-    userRole.includes('admin') ||
-    userRole.includes('finance') ||
-    userRole === 'finance_manager' ||
-    userRole.includes('md') ||
-    userRole.includes('managing_director') ||
-    userRole.includes('director') ||
-    userRole.includes('accountant') ||
-    userEmail.includes('jonga') ||
-    userRole === 'administrator';
+  const isFinanceOrMd = canAccessProductionNotices(profile);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
