@@ -68,6 +68,10 @@ export default function DispatchPage() {
   const [tab, setTab] = useState<Tab>('all');
   const [hubMode, setHubMode] = useState<'dispatches' | 'branch_to_pd' | 'branch_to_deb'>('dispatches');
   const [raisingIbtId, setRaisingIbtId] = useState<string | null>(null);
+  const [ibtModalOrder, setIbtModalOrder] = useState<DispatchOrder | null>(null);
+  const [ibtModalItems, setIbtModalItems] = useState<DispatchItem[]>([]);
+  const [ibtModalLoading, setIbtModalLoading] = useState(false);
+  const [ibtModalRef, setIbtModalRef] = useState('');
   const [linkedBranchOrder, setLinkedBranchOrder] = useState<{
     id: string;
     order_number: string;
@@ -185,7 +189,7 @@ export default function DispatchPage() {
     };
   }, [fetchOrders]);
 
-  // Step 2 IBT: Finance raises IBT from D-Note -> moves stock DEB (17) -> GIT (Goods In Transit, 14)
+  // Step 2 IBT: Open Finance IBT Review & Approval Modal (DEB 17 -> GIT 14 Goods In Transit)
   const handleRaiseIbtToTransit = async (order: DispatchOrder) => {
     if (!isFinance) {
       toast.error('Only Finance / Admin can raise an IBT to Goods In Transit (GIT).');
@@ -193,12 +197,30 @@ export default function DispatchPage() {
     }
     if (order.dispatch_type !== 'branch_transfer') return;
     const defaultIbtRef = (order.hfdn_reference || `IBT-${order.dispatch_number}`).trim();
-    const enteredRef = window.prompt(
-      `Raise Finance IBT for ${order.dispatch_number} (DEB → GIT Goods In Transit)\n\nConfirm or enter the IBT Reference # (printed in HFDN on the D-Note & posted to Sage):`,
-      defaultIbtRef
-    );
-    if (enteredRef === null) return;
-    const ibtRef = (enteredRef.trim() || defaultIbtRef).substring(0, 50);
+    setIbtModalOrder(order);
+    setIbtModalRef(defaultIbtRef);
+    setIbtModalItems([]);
+    setIbtModalLoading(true);
+    try {
+      const { data } = await supabase
+        .from('dispatch_items')
+        .select('*, formulations(name, code, sage_code)')
+        .eq('dispatch_order_id', order.id);
+      setIbtModalItems((data || []) as DispatchItem[]);
+    } finally {
+      setIbtModalLoading(false);
+    }
+  };
+
+  const confirmRaiseIbtToTransit = async () => {
+    if (!ibtModalOrder || !isFinance) return;
+    const order = ibtModalOrder;
+    const defaultIbtRef = (order.hfdn_reference || `IBT-${order.dispatch_number}`).trim();
+    const ibtRef = (ibtModalRef.trim() || defaultIbtRef).substring(0, 50);
+    if (!ibtRef) {
+      toast.error('Enter an IBT Reference # before posting.');
+      return;
+    }
     setRaisingIbtId(order.id);
     try {
       const { data: claimed, error: updErr } = await supabase
@@ -219,6 +241,7 @@ export default function DispatchPage() {
       if (updErr) throw updErr;
       if (!claimed) {
         toast.error(`IBT for ${order.dispatch_number} was already raised or posted.`);
+        setIbtModalOrder(null);
         await fetchOrders();
         return;
       }
@@ -237,7 +260,8 @@ export default function DispatchPage() {
       });
       if (syncErr) throw syncErr;
 
-      toast.success(`IBT ${ibtRef} raised — moving stock DEB → GIT (Goods In Transit) in Sage...`);
+      toast.success(`IBT ${ibtRef} raised — moving stock DEB → GIT (Goods In Transit) in Sage.`);
+      setIbtModalOrder(null);
       await fetchOrders();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to raise IBT to Goods In Transit.');
@@ -2610,6 +2634,168 @@ export default function DispatchPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Finance Raise IBT -> GIT Approval Modal */}
+      {ibtModalOrder && (() => {
+        const destName = (ibtModalOrder.branches as any)?.name || 'Branch';
+        const dnoteLabel = ibtModalOrder.physical_dnote_number ? `DN ${ibtModalOrder.physical_dnote_number}` : ibtModalOrder.dispatch_number;
+        const totalBagsModal = ibtModalItems.reduce((s, it) => {
+          const pack = bagSizeKg(it.bag_size_kg, 50);
+          return s + Math.round(Number(it.quantity_bags ?? bagsFromKg(Number(it.quantity || 0), pack)));
+        }, 0);
+        const totalKgModal = ibtModalItems.reduce((s, it) => s + Number(it.quantity || 0), 0) || Number(ibtModalOrder.total_weight || 0);
+        const isSubmitting = raisingIbtId === ibtModalOrder.id;
+
+        return (
+          <div
+            className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-950/65 sm:p-4 backdrop-blur-xs"
+            onClick={() => !isSubmitting && setIbtModalOrder(null)}
+          >
+            <div
+              className="flex max-h-[92vh] w-full sm:max-w-2xl flex-col overflow-hidden bg-white sm:rounded-2xl border border-slate-200 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Navy Header */}
+              <div className="shrink-0 bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-5 py-4 text-white border-b-2 border-[#f39200] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-500/20 border border-teal-400/30 text-teal-300">
+                    <ShieldCheck className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm sm:text-base font-extrabold tracking-tight">Raise Finance IBT to Goods In Transit</h3>
+                      <span className="rounded-full bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                        DEB → GIT
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-300 font-mono truncate">
+                      {ibtModalOrder.dispatch_number}
+                      {ibtModalOrder.physical_dnote_number ? ` · D-Note #${ibtModalOrder.physical_dnote_number}` : ''}
+                      {ibtModalOrder.order_number ? ` · Order ${ibtModalOrder.order_number}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setIbtModalOrder(null)}
+                  className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Scrollable Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 bg-slate-50/70">
+                {/* Route & Truck Summary Strip */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Sage Transfer Route</p>
+                    <p className="mt-1 text-xs font-extrabold text-[#0a1829]">
+                      DEB <span className="text-teal-600">→</span> GIT <span className="text-slate-400 font-semibold">({destName})</span>
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Truck &amp; Driver</p>
+                    <p className="mt-1 text-xs font-bold text-slate-800 truncate">
+                      <span className="font-mono font-extrabold text-[#0a1829]">{ibtModalOrder.vehicle_number || 'TBD'}</span>
+                      {ibtModalOrder.driver_name ? ` · ${ibtModalOrder.driver_name}` : ''}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Volume</p>
+                    <p className="mt-1 font-mono text-xs font-extrabold text-teal-700">
+                      {totalBagsModal > 0 ? `${totalBagsModal.toLocaleString()} bags · ` : ''}
+                      {(totalKgModal / 1000).toFixed(2)} MT
+                    </p>
+                  </div>
+                </div>
+
+                {/* IBT Reference Input */}
+                <div className="rounded-xl border border-teal-200 bg-white p-4 space-y-2">
+                  <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#0a1829]">
+                    IBT Reference # (HFDN / Sage Reference) *
+                  </label>
+                  <input
+                    type="text"
+                    value={ibtModalRef}
+                    onChange={(e) => setIbtModalRef(e.target.value)}
+                    placeholder="e.g. IBT11329 or HFDN9000"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 font-mono text-sm font-extrabold text-[#0a1829] focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/20 outline-none"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <span>Printed in <strong>HFDN</strong> on the D-Note &amp; posted to Sage <strong>PostST / PostGL</strong>.</span>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      Ref2: {dnoteLabel} | {ibtModalOrder.dispatch_number} → {destName}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Product Lines Being Transferred */}
+                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                  <div className="flex items-center justify-between bg-[#0a1829] px-3.5 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-200">
+                    <span>Products Moving DEB (17) → GIT (14)</span>
+                    <span className="font-mono text-teal-300">{ibtModalItems.length} line{ibtModalItems.length === 1 ? '' : 's'}</span>
+                  </div>
+                  {ibtModalLoading ? (
+                    <div className="p-6 text-center text-xs text-slate-400">Loading dispatch products...</div>
+                  ) : ibtModalItems.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-400">No product lines found on this D-Note.</div>
+                  ) : (
+                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                      {ibtModalItems.map((it) => {
+                        const f = it.formulations as any;
+                        const pack = bagSizeKg(it.bag_size_kg, 50);
+                        const bags = Math.round(Number(it.quantity_bags ?? bagsFromKg(Number(it.quantity || 0), pack)));
+                        return (
+                          <div key={it.id} className="flex items-center justify-between gap-3 px-3.5 py-2 text-xs">
+                            <div className="min-w-0">
+                              <span className="font-mono text-[11px] font-extrabold text-teal-700 mr-2">
+                                {f?.sage_code || f?.code || 'SKU'}
+                              </span>
+                              <span className="font-semibold text-slate-800">{f?.name || 'Finished Feed'}</span>
+                            </div>
+                            <div className="shrink-0 text-right font-mono">
+                              <span className="font-extrabold text-[#0a1829]">{bags.toLocaleString()} bags</span>
+                              <span className="ml-2 text-[11px] text-slate-400">({Number(it.quantity || 0).toLocaleString()} kg)</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Sticky Action Footer */}
+              <div className="shrink-0 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3.5">
+                <p className="hidden sm:block text-[11px] text-slate-500">
+                  Stock moves <strong>DEB → GIT</strong> now; final <strong>GIT → {destName}</strong> posts after branch receipt.
+                </p>
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => setIbtModalOrder(null)}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting || !ibtModalRef.trim() || ibtModalItems.length === 0}
+                    onClick={() => void confirmRaiseIbtToTransit()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50"
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    {isSubmitting ? 'Posting to Sage...' : 'Approve & Post IBT to GIT'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Stock Override Modal */}
       <StockOverrideModal
