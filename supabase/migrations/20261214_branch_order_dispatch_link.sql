@@ -1,6 +1,18 @@
--- Ensure dispatch_orders has branch confirmation, accounts posting, and reorder link columns
+-- Ensure dispatch_orders has all required D-Note, branch confirmation, accounts posting, and reorder link columns
 ALTER TABLE public.dispatch_orders
+  ADD COLUMN IF NOT EXISTS dispatch_type text NOT NULL DEFAULT 'branch_transfer',
   ADD COLUMN IF NOT EXISTS branch_order_id uuid REFERENCES public.branch_orders(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS driver_phone text,
+  ADD COLUMN IF NOT EXISTS is_hired_truck boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS transporter_name text,
+  ADD COLUMN IF NOT EXISTS trailer_number text,
+  ADD COLUMN IF NOT EXISTS physical_dnote_number text,
+  ADD COLUMN IF NOT EXISTS hfdn_reference text,
+  ADD COLUMN IF NOT EXISTS order_number text,
+  ADD COLUMN IF NOT EXISTS vat_number text,
+  ADD COLUMN IF NOT EXISTS delivery_notes text,
+  ADD COLUMN IF NOT EXISTS total_value numeric NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS prepared_by uuid,
   ADD COLUMN IF NOT EXISTS branch_confirmation_status text NOT NULL DEFAULT 'pending',
   ADD COLUMN IF NOT EXISTS branch_confirmed_by uuid,
   ADD COLUMN IF NOT EXISTS branch_confirmed_at timestamptz,
@@ -13,10 +25,14 @@ CREATE INDEX IF NOT EXISTS idx_dispatch_orders_branch_order_id
   ON public.dispatch_orders(branch_order_id)
   WHERE branch_order_id IS NOT NULL;
 
--- Ensure dispatch_items has received_qty and damaged_qty columns for short/damaged receipt tracking
+-- Ensure dispatch_items has bag unit + short/damaged receipt tracking columns
 ALTER TABLE public.dispatch_items
+  ADD COLUMN IF NOT EXISTS quantity_bags numeric,
+  ADD COLUMN IF NOT EXISTS bag_size_kg numeric NOT NULL DEFAULT 50,
   ADD COLUMN IF NOT EXISTS received_qty numeric,
-  ADD COLUMN IF NOT EXISTS damaged_qty numeric DEFAULT 0;
+  ADD COLUMN IF NOT EXISTS damaged_qty numeric DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS unit_price numeric DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS line_total numeric DEFAULT 0;
 
 -- Enable realtime on branch_orders for live queue updates
 DO $$

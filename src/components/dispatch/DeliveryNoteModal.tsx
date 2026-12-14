@@ -10,6 +10,22 @@ interface DeliveryNoteModalProps {
   onClose: () => void;
 }
 
+const HYPERFEEDS_LOGO_SVG = `<svg viewBox="0 0 260 76" width="215" height="62" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hyperfeeds Animal Nutrition">
+  <!-- Subtle terracotta outer bottom-right swoosh matching official D-Note -->
+  <path d="M 38 66 C 110 75, 228 69, 252 44 C 258 37, 257 29, 250 24 C 254 31, 251 39, 244 45 C 218 65, 112 71, 38 66 Z" fill="#df6a28"/>
+  <!-- Main royal-navy oval -->
+  <ellipse cx="127" cy="36" rx="122" ry="30" fill="#1b3d7a"/>
+  <!-- Stylized 2-blade grain sprout above 'r' -->
+  <path d="M 118 19 C 116 12, 113 9, 108 7 C 113 11, 115 15, 116 20 Z" fill="#df6a28"/>
+  <path d="M 121 19 C 122 12, 126 8, 132 6 C 127 11, 124 15, 123 20 Z" fill="#df6a28"/>
+  <!-- 'hyper' (white) + 'feeds' (orange) bold italic wordmark -->
+  <text x="126" y="42" text-anchor="middle" font-family="'Arial Black', 'Helvetica Neue', Arial, sans-serif" font-weight="900" font-style="italic" font-size="31" letter-spacing="-0.8">
+    <tspan fill="#ffffff">hyper</tspan><tspan fill="#df6a28">feeds</tspan>
+  </text>
+  <!-- 'ANIMAL NUTRITION' sub-label inside oval -->
+  <text x="127" y="57" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="8.2" letter-spacing="2.2" fill="#ffffff">ANIMAL NUTRITION</text>
+</svg>`;
+
 export default function DeliveryNoteModal({ order, items, isOpen, onClose }: DeliveryNoteModalProps) {
   if (!isOpen || !order) return null;
 
@@ -56,23 +72,28 @@ export default function DeliveryNoteModal({ order, items, isOpen, onClose }: Del
 
   const totalBags = normalizedItems.reduce((sum, i) => sum + i.bags, 0);
   const totalKg = normalizedItems.reduce((sum, i) => sum + i.kg, 0) || Number(order.total_weight || 0);
-  const minPadRows = Math.max(15, normalizedItems.length);
+  const isDense = normalizedItems.length > 10;
+  const minPadRows = Math.max(12, normalizedItems.length);
   const emptyRowsCount = Math.max(0, minPadRows - normalizedItems.length);
 
   const handlePrint = () => {
+    const rowPad = normalizedItems.length > 14 ? '2.5px 6px' : '4px 8px';
+    const rowFont = normalizedItems.length > 14 ? '10px' : '11px';
+    const qtyFont = normalizedItems.length > 14 ? '10.5px' : '11.5px';
+    const emptyH = normalizedItems.length > 14 ? '17px' : '21px';
     const rowsHtml = [
       ...normalizedItems.map(
         (it) => `
           <tr>
-            <td style="text-align:center;font-weight:800;font-size:12px;color:#0f172a;">${it.bags.toLocaleString(undefined, { maximumFractionDigits: 3 })}</td>
-            <td style="font-weight:700;color:#0f172a;">${it.shortLabel}</td>
-            <td style="text-align:right;font-family:monospace;font-weight:700;color:#334155;">${it.kg.toLocaleString()} kg</td>
+            <td style="text-align:center;font-weight:800;font-size:${qtyFont};color:#0f172a;padding:${rowPad};">${it.bags.toLocaleString(undefined, { maximumFractionDigits: 3 })}</td>
+            <td style="font-weight:700;color:#0f172a;font-size:${rowFont};padding:${rowPad};">${it.shortLabel}</td>
+            <td style="text-align:right;font-family:monospace;font-weight:700;color:#334155;font-size:${rowFont};padding:${rowPad};">${it.kg.toLocaleString()} kg</td>
           </tr>`
       ),
       ...Array.from({ length: emptyRowsCount }).map(
         () => `
           <tr>
-            <td style="height:22px;"></td>
+            <td style="height:${emptyH};padding:0;"></td>
             <td></td>
             <td></td>
           </tr>`
@@ -86,33 +107,32 @@ export default function DeliveryNoteModal({ order, items, isOpen, onClose }: Del
   <style>
     @page { size: A4 portrait; margin: 0; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 0; padding: 10mm 12mm; font-size: 11px; }
-    .sheet { border: 2px solid #1e3a8a; border-radius: 6px; padding: 14px 16px; }
-    .top-badge-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-    .dn-pill { background: #1e3a8a; color: #fff; font-weight: 800; font-size: 11px; letter-spacing: 0.08em; padding: 3px 14px; border-radius: 999px; }
-    .hfdn { font-size: 11px; font-weight: 800; color: #1e3a8a; }
-    .hfdn span { font-family: monospace; font-size: 13px; color: #0f172a; margin-left: 4px; border-bottom: 1.5px dotted #1e3a8a; padding: 0 6px; }
-    .brand-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 10px; }
-    .logo-oval { display: inline-block; background: #1e3a8a; color: #fff; padding: 6px 20px; border-radius: 999px; border: 2px solid #f59e0b; font-size: 22px; font-weight: 900; font-style: italic; letter-spacing: -0.02em; }
-    .logo-oval span { color: #f59e0b; }
-    .tagline { font-size: 10px; font-weight: 700; color: #b45309; font-style: italic; margin-top: 3px; }
-    .co-info { text-align: right; font-size: 10px; line-height: 1.35; color: #1e3a8a; }
-    .co-name { font-size: 12px; font-weight: 900; }
-    .red-no { font-size: 22px; font-weight: 900; color: #dc2626; font-family: monospace; letter-spacing: 0.05em; margin-top: 4px; }
-    .meta-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; margin-bottom: 8px; }
-    .meta-box { border: 1.5px solid #1e3a8a; border-radius: 5px; padding: 7px 10px; font-size: 11px; }
-    .meta-line { display: flex; align-items: baseline; gap: 6px; margin-bottom: 5px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 0; padding: 7mm 10mm; font-size: 10.5px; }
+    .sheet { border: 2px solid #1b3d7a; border-radius: 6px; padding: 11px 14px; }
+    .top-badge-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .dn-pill { background: #1b3d7a; color: #fff; font-weight: 800; font-size: 10.5px; letter-spacing: 0.08em; padding: 2.5px 14px; border-radius: 999px; }
+    .hfdn { font-size: 10.5px; font-weight: 800; color: #1b3d7a; }
+    .hfdn span { font-family: monospace; font-size: 12px; color: #0f172a; margin-left: 4px; border-bottom: 1.5px dotted #1b3d7a; padding: 0 6px; }
+    .brand-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 7px; }
+    .logo-wrap { display: flex; flex-direction: column; align-items: center; }
+    .tagline { font-size: 10px; font-weight: 700; color: #c85a22; font-style: italic; margin-top: 1px; }
+    .co-info { text-align: right; font-size: 9.5px; line-height: 1.3; color: #1b3d7a; }
+    .co-name { font-size: 11.5px; font-weight: 900; }
+    .red-no { font-size: 20px; font-weight: 900; color: #dc2626; font-family: monospace; letter-spacing: 0.05em; margin-top: 3px; }
+    .meta-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; margin-bottom: 6px; }
+    .meta-box { border: 1.5px solid #1b3d7a; border-radius: 5px; padding: 5px 9px; font-size: 10.5px; }
+    .meta-line { display: flex; align-items: baseline; gap: 6px; margin-bottom: 3.5px; }
     .meta-line:last-child { margin-bottom: 0; }
-    .meta-lbl { font-weight: 800; color: #1e3a8a; min-width: 52px; font-size: 10px; }
-    .meta-val { flex: 1; border-bottom: 1px dotted #1e3a8a; font-weight: 700; color: #0f172a; padding-left: 4px; min-height: 15px; }
-    .clause-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 10.5px; color: #1e3a8a; font-weight: 600; margin: 6px 0 6px; }
-    table { width: 100%; border-collapse: collapse; border: 1.5px solid #1e3a8a; }
-    th { background: #eff6ff; color: #1e3a8a; border: 1px solid #1e3a8a; padding: 5px 8px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; }
-    td { border: 1px solid #1e3a8a; padding: 4px 8px; font-size: 11px; }
-    tfoot td { background: #eff6ff; font-weight: 800; border-top: 2px solid #1e3a8a; color: #1e3a8a; }
-    .sign-grid { margin-top: 12px; display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; font-size: 11px; color: #1e3a8a; }
-    .sign-line { display: flex; align-items: baseline; gap: 6px; margin-bottom: 7px; font-weight: 700; }
-    .dots { flex: 1; border-bottom: 1.5px dotted #1e3a8a; min-height: 15px; color: #0f172a; padding-left: 4px; }
+    .meta-lbl { font-weight: 800; color: #1b3d7a; min-width: 48px; font-size: 9.5px; }
+    .meta-val { flex: 1; border-bottom: 1px dotted #1b3d7a; font-weight: 700; color: #0f172a; padding-left: 4px; min-height: 14px; }
+    .clause-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 10px; color: #1b3d7a; font-weight: 600; margin: 4px 0; }
+    table { width: 100%; border-collapse: collapse; border: 1.5px solid #1b3d7a; }
+    th { background: #eff6ff; color: #1b3d7a; border: 1px solid #1b3d7a; padding: 4px 8px; font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; }
+    td { border: 1px solid #1b3d7a; padding: ${rowPad}; font-size: ${rowFont}; }
+    tfoot td { background: #eff6ff; font-weight: 800; border-top: 2px solid #1b3d7a; color: #1b3d7a; padding: 5px 8px; }
+    .sign-grid { margin-top: 9px; display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; font-size: 10.5px; color: #1b3d7a; }
+    .sign-line { display: flex; align-items: baseline; gap: 6px; margin-bottom: 5px; font-weight: 700; }
+    .dots { flex: 1; border-bottom: 1.5px dotted #1b3d7a; min-height: 14px; color: #0f172a; padding-left: 4px; }
   </style>
 </head>
 <body>
@@ -124,8 +144,8 @@ export default function DeliveryNoteModal({ order, items, isOpen, onClose }: Del
     </div>
 
     <div class="brand-row">
-      <div>
-        <div class="logo-oval">hyper<span>feeds</span></div>
+      <div class="logo-wrap">
+        ${HYPERFEEDS_LOGO_SVG}
         <div class="tagline">"Exceeding your expectation"</div>
       </div>
       <div class="co-info">
@@ -334,37 +354,37 @@ export default function DeliveryNoteModal({ order, items, isOpen, onClose }: Del
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[94vh] flex flex-col overflow-hidden my-auto border border-slate-200" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-xs" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[94vh] flex flex-col overflow-hidden border border-slate-200" onClick={(e) => e.stopPropagation()}>
         {/* Top Control Bar */}
-        <div className="bg-[#0a1829] text-white px-5 py-3.5 flex items-center justify-between border-b-2 border-[#f39200]">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-teal-500/20 rounded-xl border border-teal-400/30 text-teal-300">
+        <div className="shrink-0 bg-[#0a1829] text-white px-4 py-3 flex items-center justify-between border-b-2 border-[#f39200]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 bg-teal-500/20 rounded-xl border border-teal-400/30 text-teal-300 shrink-0">
               <FileText className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="font-extrabold text-base leading-tight">Hyperfeeds Delivery Note (D-Note)</h3>
-              <p className="text-[11px] text-slate-300 font-mono">
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-sm sm:text-base leading-tight truncate">Hyperfeeds Delivery Note (D-Note)</h3>
+              <p className="text-[11px] text-slate-300 font-mono truncate">
                 {order.dispatch_number} {hfdnRef ? `· HFDN: ${hfdnRef}` : ''}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {order.dispatch_type === 'branch_transfer' && (
               <button
                 onClick={handlePrintIbtNote}
-                className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-sm transition-all active:scale-95"
+                className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white px-3 py-1.5 rounded-xl text-xs font-extrabold shadow-sm transition-all active:scale-95"
                 title="Print Warehouse IBT Delivery Note (matching Sage IBT format)"
               >
-                <Printer className="w-4 h-4" />
+                <Printer className="w-3.5 h-3.5" />
                 Print IBT Note
               </button>
             )}
             <button
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 bg-[#f39200] hover:bg-[#d98100] text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm transition-all active:scale-95"
+              className="inline-flex items-center gap-1.5 bg-[#f39200] hover:bg-[#d98100] text-white px-3.5 py-1.5 rounded-xl text-xs font-extrabold shadow-sm transition-all active:scale-95"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-3.5 h-3.5" />
               Print D-Note
             </button>
             <button onClick={onClose} className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg">
@@ -373,134 +393,135 @@ export default function DeliveryNoteModal({ order, items, isOpen, onClose }: Del
           </div>
         </div>
 
-        {/* Visual Hyperfeeds D-Note Preview */}
-        <div className="p-5 overflow-y-auto bg-slate-100/70">
-          <div className="border-2 border-blue-900 rounded-lg p-5 bg-white shadow-sm text-slate-900">
+        {/* Visual Hyperfeeds D-Note Preview — Scrollable & Compact to Fit Page */}
+        <div className="flex-1 min-h-0 p-3 sm:p-4 overflow-y-auto bg-slate-100/80">
+          <div className="mx-auto max-w-[720px] border-2 border-[#1b3d7a] rounded-lg p-3.5 sm:p-4 bg-white shadow-sm text-slate-900">
             {/* Top Badge + HFDN */}
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center justify-between mb-1.5">
               <div className="w-24 hidden sm:block" />
-              <span className="bg-blue-900 text-white font-extrabold px-4 py-0.5 rounded-full text-[11px] tracking-widest uppercase">
+              <span className="bg-[#1b3d7a] text-white font-extrabold px-4 py-0.5 rounded-full text-[10px] tracking-widest uppercase">
                 DELIVERY NOTE
               </span>
-              <div className="text-xs font-extrabold text-blue-900">
-                HFDN <span className="font-mono text-slate-900 border-b border-dotted border-blue-900 px-1.5">{hfdnRef || order.dispatch_number}</span>
+              <div className="text-[11px] font-extrabold text-[#1b3d7a]">
+                HFDN <span className="font-mono text-slate-900 border-b border-dotted border-[#1b3d7a] px-1.5">{hfdnRef || order.dispatch_number}</span>
               </div>
             </div>
 
-            {/* Brand + Red Number */}
-            <div className="flex flex-wrap justify-between items-start gap-4 mb-3">
-              <div>
-                <div className="inline-block bg-blue-900 text-white px-5 py-1.5 rounded-full border-2 border-amber-500 text-2xl font-black italic tracking-tight">
-                  hyper<span className="text-amber-400">feeds</span>
-                </div>
-                <p className="text-[11px] font-bold italic text-amber-700 mt-1">"Exceeding your expectation"</p>
+            {/* Official Hyperfeeds Logo + Red Serial Number */}
+            <div className="flex flex-wrap justify-between items-start gap-3 mb-2.5">
+              <div className="flex flex-col items-center">
+                <div
+                  className="leading-none"
+                  dangerouslySetInnerHTML={{ __html: HYPERFEEDS_LOGO_SVG }}
+                />
+                <p className="text-[10.5px] font-bold italic text-[#c85a22] mt-0.5">"Exceeding your expectation"</p>
               </div>
-              <div className="text-right text-[11px] text-blue-950 leading-snug">
+              <div className="text-right text-[10.5px] text-[#1b3d7a] leading-snug">
                 <p className="font-black text-xs">HYPERFEEDS ANIMAL NUTRITION (PVT) LTD</p>
                 <p>584 Margolis Road, Derbyshire, Waterfalls, Harare</p>
                 <p>Tel: +263 778 882 849 / 46 / 48</p>
-                <p className="text-2xl font-black font-mono text-rose-600 tracking-wider mt-1">{dnoteNumber}</p>
+                <p className="text-xl font-black font-mono text-rose-600 tracking-wider mt-0.5">{dnoteNumber}</p>
               </div>
             </div>
 
             {/* FROM/TO & DATE/ORDER/VAT Boxes */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3 text-xs">
-              <div className="border border-blue-900 rounded-md p-2.5 space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-2 text-[11px]">
+              <div className="border border-[#1b3d7a] rounded-md px-2.5 py-2 space-y-1">
                 <div className="flex gap-2">
-                  <span className="font-extrabold text-blue-900 w-12">FROM:</span>
-                  <span className="flex-1 border-b border-dotted border-blue-900 font-bold">{fromName}</span>
+                  <span className="font-extrabold text-[#1b3d7a] w-11">FROM:</span>
+                  <span className="flex-1 border-b border-dotted border-[#1b3d7a] font-bold">{fromName}</span>
                 </div>
                 <div className="flex gap-2">
-                  <span className="font-extrabold text-blue-900 w-12">TO:</span>
-                  <span className="flex-1 border-b border-dotted border-blue-900 font-bold">{toName}</span>
+                  <span className="font-extrabold text-[#1b3d7a] w-11">TO:</span>
+                  <span className="flex-1 border-b border-dotted border-[#1b3d7a] font-bold">{toName}</span>
                 </div>
                 <div className="flex gap-2">
-                  <span className="font-extrabold text-blue-900 w-12">TRUCK:</span>
-                  <span className="flex-1 border-b border-dotted border-blue-900 font-semibold">
+                  <span className="font-extrabold text-[#1b3d7a] w-11">TRUCK:</span>
+                  <span className="flex-1 border-b border-dotted border-[#1b3d7a] font-semibold">
                     {order.vehicle_number || '—'} {order.driver_name ? `· ${order.driver_name}` : ''}
                   </span>
                 </div>
               </div>
-              <div className="border border-blue-900 rounded-md p-2.5 space-y-1.5">
+              <div className="border border-[#1b3d7a] rounded-md px-2.5 py-2 space-y-1">
                 <div className="flex gap-2">
-                  <span className="font-extrabold text-blue-900 w-14">DATE:</span>
-                  <span className="flex-1 border-b border-dotted border-blue-900 font-bold font-mono">{formattedDate}</span>
+                  <span className="font-extrabold text-[#1b3d7a] w-12">DATE:</span>
+                  <span className="flex-1 border-b border-dotted border-[#1b3d7a] font-bold font-mono">{formattedDate}</span>
                 </div>
                 <div className="flex gap-2">
-                  <span className="font-extrabold text-blue-900 w-14">ORDER:</span>
-                  <span className="flex-1 border-b border-dotted border-blue-900 font-mono font-bold">{order.order_number || order.dispatch_number}</span>
+                  <span className="font-extrabold text-[#1b3d7a] w-12">ORDER:</span>
+                  <span className="flex-1 border-b border-dotted border-[#1b3d7a] font-mono font-bold">{order.order_number || order.dispatch_number}</span>
                 </div>
                 <div className="flex gap-2">
-                  <span className="font-extrabold text-blue-900 w-14">VAT No:</span>
-                  <span className="flex-1 border-b border-dotted border-blue-900 font-mono">{order.vat_number || ''}</span>
+                  <span className="font-extrabold text-[#1b3d7a] w-12">VAT No:</span>
+                  <span className="flex-1 border-b border-dotted border-[#1b3d7a] font-mono">{order.vat_number || ''}</span>
                 </div>
               </div>
             </div>
 
-            <div className="flex justify-between text-[11px] font-semibold text-blue-900 mb-2">
+            <div className="flex justify-between text-[10.5px] font-semibold text-[#1b3d7a] mb-1.5">
               <span>Please receive the following in good order and condition.</span>
               <span className="font-bold text-slate-800">{order.driver_name || ''}</span>
             </div>
 
             {/* QTY | DESCRIPTION | WEIGHT Table */}
-            <div className="border border-blue-900 rounded overflow-hidden mb-4">
-              <table className="w-full border-collapse text-xs">
+            <div className="border border-[#1b3d7a] rounded overflow-hidden mb-3">
+              <table className={`w-full border-collapse ${isDense ? 'text-[11px]' : 'text-xs'}`}>
                 <thead>
-                  <tr className="bg-blue-50 text-blue-900 border-b border-blue-900 uppercase text-[10px] font-extrabold">
-                    <th className="py-2 px-3 border-r border-blue-900 w-20 text-center">QTY</th>
-                    <th className="py-2 px-3 border-r border-blue-900 text-left">DESCRIPTION</th>
-                    <th className="py-2 px-3 w-24 text-right">WEIGHT</th>
+                  <tr className="bg-blue-50 text-[#1b3d7a] border-b border-[#1b3d7a] uppercase text-[10px] font-extrabold">
+                    <th className="py-1.5 px-2.5 border-r border-[#1b3d7a] w-16 text-center">QTY</th>
+                    <th className="py-1.5 px-2.5 border-r border-[#1b3d7a] text-left">DESCRIPTION</th>
+                    <th className="py-1.5 px-2.5 w-24 text-right">WEIGHT</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-blue-900/40">
+                <tbody className="divide-y divide-[#1b3d7a]/35">
                   {normalizedItems.map((it, idx) => (
-                    <tr key={it.id || idx} className="h-8">
-                      <td className="px-3 py-1 border-r border-blue-900 text-center font-extrabold text-slate-900 font-mono">
+                    <tr key={it.id || idx} className={isDense ? 'h-6' : 'h-7'}>
+                      <td className="px-2.5 py-0.5 border-r border-[#1b3d7a] text-center font-extrabold text-slate-900 font-mono">
                         {it.bags.toLocaleString(undefined, { maximumFractionDigits: 3 })}
                       </td>
-                      <td className="px-3 py-1 border-r border-blue-900 font-bold text-slate-900">
+                      <td className="px-2.5 py-0.5 border-r border-[#1b3d7a] font-bold text-slate-900">
                         {it.shortLabel}
                       </td>
-                      <td className="px-3 py-1 text-right font-mono font-semibold text-slate-700">
+                      <td className="px-2.5 py-0.5 text-right font-mono font-semibold text-slate-700">
                         {it.kg.toLocaleString()} kg
                       </td>
                     </tr>
                   ))}
-                  {Array.from({ length: Math.max(0, 8 - normalizedItems.length) }).map((_, idx) => (
-                    <tr key={`pad-${idx}`} className="h-7">
-                      <td className="border-r border-blue-900" />
-                      <td className="border-r border-blue-900" />
+                  {Array.from({ length: Math.max(0, 6 - normalizedItems.length) }).map((_, idx) => (
+                    <tr key={`pad-${idx}`} className="h-6">
+                      <td className="border-r border-[#1b3d7a]" />
+                      <td className="border-r border-[#1b3d7a]" />
                       <td />
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="bg-blue-50 border-t-2 border-blue-900 font-extrabold text-blue-950">
-                    <td className="py-2 px-3 border-r border-blue-900 text-center font-mono">{totalBags.toLocaleString(undefined, { maximumFractionDigits: 3 })}</td>
-                    <td className="py-2 px-3 border-r border-blue-900">TOTAL BAGS ({normalizedItems.length} line{normalizedItems.length === 1 ? '' : 's'})</td>
-                    <td className="py-2 px-3 text-right font-mono">{totalKg.toLocaleString()} kg</td>
+                  <tr className="bg-blue-50 border-t-2 border-[#1b3d7a] font-extrabold text-[#1b3d7a]">
+                    <td className="py-1.5 px-2.5 border-r border-[#1b3d7a] text-center font-mono">{totalBags.toLocaleString(undefined, { maximumFractionDigits: 3 })}</td>
+                    <td className="py-1.5 px-2.5 border-r border-[#1b3d7a]">TOTAL BAGS ({normalizedItems.length} line{normalizedItems.length === 1 ? '' : 's'})</td>
+                    <td className="py-1.5 px-2.5 text-right font-mono">{totalKg.toLocaleString()} kg</td>
                   </tr>
                 </tfoot>
               </table>
             </div>
 
             {/* Authentic Hyperfeeds Sign-Off Block */}
-            <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs font-bold text-blue-900 pt-2">
+            <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-5 text-[11px] font-bold text-[#1b3d7a] pt-1">
               {isIbtDone && (
-                <div className="pointer-events-none absolute right-4 -top-8 -rotate-6 rounded-md border-2 border-emerald-600 px-3 py-0.5 text-sm font-black tracking-widest text-emerald-600 opacity-85">
+                <div className="pointer-events-none absolute right-4 -top-7 -rotate-6 rounded-md border-2 border-emerald-600 px-3 py-0.5 text-xs font-black tracking-widest text-emerald-600 opacity-85">
                   DONE
                 </div>
               )}
-              <div className="space-y-2">
-                <div className="flex gap-2"><span>Issued by:</span><span className="flex-1 border-b border-dotted border-blue-900 text-slate-900">{issuedByName}</span></div>
-                <div className="flex gap-2"><span>Date:</span><span className="flex-1 border-b border-dotted border-blue-900 text-slate-900 font-mono">{formattedDate}</span></div>
-                <p className="pt-2 text-[11px] font-extrabold text-blue-950">Goods received in good order and condition</p>
-                <div className="flex gap-2"><span>Name:</span><span className="flex-1 border-b border-dotted border-blue-900" /></div>
-                <div className="flex gap-2"><span>Date:</span><span className="flex-1 border-b border-dotted border-blue-900 text-slate-900 font-mono">{order.branch_confirmed_at ? format(new Date(order.branch_confirmed_at), 'dd / MM / yy') : ''}</span></div>
+              <div className="space-y-1.5">
+                <div className="flex gap-2"><span>Issued by:</span><span className="flex-1 border-b border-dotted border-[#1b3d7a] text-slate-900">{issuedByName}</span></div>
+                <div className="flex gap-2"><span>Date:</span><span className="flex-1 border-b border-dotted border-[#1b3d7a] text-slate-900 font-mono">{formattedDate}</span></div>
+                <p className="pt-1.5 text-[10.5px] font-extrabold text-[#1b3d7a]">Goods received in good order and condition</p>
+                <div className="flex gap-2"><span>Name:</span><span className="flex-1 border-b border-dotted border-[#1b3d7a]" /></div>
+                <div className="flex gap-2"><span>Date:</span><span className="flex-1 border-b border-dotted border-[#1b3d7a] text-slate-900 font-mono">{order.branch_confirmed_at ? format(new Date(order.branch_confirmed_at), 'dd / MM / yy') : ''}</span></div>
               </div>
-              <div className="space-y-2">
-                <div className="flex gap-2 mt-1"><span>Signature:</span><span className="flex-1 border-b border-dotted border-blue-900" /></div>
-                <div className="flex gap-2 mt-12"><span>Signature:</span><span className="flex-1 border-b border-dotted border-blue-900" /></div>
+              <div className="space-y-1.5">
+                <div className="flex gap-2 mt-1"><span>Signature:</span><span className="flex-1 border-b border-dotted border-[#1b3d7a]" /></div>
+                <div className="flex gap-2 mt-10"><span>Signature:</span><span className="flex-1 border-b border-dotted border-[#1b3d7a]" /></div>
               </div>
             </div>
           </div>
