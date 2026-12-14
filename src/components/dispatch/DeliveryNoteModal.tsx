@@ -269,7 +269,8 @@ export default function DeliveryNoteModal({ order, items, isOpen, onClose }: Del
       <div class="addr-row"><span class="addr-lbl">To:</span><span class="addr-code">${toCode}</span><span>${toName}</span></div>
     </div>
     <div style="font-size:11px;line-height:1.6;">
-      <div>Manager: ${order.driver_name || ''}</div>
+      <div>Dispatch Ref: <strong>${order.dispatch_number}</strong></div>
+      <div>Driver / Rep: ${order.driver_name || ''}</div>
       <div>Telephone: ${order.driver_phone || ''}</div>
       <div>Truck Reg: ${order.vehicle_number || ''}</div>
     </div>
@@ -279,7 +280,7 @@ export default function DeliveryNoteModal({ order, items, isOpen, onClose }: Del
     <div class="box-col"><label>IBT Number</label><div class="val">${ibtNumber}</div></div>
     <div class="box-col"><label>Date Issued</label><div class="val">${fullDateIssued}</div></div>
     <div class="box-col"><label>In Transit Warehouse</label><div class="val">GIT &nbsp;&nbsp; Goods In Transit</div></div>
-    <div class="box-col"><label>Delivery Note Number</label><div class="val">${dnoteNumber}</div></div>
+    <div class="box-col"><label>Delivery Note Number</label><div class="val">${order.physical_dnote_number || order.dispatch_number}</div></div>
   </div>
 
   <table>

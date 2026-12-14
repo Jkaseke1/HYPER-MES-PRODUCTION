@@ -29,7 +29,7 @@ async function handleDispatchIbtToTransit(syncEvent) {
   console.log('\n  -> Dispatch IBT to Goods In Transit (DEB -> GIT) (SDK)');
   if (!SDK_API_KEY) throw new Error('Missing SAGE_SDK_API_KEY or HYPER_SAGE_API_KEY for protected Sage SDK API');
   const { data: dispatch, error } = await supabase.from('dispatch_orders')
-    .select('id, dispatch_number, dispatch_type, status, branch_id, ibt_transit_status, ibt_transit_reference, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
+    .select('id, dispatch_number, physical_dnote_number, dispatch_type, status, branch_id, ibt_transit_status, ibt_transit_reference, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
     .eq('id', syncEvent.reference_id).single();
   if (error || !dispatch) throw new Error(`Dispatch not found: ${syncEvent.reference_id}`);
   if (dispatch.dispatch_type !== 'branch_transfer') throw new Error(`Dispatch ${dispatch.dispatch_number} is not a branch transfer.`);
@@ -54,13 +54,14 @@ async function handleDispatchIbtToTransit(syncEvent) {
     if (!Number.isFinite(quantityKg) || quantityKg <= 0) throw new Error(`Invalid quantity for ${itemCode}: ${item.quantity}`);
     const { kgPerSageUnit } = await getSageProductUnitSettings(supabase, item.formulations?.id, itemCode);
     const sageUnits = toSageUnits(quantityKg, kgPerSageUnit, itemCode);
+    const dnoteRef = dispatch.physical_dnote_number || dispatch.dispatch_number;
     const body = {
       itemCode,
       fromWarehouse: sourceWarehouse,
       toWarehouse: TRANSIT_WAREHOUSE_CODE,
       quantity: sageUnits,
       reference: ibtRef,
-      reference2: `IBT Transit -> ${dispatch.branches?.name || dispatch.branch_id}`.substring(0, 50),
+      reference2: `DN ${dnoteRef} | ${dispatch.dispatch_number} -> ${dispatch.branches?.name || ''}`.substring(0, 50),
       confirmPost: true,
     };
     console.log(`  ${itemCode}: ${quantityKg}kg (${sageUnits} Sage unit(s) x ${kgPerSageUnit}kg) ${sourceWarehouse} -> ${TRANSIT_WAREHOUSE_CODE}`);
@@ -99,7 +100,7 @@ async function handleDispatch(syncEvent) {
   console.log('\n  -> Branch Dispatch Final IBT Transfer (SDK)');
   if (!SDK_API_KEY) throw new Error('Missing SAGE_SDK_API_KEY or HYPER_SAGE_API_KEY for protected Sage SDK API');
   const { data: dispatch, error } = await supabase.from('dispatch_orders')
-    .select('id, dispatch_number, dispatch_type, status, branch_id, ibt_transit_status, ibt_transit_reference, branch_confirmation_status, accounts_posting_status, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
+    .select('id, dispatch_number, physical_dnote_number, dispatch_type, status, branch_id, ibt_transit_status, ibt_transit_reference, branch_confirmation_status, accounts_posting_status, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
     .eq('id', syncEvent.reference_id).single();
   if (error || !dispatch) throw new Error(`Dispatch not found: ${syncEvent.reference_id}`);
   if (dispatch.dispatch_type !== 'branch_transfer') throw new Error(`Dispatch ${dispatch.dispatch_number} is not a branch transfer; direct-customer dispatches require their sales-document workflow.`);
@@ -126,13 +127,14 @@ async function handleDispatch(syncEvent) {
     if (!Number.isFinite(quantityKg) || quantityKg <= 0) throw new Error(`Invalid quantity for ${itemCode}: ${item.quantity}`);
     const { kgPerSageUnit } = await getSageProductUnitSettings(supabase, item.formulations?.id, itemCode);
     const sageUnits = toSageUnits(quantityKg, kgPerSageUnit, itemCode);
+    const dnoteRef = dispatch.physical_dnote_number || dispatch.dispatch_number;
     const body = {
       itemCode,
       fromWarehouse: sourceWarehouse,
       toWarehouse: destinationWarehouse,
       quantity: sageUnits,
-      reference: dispatch.dispatch_number,
-      reference2: `MES IBT ${dispatch.branches?.name || dispatch.branch_id}`.substring(0, 50),
+      reference: (dispatch.ibt_transit_reference || dispatch.dispatch_number).substring(0, 50),
+      reference2: `DN ${dnoteRef} | ${dispatch.dispatch_number} -> ${dispatch.branches?.name || ''}`.substring(0, 50),
       confirmPost: true,
     };
     console.log(`  ${itemCode}: ${quantityKg}kg (${sageUnits} Sage unit(s) x ${kgPerSageUnit}kg) ${sourceWarehouse} -> ${destinationWarehouse}`);
