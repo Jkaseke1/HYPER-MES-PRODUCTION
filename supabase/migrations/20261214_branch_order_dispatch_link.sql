@@ -1,6 +1,13 @@
--- Link dispatch_orders (1-to-many) back to branch_orders for partial shipments & live tracking
+-- Ensure dispatch_orders has branch confirmation, accounts posting, and reorder link columns
 ALTER TABLE public.dispatch_orders
-  ADD COLUMN IF NOT EXISTS branch_order_id uuid REFERENCES public.branch_orders(id) ON DELETE SET NULL;
+  ADD COLUMN IF NOT EXISTS branch_order_id uuid REFERENCES public.branch_orders(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS branch_confirmation_status text NOT NULL DEFAULT 'pending',
+  ADD COLUMN IF NOT EXISTS branch_confirmed_by uuid,
+  ADD COLUMN IF NOT EXISTS branch_confirmed_at timestamptz,
+  ADD COLUMN IF NOT EXISTS branch_confirmation_notes text,
+  ADD COLUMN IF NOT EXISTS accounts_posting_status text NOT NULL DEFAULT 'pending',
+  ADD COLUMN IF NOT EXISTS accounts_approved_at timestamptz,
+  ADD COLUMN IF NOT EXISTS accounts_approval_notes text;
 
 CREATE INDEX IF NOT EXISTS idx_dispatch_orders_branch_order_id
   ON public.dispatch_orders(branch_order_id)

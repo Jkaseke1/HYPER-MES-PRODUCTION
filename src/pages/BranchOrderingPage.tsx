@@ -277,8 +277,32 @@ export default function BranchOrderingPage() {
 
   const loadAll = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
-    const [ordersRes, branchesRes, formulasRes, fgRes, dispRes] = await Promise.all([
-      supabase.from('branch_orders').select('*').order('requested_at', { ascending: false }).limit(200),
+
+    // 1. Fast path: load branch_orders + only linked branch dispatches immediately so cards appear in ~150ms
+    const ordersPromise = supabase
+      .from('branch_orders')
+      .select('*')
+      .order('requested_at', { ascending: false })
+      .limit(100)
+      .then((res) => {
+        if (!res.error && res.data) setOrders(res.data as BranchOrder[]);
+        if (!silent) setLoading(false);
+      });
+
+    const linkedDispPromise = supabase
+      .from('dispatch_orders')
+      .select(
+        'id, branch_order_id, dispatch_number, physical_dnote_number, hfdn_reference, vehicle_number, driver_name, dispatch_date, status, total_weight, ibt_transit_status, ibt_transit_reference, branch_confirmation_status, accounts_posting_status, dispatch_items(id, dispatch_order_id, formulation_id, quantity, quantity_bags, bag_size_kg, received_qty, damaged_qty)'
+      )
+      .not('branch_order_id', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(100)
+      .then((res) => {
+        if (!res.error && res.data) setLinkedDispatches(res.data as LinkedDispatch[]);
+      });
+
+    // 2. Background metadata for modal & filters (never blocks initial queue render)
+    const metaPromise = Promise.all([
       supabase.from('branches').select('id, name, sage_warehouse_code').eq('is_active', true).order('name'),
       supabase.from('formulations').select('id, code, name, sage_code').eq('status', 'active').order('name'),
       supabase
@@ -286,35 +310,26 @@ export default function BranchOrderingPage() {
         .select('formulation_id, quantity, last_synced_at')
         .eq('warehouse_id', 17)
         .not('formulation_id', 'is', null),
-      supabase
-        .from('dispatch_orders')
-        .select(
-          'id, branch_order_id, dispatch_number, physical_dnote_number, hfdn_reference, vehicle_number, driver_name, dispatch_date, status, total_weight, ibt_transit_status, ibt_transit_reference, branch_confirmation_status, accounts_posting_status, dispatch_items(id, dispatch_order_id, formulation_id, quantity, quantity_bags, bag_size_kg, received_qty, damaged_qty)'
-        )
-        .eq('dispatch_type', 'branch_transfer')
-        .order('created_at', { ascending: false })
-        .limit(200),
-    ]);
-
-    if (!ordersRes.error && ordersRes.data) setOrders(ordersRes.data as BranchOrder[]);
-    if (!branchesRes.error && branchesRes.data) setBranches(branchesRes.data as BranchOption[]);
-    if (!formulasRes.error && formulasRes.data) setFormulas(formulasRes.data as FormulaOption[]);
-    if (!dispRes.error && dispRes.data) setLinkedDispatches(dispRes.data as LinkedDispatch[]);
-
-    if (!fgRes.error && fgRes.data) {
-      const map: Record<string, DebStockEntry> = {};
-      for (const r of fgRes.data as any[]) {
-        if (!r.formulation_id) continue;
-        const prev = map[r.formulation_id];
-        const kg = (prev?.kg || 0) + Number(r.quantity || 0);
-        const synced =
-          !prev?.lastSyncedAt || (r.last_synced_at && r.last_synced_at > prev.lastSyncedAt)
-            ? r.last_synced_at
-            : prev.lastSyncedAt;
-        map[r.formulation_id] = { kg, lastSyncedAt: synced || null };
+    ]).then(([branchesRes, formulasRes, fgRes]) => {
+      if (!branchesRes.error && branchesRes.data) setBranches(branchesRes.data as BranchOption[]);
+      if (!formulasRes.error && formulasRes.data) setFormulas(formulasRes.data as FormulaOption[]);
+      if (!fgRes.error && fgRes.data) {
+        const map: Record<string, DebStockEntry> = {};
+        for (const r of fgRes.data as any[]) {
+          if (!r.formulation_id) continue;
+          const prev = map[r.formulation_id];
+          const kg = (prev?.kg || 0) + Number(r.quantity || 0);
+          const synced =
+            !prev?.lastSyncedAt || (r.last_synced_at && r.last_synced_at > prev.lastSyncedAt)
+              ? r.last_synced_at
+              : prev.lastSyncedAt;
+          map[r.formulation_id] = { kg, lastSyncedAt: synced || null };
+        }
+        setDebStock(map);
       }
-      setDebStock(map);
-    }
+    });
+
+    await Promise.all([ordersPromise, linkedDispPromise, metaPromise]);
     if (!silent) setLoading(false);
   }, []);
 
@@ -598,7 +613,13 @@ export default function BranchOrderingPage() {
 
       {/* Reorder Queue */}
       <div className="space-y-3">
-        {filtered.length === 0 ? (
+        {loading && orders.length === 0 ? (
+          <div className="space-y-3">
+            {[0, 1].map((n) => (
+              <div key={n} className="h-28 animate-pulse rounded-2xl border border-slate-200 bg-white p-4" />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
             <ClipboardList className="mx-auto h-10 w-10 text-slate-300" />
             <p className="mt-3 text-sm font-extrabold text-slate-700">No branch reorders match your filter</p>
