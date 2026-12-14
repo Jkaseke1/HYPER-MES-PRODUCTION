@@ -872,25 +872,29 @@ export default function ProductionNoticeModal({
                       <tbody className="divide-y divide-slate-100">
                         {rows.map((r, idx) => (
                           <tr key={r.raw_material_id} className={r.isPremix ? 'bg-amber-50/35 hover:bg-amber-50/60 group' : 'odd:bg-white even:bg-slate-50/40 hover:bg-teal-50/20 group'}>
-                            <td className="border-r border-slate-200 px-1 py-1">
-                              <select
-                                value={r.raw_material_id}
-                                onChange={(e) => changeRowMaterial(idx, e.target.value)}
-                                title={`Swap material (${r.code} — ${r.name})`}
-                                className="w-full rounded border border-slate-200 bg-white px-1 py-0.5 font-mono text-[10px] font-bold text-slate-700 hover:border-teal-500 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 focus:outline-none cursor-pointer"
-                              >
-                                {!availableMaterials.some((m) => m.id === r.raw_material_id) && (
-                                  <option value={r.raw_material_id}>{r.code} — {r.name}</option>
-                                )}
-                                {availableMaterials.map((m) => {
-                                  const floorCode = getProductionNoticeIngredientLabel(m.name, m.code);
-                                  return (
-                                    <option key={m.id} value={m.id}>
-                                      {m.code} — {m.name}{floorCode !== m.name ? ` (${floorCode})` : ''}
-                                    </option>
-                                  );
-                                })}
-                              </select>
+                            <td className="border-r border-slate-200 px-1.5 py-1">
+                              <div className="relative flex items-center justify-between rounded border border-slate-200 bg-slate-50/70 px-1.5 py-0.5 hover:border-teal-500 hover:bg-white transition-colors">
+                                <span className="font-mono text-[10px] font-bold text-slate-800 truncate">{r.code}</span>
+                                <span className="ml-1 text-[9px] text-slate-400 shrink-0">▾</span>
+                                <select
+                                  value={r.raw_material_id}
+                                  onChange={(e) => changeRowMaterial(idx, e.target.value)}
+                                  title={`Swap material (${r.code} — ${r.name})`}
+                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                                >
+                                  {!availableMaterials.some((m) => m.id === r.raw_material_id) && (
+                                    <option value={r.raw_material_id}>{r.code} — {r.name}</option>
+                                  )}
+                                  {availableMaterials.map((m) => {
+                                    const floorCode = getProductionNoticeIngredientLabel(m.name, m.code);
+                                    return (
+                                      <option key={m.id} value={m.id}>
+                                        {m.code} — {m.name}{floorCode !== m.name ? ` (${floorCode})` : ''}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                              </div>
                             </td>
                             <td className="border-r border-slate-200 px-2 py-1.5 font-semibold text-slate-900">
                               <div className="flex items-center justify-between gap-1">
