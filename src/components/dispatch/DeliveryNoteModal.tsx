@@ -17,16 +17,24 @@ export default function DeliveryNoteModal({ order, items, isOpen, onClose }: Del
     ? format(new Date(order.dispatch_date), 'dd / MM / yy')
     : format(new Date(), 'dd / MM / yy');
 
-  const fromName = (order.warehouses as any)?.name || 'Derbyshire';
+  const fromCode = (order.warehouses as any)?.code || 'DEB';
+  const fromName = (order.warehouses as any)?.name || 'Derbyshire Warehouse';
+  const toCode =
+    order.dispatch_type === 'customer_direct'
+      ? ''
+      : (order.branches as any)?.sage_warehouse_code || (order.branches as any)?.code || '';
   const toName =
     order.dispatch_type === 'customer_direct'
       ? order.customer_name || 'Direct Customer'
-      : (order.branches as any)?.name || 'Branch';
+      : (order.branches as any)?.name || 'Branch Warehouse';
 
   const hfdnRef = order.hfdn_reference || (order as any).ibt_transit_reference || '';
   const dnoteNumber = order.physical_dnote_number || order.dispatch_number.replace(/^DSP-/i, '');
   const issuedByName = (order as any).creator?.full_name || (order as any).prepared_by_name || '';
   const isIbtDone = order.accounts_posting_status === 'approved' || (order as any).ibt_transit_status === 'posted';
+  const fullDateIssued = order.dispatch_date
+    ? format(new Date(order.dispatch_date), 'dd/MM/yyyy')
+    : format(new Date(), 'dd/MM/yyyy');
 
   const normalizedItems = items.map((item) => {
     const f = item.formulations as any;
@@ -208,6 +216,122 @@ export default function DeliveryNoteModal({ order, items, isOpen, onClose }: Del
     }, 250);
   };
 
+  const handlePrintIbtNote = () => {
+    const ibtNumber = hfdnRef || `IBT-${order.dispatch_number}`;
+    const ibtRowsHtml = normalizedItems
+      .map(
+        (it) => `
+          <tr>
+            <td style="font-family:monospace;font-weight:700;padding:4px 6px;">${it.code}</td>
+            <td style="padding:4px 6px;">${it.name}</td>
+            <td style="text-align:right;font-family:monospace;padding:4px 6px;">${it.bags.toFixed(4)}</td>
+            <td style="padding:4px 6px;">Unit</td>
+          </tr>`
+      )
+      .join('');
+
+    const html = `<!doctype html>
+<html>
+<head>
+  <title>Warehouse IBT Delivery Note ${ibtNumber}</title>
+  <style>
+    @page { size: A4 portrait; margin: 0; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 0; padding: 14mm 15mm; font-size: 11px; }
+    .hdr { text-align: center; margin-bottom: 18px; }
+    .hdr h1 { margin: 0; font-size: 20px; font-weight: 800; }
+    .hdr p { margin: 4px 0 0; font-size: 12px; font-weight: 700; color: #374151; }
+    .addr-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin-bottom: 20px; font-size: 11.5px; }
+    .addr-row { display: flex; gap: 14px; margin-bottom: 16px; }
+    .addr-lbl { width: 42px; font-weight: 700; color: #374151; }
+    .addr-code { width: 52px; font-weight: 800; font-family: monospace; }
+    .box-grid { display: grid; grid-template-columns: 1.05fr 1.05fr 1.25fr 1fr; gap: 6px; margin-bottom: 16px; }
+    .box-col label { display: block; text-align: center; font-weight: 700; font-size: 10.5px; margin-bottom: 3px; }
+    .box-col .val { border: 1px solid #374151; border-radius: 3px; padding: 5px 8px; text-align: center; font-weight: 700; min-height: 25px; font-size: 11px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 28px; }
+    th { text-align: left; border-bottom: 1.5px solid #111827; padding: 5px 6px; font-size: 11px; font-weight: 800; }
+    .total-cell { border-top: 1px solid #111827; border-bottom: 3px double #111827; font-family: monospace; font-weight: 800; text-align: right; padding: 5px 6px; }
+    .sign-wrap { max-width: 420px; margin-top: 24px; }
+    .sign-row { display: flex; align-items: baseline; gap: 12px; margin-bottom: 18px; font-size: 11.5px; }
+    .sign-row span { width: 90px; font-weight: 600; }
+    .sign-row .line { flex: 1; border-bottom: 1px solid #111827; min-height: 16px; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <h1>Warehouse IBT Delivery Note</h1>
+    <p>Hyperfeeds 2024</p>
+  </div>
+
+  <div class="addr-grid">
+    <div>
+      <div class="addr-row"><span class="addr-lbl">From:</span><span class="addr-code">${fromCode}</span><span>${fromName}</span></div>
+      <div class="addr-row"><span class="addr-lbl">To:</span><span class="addr-code">${toCode}</span><span>${toName}</span></div>
+    </div>
+    <div style="font-size:11px;line-height:1.6;">
+      <div>Manager: ${order.driver_name || ''}</div>
+      <div>Telephone: ${order.driver_phone || ''}</div>
+      <div>Truck Reg: ${order.vehicle_number || ''}</div>
+    </div>
+  </div>
+
+  <div class="box-grid">
+    <div class="box-col"><label>IBT Number</label><div class="val">${ibtNumber}</div></div>
+    <div class="box-col"><label>Date Issued</label><div class="val">${fullDateIssued}</div></div>
+    <div class="box-col"><label>In Transit Warehouse</label><div class="val">GIT &nbsp;&nbsp; Goods In Transit</div></div>
+    <div class="box-col"><label>Delivery Note Number</label><div class="val">${dnoteNumber}</div></div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:110px;">Item Code</th>
+        <th>Item Description</th>
+        <th style="width:110px;text-align:right;">Qty Issued</th>
+        <th style="width:70px;">Units</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${ibtRowsHtml}
+      <tr>
+        <td></td>
+        <td></td>
+        <td class="total-cell">${totalBags.toFixed(4)}</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="sign-wrap">
+    <div class="sign-row"><span>Received by</span><div class="line"></div></div>
+    <div class="sign-row"><span>Date</span><div class="line">${order.branch_confirmed_at ? format(new Date(order.branch_confirmed_at), 'dd/MM/yyyy') : ''}</div></div>
+    <div class="sign-row"><span>Signed</span><div class="line"></div></div>
+  </div>
+</body>
+</html>`;
+
+    const existing = document.getElementById('delivery-note-print-frame');
+    if (existing) existing.remove();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'delivery-note-print-frame';
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document;
+    if (!doc) return;
+    doc.open();
+    doc.write(html);
+    doc.close();
+    setTimeout(() => {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    }, 250);
+  };
+
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto" onClick={onClose}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[94vh] flex flex-col overflow-hidden my-auto border border-slate-200" onClick={(e) => e.stopPropagation()}>
@@ -225,6 +349,16 @@ export default function DeliveryNoteModal({ order, items, isOpen, onClose }: Del
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {order.dispatch_type === 'branch_transfer' && (
+              <button
+                onClick={handlePrintIbtNote}
+                className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-sm transition-all active:scale-95"
+                title="Print Warehouse IBT Delivery Note (matching Sage IBT format)"
+              >
+                <Printer className="w-4 h-4" />
+                Print IBT Note
+              </button>
+            )}
             <button
               onClick={handlePrint}
               className="inline-flex items-center gap-1.5 bg-[#f39200] hover:bg-[#d98100] text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm transition-all active:scale-95"
