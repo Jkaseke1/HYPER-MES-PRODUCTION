@@ -248,11 +248,12 @@ export default function DispatchPage() {
 
   useEffect(() => {
     const load = async () => {
-      const [b, w, f, v] = await Promise.all([
+      const [b, w, f, v, debStockRes] = await Promise.all([
         supabase.from('branches').select('*').eq('is_active', true).order('name'),
         supabase.from('warehouses').select('*').eq('is_active', true).eq('type', 'finished_goods').is('branch_id', null).order('name'),
-        supabase.from('formulations').select('*').eq('status', 'active').order('name'),
+        supabase.from('formulations').select('*').neq('status', 'archived').order('name'),
         supabase.from('fleet_vehicles').select('registration_number, make_model, assigned_driver_name').order('registration_number'),
+        supabase.from('sage_stock_balances').select('sage_code, quantity').eq('warehouse_id', 17),
       ]);
       if (b.data) setBranches(b.data);
       if (w.data) {
@@ -262,7 +263,27 @@ export default function DispatchPage() {
           setForm(prev => ({ ...prev, warehouse_id: defaultWarehouse.id }));
         }
       }
-      if (f.data) setFormulations(f.data);
+      if (f.data) {
+        setFormulations(f.data);
+        if (debStockRes.data) {
+          const byCode = new Map<string, number>();
+          for (const row of debStockRes.data as Array<{ sage_code: string | null; quantity: number | null }>) {
+            const key = String(row.sage_code || '').trim().toUpperCase();
+            if (key) byCode.set(key, Number(row.quantity || 0));
+          }
+          const initialBalances: Record<string, number> = {};
+          for (const formRow of f.data as Formulation[]) {
+            const sageKey = String(formRow.sage_code || '').trim().toUpperCase();
+            const codeKey = String(formRow.code || '').trim().toUpperCase();
+            if (sageKey && byCode.has(sageKey)) {
+              initialBalances[formRow.id] = byCode.get(sageKey)!;
+            } else if (codeKey && byCode.has(codeKey)) {
+              initialBalances[formRow.id] = byCode.get(codeKey)!;
+            }
+          }
+          setStockBalances((prev) => ({ ...initialBalances, ...prev }));
+        }
+      }
       if (v.data && v.data.length > 0) {
         const byNormReg = new Map<string, FleetTruckOption>();
         for (const t of DEFAULT_FLEET_TRUCKS) {
@@ -423,6 +444,12 @@ export default function DispatchPage() {
         setItems(prefillItems);
         setShowCreate(true);
         clearParams();
+        for (const pi of prefillItems) {
+          if (pi.formulation_id) {
+            void fetchFGStock(pi.formulation_id);
+            void fetchBatchNumbers(pi.formulation_id);
+          }
+        }
       })();
     }
   }, [searchParams, warehouses.length, orders.length]);
@@ -585,19 +612,24 @@ export default function DispatchPage() {
 
   const fetchFGStock = async (formulationId: string) => {
     if (!formulationId) return;
-    const { data: formulation } = await supabase
-      .from('formulations')
-      .select('sage_code')
-      .eq('id', formulationId)
-      .single();
-    if (!formulation?.sage_code) return;
+    const localForm = formulations.find((f) => f.id === formulationId);
+    let lookupCode = localForm?.sage_code || localForm?.code || '';
+    if (!lookupCode) {
+      const { data: formulation } = await supabase
+        .from('formulations')
+        .select('sage_code, code')
+        .eq('id', formulationId)
+        .maybeSingle();
+      lookupCode = formulation?.sage_code || formulation?.code || '';
+    }
+    if (!lookupCode) return;
     const DEB_SAGE_WAREHOUSE_ID = 17;
     const { data: sageStock } = await supabase
       .from('sage_stock_balances')
       .select('quantity')
-      .eq('sage_code', formulation.sage_code)
+      .ilike('sage_code', lookupCode.trim())
       .eq('warehouse_id', DEB_SAGE_WAREHOUSE_ID)
-      .single();
+      .maybeSingle();
     setStockBalances(prev => ({ ...prev, [formulationId]: Number(sageStock?.quantity || 0) }));
   };
 
@@ -1863,11 +1895,20 @@ export default function DispatchPage() {
                           <option key={f.id} value={f.id}>{f.sage_code} — {f.name}</option>
                         ))}
                       </select>
-                      {item.formulation_id && (
-                        <p className={`text-[10px] font-bold ${stockBalances[item.formulation_id] > 0 ? 'text-emerald-700' : 'text-amber-600'}`}>
-                          Sage DEB Stock: {stockBalances[item.formulation_id] !== undefined ? `${stockBalances[item.formulation_id].toLocaleString()} kg` : '…'}
-                        </p>
-                      )}
+                      {item.formulation_id && (() => {
+                        const balKg = stockBalances[item.formulation_id];
+                        if (balKg === undefined) {
+                          return <p className="text-[10px] font-bold text-slate-400">Sage DEB Stock: loading…</p>;
+                        }
+                        const balBags = Math.floor(bagsFromKg(balKg, item.bag_size_kg || 50));
+                        const isShort = Number(item.quantity_bags || 0) > balBags;
+                        return (
+                          <p className={`text-[10px] font-bold ${balBags <= 0 || isShort ? 'text-amber-600' : 'text-emerald-700'}`}>
+                            Sage DEB Stock: {balBags.toLocaleString()} bags ({balKg.toLocaleString()} kg)
+                            {isShort && balBags > 0 ? ' · Short' : ''}
+                          </p>
+                        );
+                      })()}
                     </div>
 
                     <div className="md:col-span-3 space-y-1">
