@@ -214,6 +214,13 @@ function computeOrderFulfilment(order: BranchOrder, linked: LinkedDispatch[]) {
   };
 }
 
+function safeFormatDate(val: string | null | undefined, pattern: string): string {
+  if (!val) return '—';
+  const d = new Date(val);
+  if (!Number.isFinite(d.getTime())) return '—';
+  return format(d, pattern);
+}
+
 function renderDispatchSteps(d: LinkedDispatch) {
   const ibtPosted = d.ibt_transit_status === 'posted';
   const ibtQueued = d.ibt_transit_status === 'queued';
@@ -791,7 +798,7 @@ export default function BranchOrderingPage() {
                             )}
                           </div>
                           <p className="mt-0.5 text-[11px] text-slate-400">
-                            {format(new Date(order.created_at), 'dd MMM yyyy · HH:mm')}
+                            {safeFormatDate(order.requested_at, 'dd MMM yyyy · HH:mm')}
                           </p>
                         </td>
 
@@ -979,7 +986,7 @@ export default function BranchOrderingPage() {
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
                       <span className="text-[11px] text-slate-400">
-                        {order.needed_by_date ? `Needed ${order.needed_by_date}` : format(new Date(order.created_at), 'dd MMM yyyy')}
+                        {order.needed_by_date ? `Needed ${order.needed_by_date}` : safeFormatDate(order.requested_at, 'dd MMM yyyy')}
                       </span>
                       <div className="flex items-center gap-1.5">
                         {order.status === 'requested' && canApproveReorder && (
