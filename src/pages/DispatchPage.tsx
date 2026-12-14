@@ -172,10 +172,13 @@ export default function DispatchPage() {
       return;
     }
     if (order.dispatch_type !== 'branch_transfer') return;
-    const ibtRef = `IBT-${order.dispatch_number}`;
-    if (!window.confirm(`Raise IBT (${ibtRef}) for ${order.dispatch_number}?\n\nThis moves finished goods in Sage from DEB (17) → GIT (Goods In Transit · 14) while the truck travels to ${(order.branches as any)?.name || 'the branch'}.`)) {
-      return;
-    }
+    const defaultIbtRef = (order.hfdn_reference || `IBT-${order.dispatch_number}`).trim();
+    const enteredRef = window.prompt(
+      `Raise Finance IBT for ${order.dispatch_number} (DEB → GIT Goods In Transit)\n\nConfirm or enter the IBT Reference # (printed in HFDN on the D-Note & posted to Sage):`,
+      defaultIbtRef
+    );
+    if (enteredRef === null) return;
+    const ibtRef = (enteredRef.trim() || defaultIbtRef).substring(0, 50);
     setRaisingIbtId(order.id);
     try {
       const { data: claimed, error: updErr } = await supabase
@@ -183,6 +186,7 @@ export default function DispatchPage() {
         .update({
           ibt_transit_status: 'queued',
           ibt_transit_reference: ibtRef,
+          hfdn_reference: ibtRef,
           ibt_transit_raised_by: profile?.id || null,
           ibt_transit_raised_at: new Date().toISOString(),
           status: 'in_transit',
