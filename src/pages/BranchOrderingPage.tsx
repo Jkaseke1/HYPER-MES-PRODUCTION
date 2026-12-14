@@ -304,26 +304,32 @@ export default function BranchOrderingPage() {
     // 2. Background metadata for modal & filters (never blocks initial queue render)
     const metaPromise = Promise.all([
       supabase.from('branches').select('id, name, sage_warehouse_code').eq('is_active', true).order('name'),
-      supabase.from('formulations').select('id, code, name, sage_code').eq('status', 'active').order('name'),
+      supabase.from('formulations').select('id, code, name, sage_code, version').neq('status', 'archived').order('name'),
       supabase
         .from('sage_stock_balances')
-        .select('formulation_id, quantity, last_synced_at')
-        .eq('warehouse_id', 17)
-        .not('formulation_id', 'is', null),
+        .select('formulation_id, sage_code, quantity, last_synced_at')
+        .eq('warehouse_id', 17),
     ]).then(([branchesRes, formulasRes, fgRes]) => {
       if (!branchesRes.error && branchesRes.data) setBranches(branchesRes.data as BranchOption[]);
-      if (!formulasRes.error && formulasRes.data) setFormulas(formulasRes.data as FormulaOption[]);
+      if (!formulasRes.error && formulasRes.data) {
+        // Deduplicate by sage_code/code keeping the latest version so every SKU appears once cleanly
+        const byCode = new Map<string, any>();
+        for (const f of formulasRes.data as any[]) {
+          const key = String(f.sage_code || f.code || f.id).trim().toUpperCase();
+          const prev = byCode.get(key);
+          if (!prev || Number(f.version || 0) >= Number(prev.version || 0)) {
+            byCode.set(key, f);
+          }
+        }
+        setFormulas(Array.from(byCode.values()).sort((a, b) => a.name.localeCompare(b.name)) as FormulaOption[]);
+      }
       if (!fgRes.error && fgRes.data) {
         const map: Record<string, DebStockEntry> = {};
         for (const r of fgRes.data as any[]) {
-          if (!r.formulation_id) continue;
-          const prev = map[r.formulation_id];
-          const kg = (prev?.kg || 0) + Number(r.quantity || 0);
-          const synced =
-            !prev?.lastSyncedAt || (r.last_synced_at && r.last_synced_at > prev.lastSyncedAt)
-              ? r.last_synced_at
-              : prev.lastSyncedAt;
-          map[r.formulation_id] = { kg, lastSyncedAt: synced || null };
+          const entry: DebStockEntry = { kg: Number(r.quantity || 0), lastSyncedAt: r.last_synced_at || null };
+          const codeKey = String(r.sage_code || '').trim().toUpperCase();
+          if (codeKey) map[codeKey] = entry;
+          if (r.formulation_id) map[r.formulation_id] = entry;
         }
         setDebStock(map);
       }

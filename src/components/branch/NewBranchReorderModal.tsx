@@ -123,7 +123,8 @@ export default function NewBranchReorderModal({
       let debBags: number | null = null;
       let syncedLabel: string | null = null;
       if (f) {
-        const entry = debStock[f.id];
+        const codeKey = String(f.sage_code || f.code || '').trim().toUpperCase();
+        const entry = debStock[codeKey] || debStock[f.id];
         if (!entry || entry.lastSyncedAt == null) {
           stockState = 'missing';
         } else {
@@ -179,12 +180,22 @@ export default function NewBranchReorderModal({
   const filteredFormulas = useMemo(() => {
     const q = pickerSearch.trim().toLowerCase();
     if (!q) return formulas;
-    return formulas.filter(
-      (f) =>
-        f.name.toLowerCase().includes(q) ||
-        f.code.toLowerCase().includes(q) ||
-        (f.sage_code || '').toLowerCase().includes(q)
-    );
+    // Strip leading zeros on numeric suffixes (e.g. RRG05 -> rrg5, BSC05 -> bsc5) so typing "rrg5" matches "RRG05"
+    const stripZeros = (s: string) => s.toLowerCase().replace(/([a-z])0+(\d)/g, '$1$2').replace(/\s+/g, ' ');
+    const qNorm = stripZeros(q);
+    return formulas.filter((f) => {
+      const name = f.name.toLowerCase();
+      const code = f.code.toLowerCase();
+      const sage = (f.sage_code || '').toLowerCase();
+      return (
+        name.includes(q) ||
+        code.includes(q) ||
+        sage.includes(q) ||
+        stripZeros(name).includes(qNorm) ||
+        stripZeros(code).includes(qNorm) ||
+        stripZeros(sage).includes(qNorm)
+      );
+    });
   }, [formulas, pickerSearch]);
 
   if (!open) return null;
@@ -457,7 +468,8 @@ export default function NewBranchReorderModal({
                               ) : (
                                 filteredFormulas.map((f) => {
                                   const fPack = inferBagKg(f.name, f.sage_code || f.code);
-                                  const entry = debStock[f.id];
+                                  const fCodeKey = String(f.sage_code || f.code || '').trim().toUpperCase();
+                                  const entry = debStock[fCodeKey] || debStock[f.id];
                                   const fDebBags = entry ? bagsFromKg(entry.kg, fPack) : null;
                                   const alreadyPicked = lines.some((l) => l.key !== a.line.key && l.formulation_id === f.id);
                                   return (
