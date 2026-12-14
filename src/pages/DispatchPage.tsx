@@ -41,9 +41,17 @@ const crmCustomerLabel = (c: CrmCustomerOption) => `${crmCustomerName(c)}${c.sag
 type DispatchDraftItem = { formulation_id: string; batch_number: string; quantity: number; quantity_bags: number; bag_size_kg: number; unit: string };
 const EMPTY_ITEM: DispatchDraftItem = { formulation_id: '', batch_number: '', quantity: 0, quantity_bags: 0, bag_size_kg: 50, unit: 'kg' };
 
-// Preset drivers and fleet for fast entry
-const FLEET_TRUCKS = ['ABG 1234', 'AES 5678', 'AFG 9012', 'AHL 3456', 'AGE 7890'];
-const FLEET_DRIVERS = ['P. Tembo', 'S. Mujele', 'J. Kaseke', 'M. Moyo', 'T. Ndlovu'];
+// Hyperfeeds fleet trucks and drivers (merged with live fleet_vehicles from Supabase)
+type FleetTruckOption = { reg: string; model: string; driver: string };
+const DEFAULT_FLEET_TRUCKS: FleetTruckOption[] = [
+  { reg: 'AGZ1065', model: 'Shacman X3000', driver: 'Tinashe Mutsererwa' },
+  { reg: 'AEC5643', model: 'UD Trucks UD80', driver: 'Kelvin Chiota' },
+  { reg: 'AFE9144', model: 'MAN Truck', driver: 'Kudzie Mararanda' },
+  { reg: 'AGJ8855', model: 'Shacman X3000', driver: 'Simon Mujere' },
+  { reg: 'AGJ8744', model: 'Shacman H3000', driver: 'Foster Tigere' },
+  { reg: 'AGK4207', model: 'Mitsubishi Fuso', driver: 'Yolisha' },
+  { reg: 'AHG 2020', model: 'Toyota Dyna', driver: 'Elias Ngwerume' },
+];
 
 export default function DispatchPage() {
   const { profile } = useAuth();
@@ -53,6 +61,7 @@ export default function DispatchPage() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [formulations, setFormulations] = useState<Formulation[]>([]);
+  const [fleetTrucks, setFleetTrucks] = useState<FleetTruckOption[]>(DEFAULT_FLEET_TRUCKS);
   const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState<Tab>('all');
   const [hubMode, setHubMode] = useState<'dispatches' | 'branch_to_pd' | 'branch_to_deb'>('dispatches');
@@ -237,10 +246,11 @@ export default function DispatchPage() {
 
   useEffect(() => {
     const load = async () => {
-      const [b, w, f] = await Promise.all([
+      const [b, w, f, v] = await Promise.all([
         supabase.from('branches').select('*').eq('is_active', true).order('name'),
         supabase.from('warehouses').select('*').eq('is_active', true).eq('type', 'finished_goods').is('branch_id', null).order('name'),
         supabase.from('formulations').select('*').eq('status', 'active').order('name'),
+        supabase.from('fleet_vehicles').select('registration_number, make_model, assigned_driver_name').order('registration_number'),
       ]);
       if (b.data) setBranches(b.data);
       if (w.data) {
@@ -251,6 +261,22 @@ export default function DispatchPage() {
         }
       }
       if (f.data) setFormulations(f.data);
+      if (v.data && v.data.length > 0) {
+        const byNormReg = new Map<string, FleetTruckOption>();
+        for (const t of DEFAULT_FLEET_TRUCKS) {
+          byNormReg.set(t.reg.replace(/\s+/g, '').toUpperCase(), t);
+        }
+        for (const row of v.data as Array<{ registration_number: string; make_model: string | null; assigned_driver_name: string | null }>) {
+          const reg = String(row.registration_number || '').trim();
+          if (!reg) continue;
+          byNormReg.set(reg.replace(/\s+/g, '').toUpperCase(), {
+            reg,
+            model: String(row.make_model || '').trim(),
+            driver: String(row.assigned_driver_name || '').trim(),
+          });
+        }
+        setFleetTrucks(Array.from(byNormReg.values()));
+      }
     };
     load();
   }, []);
@@ -1579,12 +1605,25 @@ export default function DispatchPage() {
                     type="text"
                     list="truck-list"
                     value={form.vehicle_number}
-                    onChange={(e) => setForm({ ...form, vehicle_number: e.target.value })}
-                    placeholder="e.g. ABG 1234"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const norm = val.replace(/\s+/g, '').toUpperCase();
+                      const match = fleetTrucks.find((t) => t.reg.replace(/\s+/g, '').toUpperCase() === norm);
+                      setForm({
+                        ...form,
+                        vehicle_number: val,
+                        ...(match?.driver ? { driver_name: match.driver } : {}),
+                      });
+                    }}
+                    placeholder="e.g. AGZ1065"
                     className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white"
                   />
                   <datalist id="truck-list">
-                    {FLEET_TRUCKS.map(t => <option key={t} value={t} />)}
+                    {fleetTrucks.map((t) => (
+                      <option key={t.reg} value={t.reg}>
+                        {t.model}{t.driver ? ` — ${t.driver}` : ''}
+                      </option>
+                    ))}
                   </datalist>
                 </div>
 
@@ -1606,11 +1645,13 @@ export default function DispatchPage() {
                     list="driver-list"
                     value={form.driver_name}
                     onChange={(e) => setForm({ ...form, driver_name: e.target.value })}
-                    placeholder="e.g. P. Tembo / S. Mujele"
+                    placeholder="e.g. Tinashe Mutsererwa"
                     className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white"
                   />
                   <datalist id="driver-list">
-                    {FLEET_DRIVERS.map(d => <option key={d} value={d} />)}
+                    {Array.from(new Set(fleetTrucks.map((t) => t.driver).filter(Boolean))).map((d) => (
+                      <option key={d} value={d} />
+                    ))}
                   </datalist>
                 </div>
 
