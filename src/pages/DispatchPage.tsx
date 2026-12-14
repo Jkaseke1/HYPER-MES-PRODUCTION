@@ -812,145 +812,127 @@ export default function DispatchPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-2rem)] lg:h-[calc(100vh-2rem)] flex flex-col bg-slate-50/60 p-1 sm:p-4 md:p-6 lg:overflow-hidden">
+    <div className="min-h-[calc(100vh-2rem)] lg:h-[calc(100vh-2rem)] flex flex-col bg-slate-50/70 p-1 sm:p-4 lg:p-6 lg:overflow-hidden">
       <div className="max-w-[1600px] mx-auto w-full flex flex-col h-full space-y-4">
 
-        {/* CLEAN EXECUTIVE HEADER BANNER */}
+        {/* UNIFIED EXECUTIVE HERO + INLINE KPI STRIP */}
         <div className="shrink-0 space-y-3">
-          <div className="bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 p-4 md:p-5 rounded-2xl text-white shadow-xl relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 relative z-10">
-              <div className="w-11 h-11 bg-emerald-500/20 border border-emerald-500/30 rounded-2xl flex items-center justify-center shadow-lg shrink-0">
-                <Truck className="w-6 h-6 text-emerald-400" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-xl md:text-2xl font-extrabold tracking-tight">Dispatch Logistics & D-Note Hub</h1>
-                  <span className="inline-flex items-center gap-1 bg-emerald-500/20 text-emerald-300 text-[10px] font-bold px-2.5 py-0.5 rounded-full border border-emerald-500/30">
-                    <Sparkles className="w-3 h-3" /> Sage Integrated
-                  </span>
+          <section className="relative overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-[#0a1829] via-[#0d2137] to-[#0b2336] text-white shadow-xl shadow-slate-950/15">
+            <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-teal-500/10 blur-3xl" />
+            <div className="pointer-events-none absolute -left-16 bottom-0 h-44 w-44 rounded-full bg-[#f39200]/10 blur-3xl" />
+
+            <div className="relative flex flex-wrap items-center justify-between gap-4 px-5 py-4 lg:px-6">
+              <div className="flex items-center gap-3.5">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-teal-400/30 bg-teal-500/15 text-teal-300">
+                  <Truck className="h-5 w-5" />
                 </div>
-                <p className="text-slate-300 text-xs mt-0.5">
-                  Manage Fleet, Hired Transporters, Official D-Notes, Branch Receipt & Accounts Invoicing.
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="text-xl font-extrabold tracking-tight text-white">Dispatch &amp; Branch IBT Hub</h1>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-teal-400/40 bg-teal-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
+                      <Sparkles className="h-3 w-3" /> Live Sage WHT
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-300">
+                    D-Note → Finance IBT (`GIT`) → Branch Confirmation → Final IBT · plus Branch → PD Returns &amp; Branch → DEB Recalls.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={fetchOrders}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-white/20"
+                  title="Refresh Dispatches"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Refresh</span>
+                </button>
+                <button
+                  onClick={() => { setHubMode('dispatches'); resetForm(); setEditingOrderId(null); setShowCreate(true); loadCrmOptions(); }}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#f39200] px-4 py-2 text-xs font-extrabold text-white shadow-md shadow-amber-950/30 transition-all hover:bg-[#d98100] active:scale-95"
+                >
+                  <Plus className="h-4 w-4" />
+                  New D-Note / Dispatch
+                </button>
+              </div>
+            </div>
+
+            {/* Inline KPI Strip */}
+            <div className="relative grid grid-cols-2 lg:grid-cols-4 border-t border-white/10 bg-white/[0.03]">
+              <div className="px-5 py-3 border-r border-b lg:border-b-0 border-white/10">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Dispatches</p>
+                <p className="mt-0.5 text-xl font-extrabold tabular-nums text-white">{stats.total.toLocaleString()}</p>
+              </div>
+              <div className="px-5 py-3 lg:border-r border-b lg:border-b-0 border-white/10">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pending D-Notes</p>
+                <p className="mt-0.5 text-xl font-extrabold tabular-nums text-amber-300">{stats.pending.toLocaleString()}</p>
+              </div>
+              <div className="px-5 py-3 border-r border-white/10">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">In Transit (GIT)</p>
+                <p className="mt-0.5 text-xl font-extrabold tabular-nums text-sky-300">{stats.inTransit.toLocaleString()}</p>
+              </div>
+              <div className="px-5 py-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Volume</p>
+                <p className="mt-0.5 text-xl font-extrabold tabular-nums text-emerald-300">
+                  {(stats.totalWeight / 1000).toFixed(2)} <span className="text-xs font-semibold text-emerald-200/80">MT</span>
                 </p>
               </div>
             </div>
+          </section>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={fetchOrders}
-                className="p-2.5 bg-white/10 hover:bg-white/20 border border-white/15 rounded-xl transition-all text-white"
-                title="Refresh Dispatches"
-              >
-                <RefreshCw className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => { resetForm(); setEditingOrderId(null); setShowCreate(true); loadCrmOptions(); }}
-                className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white px-5 py-2.5 rounded-xl font-bold shadow-lg shadow-emerald-500/20 transition-all active:scale-95 text-xs"
-              >
-                <Plus className="w-4 h-4" />
-                New Dispatch Order
-              </button>
+          {/* CLEAN 3-FLOW SWITCHER + TOOLBAR */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs">
+            <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
+              {[
+                { key: 'dispatches' as const, label: 'DEB → Branch (IBT)' },
+                { key: 'branch_to_pd' as const, label: 'Branch → PD Returns' },
+                { key: 'branch_to_deb' as const, label: 'Branch → DEB Recalls' },
+              ].map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => setHubMode(m.key)}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-extrabold transition-all ${
+                    hubMode === m.key
+                      ? 'bg-[#0a1829] text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
+
+            {hubMode === 'dispatches' && (
+              <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+                <div className="flex flex-wrap gap-1">
+                  {TABS.map((t) => (
+                    <button
+                      key={t.key}
+                      onClick={() => setTab(t.key)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                        tab === t.key
+                          ? 'bg-teal-700 text-white'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative w-full sm:w-64">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search DSP #, branch, truck..."
+                    className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 bg-slate-50/70 focus:bg-white"
+                  />
+                </div>
+              </div>
+            )}
           </div>
-
-          {/* 3-FLOW MODE SWITCHER (DEB->Branch IBT | Branch->PD Returns | Branch->DEB Recalls) */}
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm">
-            {[
-              { key: 'dispatches' as const, label: '1. DEB → Branch Dispatches (D-Note · GIT · IBT)' },
-              { key: 'branch_to_pd' as const, label: '2. Branch → PD Returns (Expired / Issues)' },
-              { key: 'branch_to_deb' as const, label: '3. Branch → DEB Recalls (For Invoicing)' },
-            ].map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                onClick={() => setHubMode(m.key)}
-                className={`rounded-xl px-4 py-2 text-xs font-extrabold transition-all ${
-                  hubMode === m.key
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-
-          {hubMode === 'dispatches' && (
-          <>
-          {/* STREAMLINED KPI CARDS */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700 shrink-0">
-                <Truck className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Orders</span>
-                <span className="text-lg font-extrabold text-slate-900">{stats.total.toLocaleString()}</span>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-amber-200 bg-amber-50/20 p-3 shadow-sm flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-amber-700 shrink-0">
-                <Clock className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">Pending Queue</span>
-                <span className="text-lg font-extrabold text-amber-900">{stats.pending.toLocaleString()}</span>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-purple-200 bg-purple-50/20 p-3 shadow-sm flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-purple-100 flex items-center justify-center text-purple-700 shrink-0">
-                <Route className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-purple-700 uppercase tracking-wider block">In-Transit / Road</span>
-                <span className="text-lg font-extrabold text-purple-900">{stats.inTransit.toLocaleString()}</span>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-emerald-200 bg-emerald-50/20 p-3 shadow-sm flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-700 shrink-0">
-                <Scale className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">Delivered Volume</span>
-                <span className="text-lg font-extrabold text-emerald-900">{(stats.totalWeight / 1000).toFixed(2)} <span className="text-xs font-normal text-emerald-600">t</span></span>
-              </div>
-            </div>
-          </div>
-
-          {/* TAB FILTERS & SEARCH TOOLBAR */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-sm">
-            <div className="flex flex-col md:flex-row gap-3 items-start md:items-center justify-between">
-              <div className="flex flex-wrap gap-1 bg-slate-100/80 p-1 rounded-xl">
-                {TABS.map((t) => (
-                  <button
-                    key={t.key}
-                    onClick={() => setTab(t.key)}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                      tab === t.key
-                        ? 'bg-slate-900 text-white shadow'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-              <div className="relative w-full md:w-80">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search dispatch #, D-Note #, driver, truck..."
-                  className="w-full pl-9 pr-4 py-1.5 border border-slate-300 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-slate-50/50"
-                />
-              </div>
-            </div>
-          </div>
-          </>
-          )}
         </div>
 
         {hubMode !== 'dispatches' ? (
@@ -963,240 +945,205 @@ export default function DispatchPage() {
             />
           </div>
         ) : (
-        /* CARD-BASED DISPATCH LIST */
-        <div className="flex-1 overflow-y-auto min-h-0 bg-slate-50 rounded-2xl border border-slate-200 shadow-sm relative">
+        /* CLEAN, SPACIOUS WORLD-CLASS DISPATCH LIST */
+        <div className="flex-1 overflow-y-auto min-h-0 space-y-2.5 pr-0.5">
+          {filtered.map((o) => {
+            const isBranch = o.dispatch_type === 'branch_transfer';
+            const ibtStatus = (o as any).ibt_transit_status || 'not_started';
+            const isBranchConfirmed = o.branch_confirmation_status === 'confirmed';
+            const isAccountsApproved = o.accounts_posting_status === 'approved';
+            const branchName = (o.branches as any)?.name || 'Branch';
 
-          {/* Sticky Column Header */}
-          <div className="sticky top-0 z-10 bg-slate-950 px-5 py-2.5 flex items-center gap-4 shadow-md">
-            <div className="w-1 h-5 rounded-full bg-emerald-400 shrink-0" />
-            <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest w-[160px]">Dispatch Ref</span>
-            <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest w-[160px]">Type & Destination</span>
-            <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest w-[140px]">Logistics & Driver</span>
-            <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest w-[80px]">Weight</span>
-            <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest flex-1">Workflow & Actions</span>
-          </div>
+            // Clean 5-step progress indicator for Branch IBTs
+            const progressSteps = isBranch
+              ? [
+                  { label: 'D-Note', done: true },
+                  { label: 'GIT IBT', done: ibtStatus === 'posted' || isAccountsApproved, active: ibtStatus === 'queued' },
+                  { label: 'Transit', done: ['in_transit', 'delivered'].includes(o.status) || ibtStatus === 'posted' },
+                  { label: 'Branch', done: isBranchConfirmed },
+                  { label: 'Sage', done: isAccountsApproved },
+                ]
+              : [
+                  { label: 'D-Note', done: true },
+                  { label: 'Dispatched', done: ['dispatched', 'in_transit', 'delivered'].includes(o.status) },
+                  { label: 'Delivered', done: o.status === 'delivered' },
+                  { label: 'Invoiced', done: isAccountsApproved },
+                ];
 
-          {/* Card List */}
-          <div className="p-4 space-y-3">
-            {filtered.map((o) => {
-                  const stepInfo = getOrderStep(o);
-                  const isBranchConfirmed = o.branch_confirmation_status === 'confirmed';
-                  const isAccountsApproved = o.accounts_posting_status === 'approved';
-                  const stage = getDispatchStage(o);
-                  const StageIcon = stage.icon;
+            const stripeColor = isAccountsApproved
+              ? 'bg-emerald-500'
+              : isBranchConfirmed
+                ? 'bg-teal-500'
+                : ibtStatus === 'posted' || o.status === 'in_transit'
+                  ? 'bg-sky-500'
+                  : 'bg-amber-500';
 
-                  // Derive accent color per status
-                  const accentClass = isAccountsApproved
-                    ? 'bg-emerald-500'
-                    : o.dispatch_type === 'branch_transfer' && isBranchConfirmed
-                      ? 'bg-teal-400'
-                      : stepInfo.step2Done
-                        ? 'bg-purple-500'
-                        : 'bg-blue-500';
+            return (
+              <div
+                key={o.id}
+                className="group relative flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-2xs transition-all hover:border-slate-300 hover:shadow-md overflow-hidden"
+              >
+                <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${stripeColor}`} />
 
-                  return (
-                    /* ═══════════ DISPATCH CARD ═══════════ */
-                    <div
-                      key={o.id}
-                      className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden"
-                    >
-                      {/* Single Row: Info + Actions */}
-                      <div className="flex items-center gap-0 min-h-[60px]">
-
-                        {/* Colored Status Accent Bar */}
-                        <div className={`w-1 self-stretch shrink-0 ${accentClass}`} />
-
-                        {/* Dispatch Ref */}
-                        <div className="flex items-center gap-3 px-4 py-3 w-[168px] shrink-0">
-                          <div className="w-9 h-9 rounded-xl bg-slate-900 text-emerald-400 flex items-center justify-center font-black font-mono text-xs border border-slate-700 shrink-0">
-                            {o.dispatch_number.split('-').pop()?.slice(0, 3)}
-                          </div>
-                          <div>
-                            <p className="font-extrabold text-slate-900 font-mono text-xs leading-tight">{o.dispatch_number}</p>
-                            <div className="mt-0.5">
-                              {o.physical_dnote_number ? (
-                                <span className="text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded font-mono">D-Note #{o.physical_dnote_number}</span>
-                              ) : (
-                                <span className="text-[9px] text-slate-400">{format(new Date(o.dispatch_date), 'dd MMM yyyy')}</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Divider */}
-                        <div className="w-px bg-slate-100 self-stretch shrink-0" />
-
-                        {/* Type & Destination */}
-                        <div className="flex items-center px-4 py-3 w-[155px] shrink-0">
-                          <div className="space-y-1">
-                            <span className={`inline-block text-[8.5px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
-                              o.dispatch_type === 'customer_direct'
-                                ? 'bg-amber-100 text-amber-900 border border-amber-200'
-                                : 'bg-indigo-100 text-indigo-900 border border-indigo-200'
-                            }`}>
-                              {o.dispatch_type === 'customer_direct' ? 'Customer Direct' : 'Branch Transfer'}
-                            </span>
-                            <p className="font-bold text-slate-800 text-xs leading-tight mt-0.5">
-                              {o.dispatch_type === 'customer_direct'
-                                ? (o.customer_name || 'Direct Customer')
-                                : ((o.branches as any)?.name || '-')}
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Divider */}
-                        <div className="w-px bg-slate-100 self-stretch shrink-0" />
-
-                        {/* Logistics & Driver */}
-                        <div className="flex items-center px-4 py-3 w-[140px] shrink-0">
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-1.5 text-slate-900 font-bold text-xs">
-                              <Truck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <span>{o.vehicle_number || 'Unassigned'}</span>
-                              {o.is_hired_truck && (
-                                <span className="text-[8px] font-extrabold text-amber-800 bg-amber-100 border border-amber-200 px-1 rounded-sm">HIRED</span>
-                              )}
-                            </div>
-                            <div className="text-[10px] text-slate-500 flex items-center gap-1">
-                              <User className="w-3 h-3 text-slate-400 shrink-0" />
-                              <span>{o.driver_name || 'No driver'}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Divider */}
-                        <div className="w-px bg-slate-100 self-stretch shrink-0" />
-
-                        {/* Initiated By */}
-                        <div className="flex items-center px-4 py-3 w-[130px] shrink-0">
-                          <div className="space-y-0.5">
-                            <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Initiated By</p>
-                            <p className="text-xs font-semibold text-slate-800 truncate">{(o as any).creator?.full_name || (o as any).creator?.email || '—'}</p>
-                          </div>
-                        </div>
-
-                        {/* Divider */}
-                        <div className="w-px bg-slate-100 self-stretch shrink-0" />
-
-                        {/* Weight */}
-                        <div className="flex items-center px-4 py-3 w-[90px] shrink-0">
-                          <div>
-                            <p className="font-extrabold text-slate-900 font-mono text-sm leading-tight">{o.total_weight.toLocaleString()}</p>
-                            <p className="text-[9px] text-slate-400 font-medium">{(o.total_weight / 1000).toFixed(2)} t</p>
-                          </div>
-                        </div>
-
-                        {/* Divider */}
-                        <div className="w-px bg-slate-100 self-stretch shrink-0" />
-
-                        {/* ── ACTION BUTTONS (flex-1 fills remaining space) ── */}
-                        <div className="flex items-center justify-between flex-1 px-4 py-3 gap-2">
-
-                          {/* Left: action buttons */}
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-extrabold text-[10px] shrink-0 ${stage.tone}`}>
-                              <StageIcon className="w-3 h-3" /> {stage.label}
-                            </span>
-
-                            <button
-                              onClick={() => openDNoteModal(o)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-[10px] shadow-sm transition-all shrink-0"
-                              title="Official Delivery Note"
-                            >
-                              <FileText className="w-3 h-3 text-amber-400" /> D-Note
-                            </button>
-
-                            {o.dispatch_type === 'branch_transfer' && (() => {
-                              const ibtStatus = (o as any).ibt_transit_status || 'not_started';
-                              return (
-                                <>
-                                  {ibtStatus === 'posted' ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 font-bold text-[10px] shrink-0" title="Stock moved DEB → GIT (Goods In Transit) in Sage">
-                                      <Truck className="w-3 h-3" /> In Transit (GIT)
-                                    </span>
-                                  ) : ibtStatus === 'queued' ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[10px] shrink-0">
-                                      <Clock className="w-3 h-3 animate-spin" /> Posting IBT → GIT
-                                    </span>
-                                  ) : !isAccountsApproved && isFinance ? (
-                                    <button
-                                      type="button"
-                                      disabled={raisingIbtId === o.id}
-                                      onClick={() => void handleRaiseIbtToTransit(o)}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-[10px] shadow-sm active:scale-95 transition-all shrink-0 disabled:opacity-50"
-                                      title="Finance Step 2: Raise IBT to move stock DEB (17) → GIT (Goods In Transit · 14) in Sage"
-                                    >
-                                      <ArrowRight className="w-3 h-3" /> {ibtStatus === 'failed' ? 'Retry IBT → GIT' : 'Raise IBT → Transit'}
-                                    </button>
-                                  ) : null}
-
-                                  {isBranchConfirmed ? (
-                                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[10px] shrink-0">
-                                      <Check className="w-3 h-3" /> Branch Confirmed
-                                    </span>
-                                  ) : ['in_transit', 'dispatched', 'delivered'].includes(o.status) || ibtStatus === 'posted' ? (
-                                    <button
-                                      onClick={() => openBranchConfirmModal(o)}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-[10px] shadow-sm active:scale-95 transition-all shrink-0"
-                                    >
-                                      <Check className="w-3 h-3" /> Confirm Branch Receipt
-                                    </button>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 font-bold text-[10px] shrink-0" title="Available once Finance raises IBT to Transit (GIT)">
-                                      <Clock className="w-3 h-3" /> Awaiting IBT / Transit
-                                    </span>
-                                  )}
-                                </>
-                              );
-                            })()}
-
-                            {isAccountsApproved ? (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 font-bold text-[10px] shrink-0">
-                                <DollarSign className="w-3 h-3" /> Posted to Sage
-                              </span>
-                            ) : (
-                              isFinance ? (
-                                (o.dispatch_type === 'customer_direct' || isBranchConfirmed) && (
-                                  <button
-                                    onClick={() => openAccountsApproveModal(o)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-[10px] shadow-sm active:scale-95 transition-all shrink-0"
-                                  >
-                                    <DollarSign className="w-3 h-3" /> Finance Review & Post
-                                  </button>
-                                )
-                              ) : (
-                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 font-bold text-[10px] shrink-0" title="Finance & Admin access required">
-                                  <Clock className="w-3 h-3" /> Awaiting Finance
-                                </span>
-                              )
-                            )}
-                          </div>
-
-                          {/* Right: View Details */}
-                          <button
-                            onClick={() => openView(o)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10px] transition-colors shrink-0"
-                            title="View full dispatch details & workflow status"
-                          >
-                            <Eye className="w-3 h-3" /> View Details
-                          </button>
-
-                        </div>
-
-                      </div>
+                {/* Left: Ref, Route & Truck */}
+                <div className="flex flex-wrap items-center gap-4 pl-2 min-w-0">
+                  <div className="min-w-[145px]">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-sm font-extrabold text-slate-900">{o.dispatch_number}</span>
+                      {o.physical_dnote_number && (
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                          #{o.physical_dnote_number}
+                        </span>
+                      )}
                     </div>
-                  );
-                })}
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      {format(new Date(o.dispatch_date), 'dd MMM yyyy')}
+                    </p>
+                  </div>
 
-            {/* Empty State */}
-            {!filtered.length && (
-              <div className="flex flex-col items-center justify-center py-20 text-slate-400">
-                <Truck className="w-14 h-14 mb-4 text-slate-300 animate-pulse" />
-                <p className="text-base font-bold text-slate-700">No dispatch orders found</p>
-                <p className="text-xs mt-1 text-slate-400">Try adjusting your tab filter or create a new dispatch order.</p>
+                  <div className="min-w-[175px]">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                        {(o.warehouses as any)?.code || 'DEB'}
+                      </span>
+                      <ArrowRight className="h-3 w-3 text-slate-400" />
+                      <span className="truncate">
+                        {isBranch ? branchName : (o.customer_name || 'Direct Customer')}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
+                      <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                        <Truck className="h-3 w-3 text-slate-400" />
+                        {o.vehicle_number || 'Unassigned'}
+                      </span>
+                      {o.driver_name && <span className="truncate">· {o.driver_name}</span>}
+                    </div>
+                  </div>
+
+                  <div className="min-w-[95px]">
+                    <p className="font-mono text-sm font-extrabold text-slate-900">
+                      {Number(o.total_weight || 0).toLocaleString()} <span className="text-[11px] font-semibold text-slate-400">kg</span>
+                    </p>
+                    <p className="text-[10px] font-semibold text-teal-700">
+                      {(Number(o.total_weight || 0) / 1000).toFixed(2)} MT
+                    </p>
+                  </div>
+                </div>
+
+                {/* Middle: Clean 5-Step Progress Strip */}
+                <div className="flex items-center gap-1 pl-2 lg:pl-0 overflow-x-auto">
+                  {progressSteps.map((s, idx) => (
+                    <div key={s.label} className="flex items-center">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${
+                          s.done
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : s.active
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                              : 'bg-slate-50 text-slate-400 border border-slate-200/80'
+                        }`}
+                      >
+                        {s.done ? <Check className="h-2.5 w-2.5" /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+                        {s.label}
+                      </span>
+                      {idx < progressSteps.length - 1 && (
+                        <div className={`mx-0.5 h-px w-2.5 ${s.done ? 'bg-emerald-300' : 'bg-slate-200'}`} />
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Right: 1 Clear Primary Next Action + Secondary Buttons */}
+                <div className="flex flex-wrap items-center justify-end gap-2 pl-2 lg:pl-0 shrink-0">
+                  {/* Primary Next Step Button */}
+                  {isAccountsApproved ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Posted to Sage
+                    </span>
+                  ) : isBranch ? (
+                    isBranchConfirmed ? (
+                      isFinance ? (
+                        <button
+                          type="button"
+                          onClick={() => openAccountsApproveModal(o)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition-all hover:bg-purple-700 active:scale-95"
+                        >
+                          <DollarSign className="h-3.5 w-3.5" /> Process Final IBT
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">
+                          <Clock className="h-3.5 w-3.5" /> Awaiting Finance IBT
+                        </span>
+                      )
+                    ) : ibtStatus === 'queued' ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Posting GIT...
+                      </span>
+                    ) : ibtStatus === 'posted' || ['in_transit', 'dispatched', 'delivered'].includes(o.status) ? (
+                      <button
+                        type="button"
+                        onClick={() => openBranchConfirmModal(o)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition-all hover:bg-teal-700 active:scale-95"
+                      >
+                        <Check className="h-3.5 w-3.5" /> Confirm Branch Receipt
+                      </button>
+                    ) : isFinance ? (
+                      <button
+                        type="button"
+                        disabled={raisingIbtId === o.id}
+                        onClick={() => void handleRaiseIbtToTransit(o)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition-all hover:bg-sky-700 active:scale-95 disabled:opacity-50"
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" /> {ibtStatus === 'failed' ? 'Retry IBT → GIT' : 'Raise IBT → GIT'}
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600">
+                        <Clock className="h-3.5 w-3.5" /> Take D-Note to Finance
+                      </span>
+                    )
+                  ) : isFinance ? (
+                    <button
+                      type="button"
+                      onClick={() => openAccountsApproveModal(o)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition-all hover:bg-purple-700 active:scale-95"
+                    >
+                      <DollarSign className="h-3.5 w-3.5" /> Finance Review &amp; Post
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">
+                      <Clock className="h-3.5 w-3.5" /> Awaiting Finance
+                    </span>
+                  )}
+
+                  {/* Secondary: D-Note & Details */}
+                  <button
+                    type="button"
+                    onClick={() => openDNoteModal(o)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-900 hover:text-white"
+                    title="Print Official D-Note"
+                  >
+                    <FileText className="h-3.5 w-3.5" /> D-Note
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openView(o)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                    title="View full dispatch details"
+                  >
+                    <Eye className="h-3.5 w-3.5" /> Details
+                  </button>
+                </div>
               </div>
-            )}
-          </div>
+            );
+          })}
+
+          {!filtered.length && (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white py-20 text-slate-400">
+              <Truck className="h-12 w-12 mb-3 text-slate-300" />
+              <p className="text-sm font-extrabold text-slate-700">No dispatch orders found</p>
+              <p className="text-xs mt-1 text-slate-400">Click "New D-Note / Dispatch" to start a branch or customer dispatch.</p>
+            </div>
+          )}
         </div>
         )}
 
