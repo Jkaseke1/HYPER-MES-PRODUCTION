@@ -163,7 +163,6 @@ export function printProductionNoticeWindow(
     const rowsHtml = activeRows
       .map((r) => `
           <tr>
-            <td style="padding:4px 5px;border:1px solid #475569;font-family:monospace;font-size:9.5px;">${r.code}</td>
             <td style="padding:4px 5px;border:1px solid #475569;font-weight:700;font-size:10px;">${getProductionNoticeIngredientLabel(r.name, r.code, r.displayLabel)}</td>
             <td style="padding:4px 5px;border:1px solid #475569;text-align:right;font-family:monospace;font-weight:700;font-size:10px;">${Number(r.baseQty.toFixed(3))}</td>
             ${mixCells}
@@ -175,7 +174,6 @@ export function printProductionNoticeWindow(
       <table>
         <thead>
           <tr>
-            <th style="text-align:left;width:62px;">Code</th>
             <th style="text-align:left;min-width:148px;">INGREDIENT</th>
             <th style="text-align:right;width:54px;">KG</th>
             ${mixHeaders}
@@ -185,13 +183,13 @@ export function printProductionNoticeWindow(
         <tbody>
           ${rowsHtml}
           <tr class="total-row">
-            <td colspan="2">TOTAL</td>
+            <td>TOTAL</td>
             <td style="text-align:right;">${perMixTotal.toFixed(2)}</td>
             ${Array.from({ length: MIXES_PER_PAGE }, () => `<td style="border:1.5px solid #0f172a;"></td>`).join('')}
             <td style="border:1.5px solid #0f172a;background:#ffffff !important;"></td>
           </tr>
           <tr class="batch-row">
-            <td colspan="3" style="text-transform:uppercase;letter-spacing:0.04em;">BATCH COMPLETED (✓) ${totalPages > 1 ? `· MIX ${startIdx + 1}–${endIdx}` : ''}</td>
+            <td colspan="2" style="text-transform:uppercase;letter-spacing:0.04em;">BATCH COMPLETED (✓) ${totalPages > 1 ? `· MIX ${startIdx + 1}–${endIdx}` : ''}</td>
             ${batchCompletedCells}
             <td style="text-align:center;font-size:8.5px;color:#475569;">Tick each mix</td>
           </tr>
