@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Trash2,
   Truck,
   X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import { useAuth } from '../context/AuthContext';
 import { canAccessPath } from '../lib/roleAccess';
 import { bagSizeKg, bagsFromKg } from '../lib/bagUnits';
 import NewBranchReorderModal, {
+  inferBagKg,
   type BranchOption,
   type DebStockEntry,
   type FormulaOption,
@@ -254,6 +256,7 @@ export default function BranchOrderingPage() {
   const navigate = useNavigate();
 
   const role = (profile?.role || '').toLowerCase();
+  const isAdmin = ['admin', 'administrator', 'md', 'managing_director'].includes(role);
   const isHeadOfficeRole = ['admin', 'administrator', 'md', 'managing_director', 'finance', 'accountant', 'production_manager', 'logistics'].includes(role);
   const scopedBranchId: string | null = !isHeadOfficeRole && (profile as any)?.branch_id ? String((profile as any).branch_id) : null;
   const canApproveReorder = ['admin', 'md', 'finance', 'accountant', 'production_manager', 'logistics'].includes(role);
@@ -274,6 +277,11 @@ export default function BranchOrderingPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
+  const [addingDetailLine, setAddingDetailLine] = useState(false);
+  const [detailNewFormulaId, setDetailNewFormulaId] = useState('');
+  const [detailNewBags, setDetailNewBags] = useState('');
+  const [editingLineBags, setEditingLineBags] = useState<Record<string, string>>({});
+  const [mutatingOrder, setMutatingOrder] = useState(false);
 
   const loadAll = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -492,6 +500,110 @@ export default function BranchOrderingPage() {
       return;
     }
     navigate(`/dispatch?fromReorder=${encodeURIComponent(order.id)}`);
+  }
+
+  async function saveOrderItems(order: BranchOrder, nextItems: BranchOrderItem[], successMsg: string) {
+    if (!isAdmin) return;
+    if (nextItems.length === 0) {
+      toast.error('A reorder must keep at least 1 product line (or use Delete Reorder).');
+      return;
+    }
+    setMutatingOrder(true);
+    try {
+      const totalBags = nextItems.reduce((s, i) => s + i.qty_bags, 0);
+      const totalKg = nextItems.reduce((s, i) => s + i.qty_kg, 0);
+      const { error } = await supabase
+        .from('branch_orders')
+        .update({
+          items: nextItems,
+          total_bags: totalBags,
+          total_kg: totalKg,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', order.id);
+      if (error) throw error;
+      toast.success(successMsg);
+      await loadAll(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update reorder lines.');
+    } finally {
+      setMutatingOrder(false);
+    }
+  }
+
+  async function handleAdminAddLine(order: BranchOrder) {
+    const f = formulas.find((x) => x.id === detailNewFormulaId);
+    const bags = Math.round(Number(detailNewBags || 0));
+    if (!f) return toast.error('Select a product to add.');
+    if (!Number.isInteger(bags) || bags <= 0) return toast.error('Enter a positive whole number of bags.');
+    if ((order.items || []).some((i) => i.formulation_id === f.id)) {
+      return toast.error(`${f.name} is already on ${order.order_number}. Edit its quantity instead.`);
+    }
+    const packKg = inferBagKg(f.name, f.sage_code || f.code);
+    const nextItems: BranchOrderItem[] = [
+      ...(order.items || []),
+      {
+        formulation_id: f.id,
+        code: f.sage_code || f.code,
+        name: f.name,
+        bag_size_kg: packKg,
+        qty_bags: bags,
+        qty_kg: bags * packKg,
+      },
+    ];
+    await saveOrderItems(order, nextItems, `Added ${bags} bags of ${f.name} to ${order.order_number}`);
+    setAddingDetailLine(false);
+    setDetailNewFormulaId('');
+    setDetailNewBags('');
+  }
+
+  async function handleAdminEditLineBags(order: BranchOrder, formulationId: string, rawVal: string, minDispatched: number) {
+    const bags = Math.round(Number(rawVal || 0));
+    if (!Number.isInteger(bags) || bags <= 0) {
+      toast.error('Enter a positive whole number of bags.');
+      return;
+    }
+    if (bags < minDispatched) {
+      toast.error(`Cannot set below already dispatched bags (${minDispatched}).`);
+      return;
+    }
+    const cur = (order.items || []).find((i) => i.formulation_id === formulationId);
+    if (!cur || cur.qty_bags === bags) return;
+    const nextItems = (order.items || []).map((i) =>
+      i.formulation_id === formulationId ? { ...i, qty_bags: bags, qty_kg: bags * i.bag_size_kg } : i
+    );
+    await saveOrderItems(order, nextItems, `Updated ${cur.name} to ${bags} bags`);
+  }
+
+  async function handleAdminRemoveLine(order: BranchOrder, formulationId: string, dispatchedBags: number) {
+    if (dispatchedBags > 0) {
+      toast.error('Cannot remove a product that already has dispatched bags.');
+      return;
+    }
+    const cur = (order.items || []).find((i) => i.formulation_id === formulationId);
+    const nextItems = (order.items || []).filter((i) => i.formulation_id !== formulationId);
+    await saveOrderItems(order, nextItems, `Removed ${cur?.name || 'product'} from ${order.order_number}`);
+  }
+
+  async function handleAdminDeleteOrder(order: BranchOrder, linkedCount: number) {
+    if (!isAdmin) return;
+    if (linkedCount > 0) {
+      toast.error('Cannot delete a reorder that already has linked D-Notes.');
+      return;
+    }
+    if (!window.confirm(`Delete branch reorder ${order.order_number} (${order.branch_name})? This cannot be undone.`)) return;
+    setMutatingOrder(true);
+    try {
+      const { error } = await supabase.from('branch_orders').delete().eq('id', order.id);
+      if (error) throw error;
+      toast.success(`Deleted ${order.order_number}`);
+      setDetailOrderId(null);
+      await loadAll(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete reorder.');
+    } finally {
+      setMutatingOrder(false);
+    }
   }
 
   return (
@@ -833,46 +945,168 @@ export default function BranchOrderingPage() {
 
               {/* Product Lines Fulfilment Table */}
               <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
-                <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 flex items-center justify-between">
+                <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
                     Product Lines &amp; Outstanding Quantities
                   </h3>
-                  <span className="font-mono text-xs font-bold text-teal-700">
-                    {detailEntry.fulfilment.outstandingTotal.toLocaleString()} bags outstanding
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-teal-700">
+                      {detailEntry.fulfilment.outstandingTotal.toLocaleString()} bags outstanding
+                    </span>
+                    {isAdmin && detailEntry.order.status !== 'cancelled' && (
+                      <button
+                        type="button"
+                        onClick={() => setAddingDetailLine((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-800"
+                      >
+                        <Plus className="h-3 w-3" /> Add Product
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {isAdmin && addingDetailLine && (
+                  <div className="flex flex-wrap items-center gap-2 border-b border-teal-200 bg-teal-50/60 px-4 py-2.5 text-xs">
+                    <select
+                      value={detailNewFormulaId}
+                      onChange={(e) => setDetailNewFormulaId(e.target.value)}
+                      className="min-w-[240px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
+                    >
+                      <option value="">Select finished product to add...</option>
+                      {formulas
+                        .filter((f) => !(detailEntry.order.items || []).some((i) => i.formulation_id === f.id))
+                        .map((f) => {
+                          const pack = inferBagKg(f.name, f.sage_code || f.code);
+                          const codeKey = String(f.sage_code || f.code || '').trim().toUpperCase();
+                          const entry = debStock[codeKey] || debStock[f.id];
+                          const debB = entry ? bagsFromKg(entry.kg, pack) : null;
+                          return (
+                            <option key={f.id} value={f.id}>
+                              {f.sage_code || f.code} — {f.name}{debB !== null ? ` (DEB: ${debB.toLocaleString()} bags)` : ''}
+                            </option>
+                          );
+                        })}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={detailNewBags}
+                      onChange={(e) => setDetailNewBags(e.target.value)}
+                      placeholder="Bags"
+                      className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={mutatingOrder}
+                      onClick={() => void handleAdminAddLine(detailEntry.order)}
+                      className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+                    >
+                      Add
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAddingDetailLine(false)}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead className="bg-slate-900 text-slate-200 uppercase text-[10px]">
                       <tr>
                         <th className="px-3 py-2.5 text-left">Product</th>
                         <th className="px-3 py-2.5 text-right">Pack</th>
+                        <th className="px-3 py-2.5 text-right">DEB Stock</th>
                         <th className="px-3 py-2.5 text-right">Requested</th>
                         <th className="px-3 py-2.5 text-right">Dispatched</th>
                         <th className="px-3 py-2.5 text-right">Received</th>
                         <th className="px-3 py-2.5 text-right">Damaged</th>
                         <th className="px-3 py-2.5 text-right">Outstanding</th>
+                        {isAdmin && <th className="px-2 py-2.5 text-center w-10"></th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {detailEntry.fulfilment.lines.map((l) => (
-                        <tr key={l.formulation_id} className="hover:bg-slate-50">
-                          <td className="px-3 py-2.5">
-                            <p className="font-bold text-slate-900">{l.name}</p>
-                            <p className="font-mono text-[10px] text-slate-400">{l.code}</p>
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-slate-600">{l.bag_size_kg} kg</td>
-                          <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900">{l.requested_bags}</td>
-                          <td className="px-3 py-2.5 text-right font-mono text-sky-700 font-bold">{l.dispatched_bags}</td>
-                          <td className="px-3 py-2.5 text-right font-mono text-emerald-700 font-bold">{l.received_bags}</td>
-                          <td className="px-3 py-2.5 text-right font-mono text-rose-700 font-bold">{l.damaged_bags}</td>
-                          <td className="px-3 py-2.5 text-right font-mono font-extrabold">
-                            <span className={l.outstanding_bags > 0 ? 'text-amber-700' : 'text-emerald-700'}>
-                              {l.outstanding_bags} bags
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
+                      {detailEntry.fulfilment.lines.map((l) => {
+                        const codeKey = String(l.code || '').trim().toUpperCase();
+                        const stockEntry = debStock[codeKey] || debStock[l.formulation_id];
+                        const debBags = stockEntry ? bagsFromKg(stockEntry.kg, l.bag_size_kg) : null;
+                        const remAfterOrder = debBags !== null ? debBags - l.outstanding_bags : null;
+                        const editKey = `${detailEntry.order.id}:${l.formulation_id}`;
+                        const editVal = editingLineBags[editKey] ?? String(l.requested_bags);
+
+                        return (
+                          <tr key={l.formulation_id} className="hover:bg-slate-50">
+                            <td className="px-3 py-2.5">
+                              <p className="font-bold text-slate-900">{l.name}</p>
+                              <p className="font-mono text-[10px] text-slate-400">{l.code}</p>
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-mono text-slate-600">{l.bag_size_kg} kg</td>
+                            <td className="px-3 py-2.5 text-right font-mono">
+                              {debBags !== null ? (
+                                <div>
+                                  <span className={`font-extrabold ${remAfterOrder !== null && remAfterOrder < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                                    {debBags.toLocaleString()}
+                                  </span>
+                                  <span className="block text-[10px] text-slate-500">
+                                    Rem: <strong className={remAfterOrder !== null && remAfterOrder < 0 ? 'text-rose-600' : 'text-slate-700'}>{remAfterOrder?.toLocaleString()}</strong>
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">N/A</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900">
+                              {isAdmin && detailEntry.order.status !== 'cancelled' ? (
+                                <input
+                                  type="number"
+                                  min={Math.max(1, l.dispatched_bags)}
+                                  step={1}
+                                  disabled={mutatingOrder}
+                                  value={editVal}
+                                  onChange={(e) => setEditingLineBags((prev) => ({ ...prev, [editKey]: e.target.value }))}
+                                  onBlur={() => void handleAdminEditLineBags(detailEntry.order, l.formulation_id, editVal, l.dispatched_bags)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.currentTarget.blur();
+                                    }
+                                  }}
+                                  className="w-16 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs font-extrabold text-slate-900 focus:border-teal-600 focus:outline-none"
+                                  title="Edit requested bags (press Enter or click away to save)"
+                                />
+                              ) : (
+                                l.requested_bags
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-mono text-sky-700 font-bold">{l.dispatched_bags}</td>
+                            <td className="px-3 py-2.5 text-right font-mono text-emerald-700 font-bold">{l.received_bags}</td>
+                            <td className="px-3 py-2.5 text-right font-mono text-rose-700 font-bold">{l.damaged_bags}</td>
+                            <td className="px-3 py-2.5 text-right font-mono font-extrabold">
+                              <span className={l.outstanding_bags > 0 ? 'text-amber-700' : 'text-emerald-700'}>
+                                {l.outstanding_bags} bags
+                              </span>
+                            </td>
+                            {isAdmin && (
+                              <td className="px-2 py-2.5 text-center">
+                                {l.dispatched_bags === 0 && (
+                                  <button
+                                    type="button"
+                                    disabled={mutatingOrder}
+                                    onClick={() => void handleAdminRemoveLine(detailEntry.order, l.formulation_id, l.dispatched_bags)}
+                                    title={`Remove ${l.name}`}
+                                    className="rounded p-1 text-rose-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -929,13 +1163,25 @@ export default function BranchOrderingPage() {
             </div>
 
             <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 bg-white px-5 py-3.5">
-              <button
-                type="button"
-                onClick={() => setDetailOrderId(null)}
-                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
-              >
-                Close
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDetailOrderId(null)}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  Close
+                </button>
+                {isAdmin && detailEntry.fulfilment.activeDispatches.length === 0 && (
+                  <button
+                    type="button"
+                    disabled={mutatingOrder}
+                    onClick={() => void handleAdminDeleteOrder(detailEntry.order, detailEntry.fulfilment.activeDispatches.length)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete Reorder
+                  </button>
+                )}
+              </div>
               <div className="flex items-center gap-2">
                 {detailEntry.order.status === 'requested' && canApproveReorder && (
                   <button
