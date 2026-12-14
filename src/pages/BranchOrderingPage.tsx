@@ -1,25 +1,36 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRight,
   Building2,
+  Calendar,
+  Check,
   CheckCircle2,
   ClipboardList,
-  Factory,
-  Loader2,
-  MapPin,
+  Clock,
+  ExternalLink,
+  Eye,
+  FileText,
   Package,
   Plus,
   RefreshCw,
   Search,
   ShieldCheck,
-  Trash2,
   Truck,
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { bagSizeKg } from '../lib/bagUnits';
+import { canAccessPath } from '../lib/roleAccess';
+import { bagSizeKg, bagsFromKg } from '../lib/bagUnits';
+import NewBranchReorderModal, {
+  type BranchOption,
+  type DebStockEntry,
+  type FormulaOption,
+  type ReorderDraftPayload,
+} from '../components/branch/NewBranchReorderModal';
 
 type OrderStatus =
   | 'requested'
@@ -65,160 +76,329 @@ interface BranchOrder {
   arrived_at: string | null;
 }
 
-interface BranchOption {
+interface LinkedDispatchItem {
   id: string;
-  name: string;
-  sage_warehouse_code: string | null;
+  dispatch_order_id: string;
+  formulation_id: string | null;
+  quantity: number;
+  quantity_bags: number | null;
+  bag_size_kg: number | null;
+  received_qty: number | null;
+  damaged_qty: number | null;
 }
 
-interface FormulaOption {
+interface LinkedDispatch {
   id: string;
+  branch_order_id: string | null;
+  dispatch_number: string;
+  physical_dnote_number: string | null;
+  hfdn_reference: string | null;
+  vehicle_number: string | null;
+  driver_name: string | null;
+  dispatch_date: string;
+  status: string;
+  total_weight: number;
+  ibt_transit_status?: string | null;
+  ibt_transit_reference?: string | null;
+  branch_confirmation_status?: string | null;
+  accounts_posting_status?: string | null;
+  dispatch_items?: LinkedDispatchItem[];
+}
+
+interface LineFulfilment {
+  formulation_id: string;
   code: string;
   name: string;
-  sage_code: string | null;
+  bag_size_kg: number;
+  requested_bags: number;
+  dispatched_bags: number;
+  received_bags: number;
+  damaged_bags: number;
+  outstanding_bags: number;
 }
 
-interface DispatchOption {
-  id: string;
-  dispatch_number: string;
-  vehicle_registration: string | null;
-  driver_name: string | null;
-  status: string;
+function computeOrderFulfilment(order: BranchOrder, linked: LinkedDispatch[]) {
+  const activeDispatches = linked.filter((d) => d.status !== 'cancelled');
+  const lines: LineFulfilment[] = (order.items || []).map((item) => {
+    const packKg = bagSizeKg(item.bag_size_kg, 50);
+    let dispatched = 0;
+    let received = 0;
+    let damaged = 0;
+    let effectiveCommitted = 0;
+
+    for (const d of activeDispatches) {
+      const matching = (d.dispatch_items || []).filter((di) => di.formulation_id === item.formulation_id);
+      for (const di of matching) {
+        const linePack = bagSizeKg(di.bag_size_kg, packKg);
+        const dispBags = Math.round(Number(di.quantity_bags ?? bagsFromKg(Number(di.quantity || 0), linePack)));
+        dispatched += dispBags;
+
+        if (d.branch_confirmation_status === 'confirmed') {
+          const recBags = Math.round(
+            di.received_qty != null ? bagsFromKg(Number(di.received_qty), linePack) : dispBags
+          );
+          const dmgBags = Math.round(
+            di.damaged_qty != null ? bagsFromKg(Number(di.damaged_qty), linePack) : 0
+          );
+          received += recBags;
+          damaged += dmgBags;
+          // Confirmed good receipt counts as fulfilled; short/damaged bags reopen as outstanding
+          effectiveCommitted += Math.max(0, recBags - dmgBags);
+        } else {
+          // Open / in-transit dispatch reserves dispatched bags until receipt is confirmed
+          effectiveCommitted += dispBags;
+        }
+      }
+    }
+
+    const outstanding = Math.max(0, Math.round(item.qty_bags) - effectiveCommitted);
+    return {
+      formulation_id: item.formulation_id,
+      code: item.code,
+      name: item.name,
+      bag_size_kg: packKg,
+      requested_bags: Math.round(item.qty_bags),
+      dispatched_bags: dispatched,
+      received_bags: received,
+      damaged_bags: damaged,
+      outstanding_bags: outstanding,
+    };
+  });
+
+  const requestedTotal = lines.reduce((s, l) => s + l.requested_bags, 0);
+  const dispatchedTotal = lines.reduce((s, l) => s + l.dispatched_bags, 0);
+  const receivedTotal = lines.reduce((s, l) => s + l.received_bags, 0);
+  const damagedTotal = lines.reduce((s, l) => s + l.damaged_bags, 0);
+  const outstandingTotal = lines.reduce((s, l) => s + l.outstanding_bags, 0);
+
+  let label = 'Pending Approval';
+  let tone = 'bg-slate-100 text-slate-700 border-slate-200';
+  if (order.status === 'cancelled') {
+    label = 'Cancelled';
+    tone = 'bg-rose-50 text-rose-700 border-rose-200';
+  } else if (order.status === 'requested') {
+    label = 'Pending Approval';
+    tone = 'bg-amber-50 text-amber-800 border-amber-200';
+  } else if (activeDispatches.length === 0) {
+    label = 'Approved · Ready for D-Note';
+    tone = 'bg-sky-50 text-sky-800 border-sky-200';
+  } else if (outstandingTotal === 0 && activeDispatches.every((d) => d.accounts_posting_status === 'approved')) {
+    label = 'Fulfilled · Posted to Sage';
+    tone = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  } else if (outstandingTotal === 0 && activeDispatches.every((d) => d.branch_confirmation_status === 'confirmed')) {
+    label = 'Received · Awaiting Finance IBT';
+    tone = 'bg-teal-50 text-teal-800 border-teal-200';
+  } else if (outstandingTotal > 0 && activeDispatches.some((d) => d.branch_confirmation_status === 'confirmed')) {
+    label = `Short / Partial · ${outstandingTotal} bags open`;
+    tone = 'bg-amber-100 text-amber-900 border-amber-300';
+  } else if (outstandingTotal > 0) {
+    label = `Partial Dispatch · ${outstandingTotal} bags open`;
+    tone = 'bg-indigo-50 text-indigo-800 border-indigo-200';
+  } else {
+    label = 'In Transit / Dispatched';
+    tone = 'bg-sky-50 text-sky-800 border-sky-200';
+  }
+
+  return {
+    lines,
+    activeDispatches,
+    requestedTotal,
+    dispatchedTotal,
+    receivedTotal,
+    damagedTotal,
+    outstandingTotal,
+    label,
+    tone,
+  };
 }
 
-const STAGES: { key: OrderStatus; label: string }[] = [
-  { key: 'requested', label: 'Requested' },
-  { key: 'approved', label: 'Approved' },
-  { key: 'allocated_fg', label: 'FG / Production' },
-  { key: 'dispatched', label: 'Dispatched' },
-  { key: 'in_transit', label: 'In Transit' },
-  { key: 'arrived_branch', label: 'At Branch' },
-];
+function renderDispatchSteps(d: LinkedDispatch) {
+  const ibtPosted = d.ibt_transit_status === 'posted';
+  const ibtQueued = d.ibt_transit_status === 'queued';
+  const branchConfirmed = d.branch_confirmation_status === 'confirmed';
+  const sagePosted = d.accounts_posting_status === 'approved';
 
-const STATUS_STYLE: Record<OrderStatus, string> = {
-  requested: 'bg-slate-100 text-slate-700 border-slate-200',
-  approved: 'bg-sky-50 text-sky-700 border-sky-200',
-  allocated_fg: 'bg-teal-50 text-teal-700 border-teal-200',
-  in_production: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  dispatched: 'bg-amber-50 text-amber-800 border-amber-200',
-  in_transit: 'bg-violet-50 text-violet-700 border-violet-200',
-  arrived_branch: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  cancelled: 'bg-rose-50 text-rose-700 border-rose-200',
-};
+  const steps = [
+    { label: 'D-Note', done: true, active: false },
+    { label: 'GIT IBT', done: ibtPosted || sagePosted, active: ibtQueued },
+    { label: 'Transit', done: ['in_transit', 'delivered'].includes(d.status) || ibtPosted, active: false },
+    { label: 'Branch', done: branchConfirmed, active: false },
+    { label: 'Sage', done: sagePosted, active: false },
+  ];
 
-function stageIndex(status: OrderStatus) {
-  if (status === 'in_production') return 2;
-  const idx = STAGES.findIndex((s) => s.key === status);
-  return idx >= 0 ? idx : 0;
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {steps.map((s, idx) => (
+        <div key={s.label} className="flex items-center">
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${
+              s.done
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : s.active
+                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                  : 'bg-slate-50 text-slate-400 border border-slate-200/80'
+            }`}
+          >
+            {s.done ? <Check className="h-2.5 w-2.5" /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+            {s.label}
+          </span>
+          {idx < steps.length - 1 && <div className={`mx-0.5 h-px w-2 ${s.done ? 'bg-emerald-300' : 'bg-slate-200'}`} />}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export default function BranchOrderingPage() {
   const { user, profile } = useAuth();
+  const navigate = useNavigate();
+
+  const role = (profile?.role || '').toLowerCase();
+  const isHeadOfficeRole = ['admin', 'administrator', 'md', 'managing_director', 'finance', 'accountant', 'production_manager', 'logistics'].includes(role);
+  const scopedBranchId: string | null = !isHeadOfficeRole && (profile as any)?.branch_id ? String((profile as any).branch_id) : null;
+  const canApproveReorder = ['admin', 'md', 'finance', 'accountant', 'production_manager', 'logistics'].includes(role);
+  const canCreateDNote = canAccessPath(profile?.role, '/dispatch', profile);
+
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState<BranchOrder[]>([]);
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [formulas, setFormulas] = useState<FormulaOption[]>([]);
-  const [debStockBags, setDebStockBags] = useState<Record<string, number>>({});
-  const [dispatches, setDispatches] = useState<DispatchOption[]>([]);
-  const [tab, setTab] = useState<'all' | 'pending' | 'production' | 'transit' | 'arrived'>('all');
+  const [debStock, setDebStock] = useState<Record<string, DebStockEntry>>({});
+  const [linkedDispatches, setLinkedDispatches] = useState<LinkedDispatch[]>([]);
+
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'open_dispatch' | 'in_transit' | 'fulfilled'>('all');
+  const [branchFilter, setBranchFilter] = useState<string>('all');
+  const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+
   const [showCreate, setShowCreate] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
 
-  // Dispatch / Arrival modal state
-  const [dispatchModalOrder, setDispatchModalOrder] = useState<BranchOrder | null>(null);
-  const [dispatchForm, setDispatchForm] = useState({ dispatch_order_id: '', dispatch_number: '', vehicle_reg: '', driver_name: '' });
-  const [arrivalModalOrder, setArrivalModalOrder] = useState<BranchOrder | null>(null);
-  const [receivedByName, setReceivedByName] = useState('');
-
-  // Create form state
-  const [newOrder, setNewOrder] = useState({
-    branch_id: '',
-    priority: 'normal' as 'normal' | 'urgent' | 'critical',
-    needed_by_date: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
-    notes: '',
-    items: [{ formulation_id: '', qty_bags: 100 }],
-  });
-
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const [ordersRes, branchesRes, formulasRes, fgRes, dispRes] = await Promise.all([
       supabase.from('branch_orders').select('*').order('requested_at', { ascending: false }).limit(200),
       supabase.from('branches').select('id, name, sage_warehouse_code').eq('is_active', true).order('name'),
       supabase.from('formulations').select('id, code, name, sage_code').eq('status', 'active').order('name'),
-      supabase.from('sage_stock_balances').select('formulation_id, quantity').eq('warehouse_id', 17).not('formulation_id', 'is', null),
-      supabase.from('dispatch_orders').select('id, dispatch_number, vehicle_registration, driver_name, status').order('created_at', { ascending: false }).limit(50),
+      supabase
+        .from('sage_stock_balances')
+        .select('formulation_id, quantity, last_synced_at')
+        .eq('warehouse_id', 17)
+        .not('formulation_id', 'is', null),
+      supabase
+        .from('dispatch_orders')
+        .select(
+          'id, branch_order_id, dispatch_number, physical_dnote_number, hfdn_reference, vehicle_number, driver_name, dispatch_date, status, total_weight, ibt_transit_status, ibt_transit_reference, branch_confirmation_status, accounts_posting_status, dispatch_items(id, dispatch_order_id, formulation_id, quantity, quantity_bags, bag_size_kg, received_qty, damaged_qty)'
+        )
+        .eq('dispatch_type', 'branch_transfer')
+        .order('created_at', { ascending: false })
+        .limit(200),
     ]);
 
     if (!ordersRes.error && ordersRes.data) setOrders(ordersRes.data as BranchOrder[]);
     if (!branchesRes.error && branchesRes.data) setBranches(branchesRes.data as BranchOption[]);
     if (!formulasRes.error && formulasRes.data) setFormulas(formulasRes.data as FormulaOption[]);
-    if (!dispRes.error && dispRes.data) setDispatches(dispRes.data as DispatchOption[]);
+    if (!dispRes.error && dispRes.data) setLinkedDispatches(dispRes.data as LinkedDispatch[]);
+
     if (!fgRes.error && fgRes.data) {
-      const map: Record<string, number> = {};
+      const map: Record<string, DebStockEntry> = {};
       for (const r of fgRes.data as any[]) {
-        if (r.formulation_id) map[r.formulation_id] = (map[r.formulation_id] || 0) + Number(r.quantity || 0);
+        if (!r.formulation_id) continue;
+        const prev = map[r.formulation_id];
+        const kg = (prev?.kg || 0) + Number(r.quantity || 0);
+        const synced =
+          !prev?.lastSyncedAt || (r.last_synced_at && r.last_synced_at > prev.lastSyncedAt)
+            ? r.last_synced_at
+            : prev.lastSyncedAt;
+        map[r.formulation_id] = { kg, lastSyncedAt: synced || null };
       }
-      setDebStockBags(map);
+      setDebStock(map);
     }
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, []);
 
   useEffect(() => {
     void loadAll();
+    const channel = supabase
+      .channel('branch-ordering-live-sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'branch_orders' }, () => void loadAll(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dispatch_orders' }, () => void loadAll(true))
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [loadAll]);
 
+  const dispatchesByOrder = useMemo(() => {
+    const map = new Map<string, LinkedDispatch[]>();
+    for (const o of orders) {
+      const matches = linkedDispatches.filter(
+        (d) => d.branch_order_id === o.id || (o.dispatch_order_id && d.id === o.dispatch_order_id)
+      );
+      map.set(o.id, matches);
+    }
+    return map;
+  }, [orders, linkedDispatches]);
+
+  const enrichedOrders = useMemo(
+    () =>
+      orders.map((order) => {
+        const linked = dispatchesByOrder.get(order.id) || [];
+        const fulfilment = computeOrderFulfilment(order, linked);
+        return { order, fulfilment };
+      }),
+    [orders, dispatchesByOrder]
+  );
+
   const stats = useMemo(() => {
-    const active = orders.filter((o) => o.status !== 'cancelled');
-    return {
-      pending: active.filter((o) => o.status === 'requested' || o.status === 'approved').length,
-      production: active.filter((o) => o.status === 'allocated_fg' || o.status === 'in_production').length,
-      transit: active.filter((o) => o.status === 'dispatched' || o.status === 'in_transit').length,
-      arrived: active.filter((o) => o.status === 'arrived_branch').length,
-    };
-  }, [orders]);
+    let pending = 0;
+    let readyForDNote = 0;
+    let inTransit = 0;
+    let fulfilled = 0;
+    for (const { order, fulfilment } of enrichedOrders) {
+      if (order.status === 'cancelled') continue;
+      if (order.status === 'requested') pending += 1;
+      else if (fulfilment.outstandingTotal > 0) readyForDNote += 1;
+      else if (fulfilment.activeDispatches.every((d) => d.accounts_posting_status === 'approved')) fulfilled += 1;
+      else inTransit += 1;
+    }
+    return { pending, readyForDNote, inTransit, fulfilled };
+  }, [enrichedOrders]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return orders.filter((o) => {
-      if (tab === 'pending' && !['requested', 'approved'].includes(o.status)) return false;
-      if (tab === 'production' && !['allocated_fg', 'in_production'].includes(o.status)) return false;
-      if (tab === 'transit' && !['dispatched', 'in_transit'].includes(o.status)) return false;
-      if (tab === 'arrived' && o.status !== 'arrived_branch') return false;
+    return enrichedOrders.filter(({ order, fulfilment }) => {
+      if (scopedBranchId && order.branch_id !== scopedBranchId) return false;
+      if (branchFilter !== 'all' && order.branch_id !== branchFilter) return false;
+      if (priorityFilter !== 'all' && order.priority !== priorityFilter) return false;
+      if (statusFilter === 'pending' && order.status !== 'requested') return false;
+      if (statusFilter === 'open_dispatch' && (order.status === 'requested' || order.status === 'cancelled' || fulfilment.outstandingTotal <= 0)) return false;
+      if (statusFilter === 'in_transit' && (fulfilment.activeDispatches.length === 0 || fulfilment.activeDispatches.every((d) => d.accounts_posting_status === 'approved'))) return false;
+      if (statusFilter === 'fulfilled' && !(fulfilment.outstandingTotal === 0 && fulfilment.activeDispatches.length > 0 && fulfilment.activeDispatches.every((d) => d.accounts_posting_status === 'approved'))) return false;
+
       if (!q) return true;
       return (
-        o.order_number.toLowerCase().includes(q) ||
-        o.branch_name.toLowerCase().includes(q) ||
-        o.branch_code.toLowerCase().includes(q) ||
-        (o.dispatch_number || '').toLowerCase().includes(q) ||
-        (o.items || []).some((i) => i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q))
+        order.order_number.toLowerCase().includes(q) ||
+        order.branch_name.toLowerCase().includes(q) ||
+        order.branch_code.toLowerCase().includes(q) ||
+        fulfilment.activeDispatches.some((d) => d.dispatch_number.toLowerCase().includes(q) || (d.ibt_transit_reference || '').toLowerCase().includes(q)) ||
+        (order.items || []).some((i) => i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q))
       );
     });
-  }, [orders, tab, search]);
+  }, [enrichedOrders, branchFilter, priorityFilter, statusFilter, search]);
 
-  async function submitNewOrder(e: FormEvent) {
-    e.preventDefault();
-    const branch = branches.find((b) => b.id === newOrder.branch_id);
-    if (!branch) return toast.error('Select a branch');
+  const detailEntry = useMemo(
+    () => enrichedOrders.find((e) => e.order.id === detailOrderId) || null,
+    [enrichedOrders, detailOrderId]
+  );
 
-    const resolvedItems: BranchOrderItem[] = [];
-    for (const row of newOrder.items) {
-      const f = formulas.find((x) => x.id === row.formulation_id);
-      const bags = Math.round(Number(row.qty_bags || 0));
-      if (!f || bags <= 0) continue;
-      const match = String(f.name || '').match(/(\d+)\s*kg/i) || String(f.sage_code || f.code || '').match(/(\d+)$/);
-      const bagKg = match ? bagSizeKg(match[1], 50) : 50;
-      resolvedItems.push({
-        formulation_id: f.id,
-        code: f.sage_code || f.code,
-        name: f.name,
-        bag_size_kg: bagKg,
-        qty_bags: bags,
-        qty_kg: bags * bagKg,
-      });
+  async function handleCreateReorder(payload: ReorderDraftPayload): Promise<boolean> {
+    const branch = branches.find((b) => b.id === payload.branch_id);
+    if (!branch) {
+      toast.error('Select a valid destination branch.');
+      return false;
     }
-    if (!resolvedItems.length) return toast.error('Add at least one finished product with bag quantity > 0');
-
     setSaving(true);
     try {
       const year = new Date().getFullYear();
@@ -236,8 +416,8 @@ export default function BranchOrderingPage() {
         if (Number.isFinite(parsed)) nextNum = parsed + 1;
       }
       const orderNumber = `BO-${year}-${String(nextNum).padStart(4, '0')}`;
-      const totalBags = resolvedItems.reduce((s, i) => s + i.qty_bags, 0);
-      const totalKg = resolvedItems.reduce((s, i) => s + i.qty_kg, 0);
+      const totalBags = payload.items.reduce((s, i) => s + i.qty_bags, 0);
+      const totalKg = payload.items.reduce((s, i) => s + i.qty_kg, 0);
 
       const { error } = await supabase.from('branch_orders').insert({
         order_number: orderNumber,
@@ -246,296 +426,334 @@ export default function BranchOrderingPage() {
         branch_name: branch.name,
         requested_by: user?.id || null,
         requested_by_name: profile?.full_name || user?.email?.split('@')[0] || 'Branch User',
-        priority: newOrder.priority,
-        needed_by_date: newOrder.needed_by_date || null,
+        priority: payload.priority,
+        needed_by_date: payload.needed_by_date || null,
         status: 'requested',
-        items: resolvedItems,
+        items: payload.items,
         total_bags: totalBags,
         total_kg: totalKg,
-        notes: newOrder.notes.trim() || null,
+        notes: payload.notes || null,
       });
-
       if (error) throw error;
-      toast.success(`Created Branch Order ${orderNumber} (${totalBags} bags · ${totalKg.toLocaleString()} kg)`);
-      setShowCreate(false);
-      setNewOrder({
-        branch_id: '',
-        priority: 'normal',
-        needed_by_date: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
-        notes: '',
-        items: [{ formulation_id: '', qty_bags: 100 }],
-      });
-      await loadAll();
+      toast.success(`Created Branch Reorder ${orderNumber} (${totalBags.toLocaleString()} bags · ${totalKg.toLocaleString()} kg)`);
+      await loadAll(true);
+      return true;
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to create branch order');
+      toast.error(err?.message || 'Failed to create branch reorder');
+      return false;
     } finally {
       setSaving(false);
     }
   }
 
-  async function updateStatus(order: BranchOrder, nextStatus: OrderStatus) {
-    const patch: Record<string, any> = { status: nextStatus, updated_at: new Date().toISOString() };
-    if (nextStatus === 'approved') patch.approved_at = new Date().toISOString();
-    const { error } = await supabase.from('branch_orders').update(patch).eq('id', order.id);
-    if (error) return toast.error(error.message);
-    toast.success(`${order.order_number} → ${nextStatus.replace('_', ' ')}`);
-    await loadAll();
-  }
-
-  async function submitDispatchLink(e: FormEvent) {
-    e.preventDefault();
-    if (!dispatchModalOrder) return;
-    setSaving(true);
-    const linked = dispatches.find((d) => d.id === dispatchForm.dispatch_order_id);
+  async function approveReorder(order: BranchOrder) {
+    if (!canApproveReorder) {
+      toast.error('You do not have permission to approve branch reorders.');
+      return;
+    }
     const { error } = await supabase
       .from('branch_orders')
       .update({
-        status: 'dispatched',
-        dispatch_order_id: linked?.id || null,
-        dispatch_number: linked?.dispatch_number || dispatchForm.dispatch_number.trim() || null,
-        vehicle_reg: linked?.vehicle_registration || dispatchForm.vehicle_reg.trim() || null,
-        driver_name: linked?.driver_name || dispatchForm.driver_name.trim() || null,
-        dispatched_at: new Date().toISOString(),
+        status: 'approved',
+        approved_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
-      .eq('id', dispatchModalOrder.id);
-    setSaving(false);
+      .eq('id', order.id)
+      .eq('status', 'requested');
     if (error) return toast.error(error.message);
-    toast.success(`${dispatchModalOrder.order_number} marked Dispatched`);
-    setDispatchModalOrder(null);
-    await loadAll();
+    toast.success(`${order.order_number} approved — ready to Create D-Note`);
+    await loadAll(true);
   }
 
-  async function confirmArrival(e: FormEvent) {
-    e.preventDefault();
-    if (!arrivalModalOrder) return;
-    setSaving(true);
-    const { error } = await supabase
-      .from('branch_orders')
-      .update({
-        status: 'arrived_branch',
-        arrived_at: new Date().toISOString(),
-        received_by_name: receivedByName.trim() || profile?.full_name || 'Branch Receiver',
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', arrivalModalOrder.id);
-    setSaving(false);
-    if (error) return toast.error(error.message);
-    toast.success(`${arrivalModalOrder.order_number} confirmed arrived at ${arrivalModalOrder.branch_name}!`);
-    setArrivalModalOrder(null);
-    setReceivedByName('');
-    await loadAll();
+  function openCreateDNoteForOrder(order: BranchOrder) {
+    if (!canCreateDNote) {
+      toast.error('You do not have dispatch permission to create a D-Note.');
+      return;
+    }
+    navigate(`/dispatch?fromReorder=${encodeURIComponent(order.id)}`);
   }
 
   return (
-    <div className="space-y-5 p-1 sm:p-4 lg:p-6 max-w-[1600px] mx-auto">
-      {/* Navy & Teal Command Hero */}
+    <div className="space-y-4 p-1 sm:p-4 lg:p-6 max-w-[1600px] mx-auto">
+      {/* Executive Navy Hero */}
       <section className="relative overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-[#0a1829] via-[#0d2137] to-[#0b2336] text-white shadow-xl shadow-slate-950/15">
         <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-teal-500/10 blur-3xl" />
-        <div className="relative flex flex-wrap items-start justify-between gap-4 px-5 py-5 lg:px-6">
+        <div className="pointer-events-none absolute -left-16 bottom-0 h-44 w-44 rounded-full bg-[#f39200]/10 blur-3xl" />
+
+        <div className="relative flex flex-wrap items-center justify-between gap-4 px-5 py-4 lg:px-6">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="border border-amber-400/50 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-200">
+              <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
                 Branch Replenishment
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
-                <ShieldCheck className="h-3 w-3" /> End-to-End Branch Tracking
+              <span className="inline-flex items-center gap-1 rounded-full border border-teal-400/30 bg-teal-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
+                <ShieldCheck className="h-3 w-3" /> Linked to Live Dispatch &amp; Sage IBT
               </span>
             </div>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white">Branch Ordering &amp; Delivery Tracking</h1>
-            <p className="mt-1 max-w-2xl text-xs sm:text-sm text-slate-300">
-              Reorder finished feeds by branch, check live DEB stock, track production &amp; dispatch, and confirm arrival at branch.
+            <h1 className="mt-1.5 text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+              Branch Ordering &amp; Delivery Tracking
+            </h1>
+            <p className="mt-0.5 max-w-2xl text-xs text-slate-300">
+              Submit branch feed reorders, hand approved orders directly into D-Notes, and track live D-Note → GIT IBT → Transit → Branch → Sage progress.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void loadAll()}
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-60"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
             <button
               type="button"
               onClick={() => setShowCreate(true)}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#f39200] px-4 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#d98100] shadow-sm"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-4 py-2 text-xs font-extrabold text-white shadow-md shadow-amber-950/30 hover:bg-[#d98100]"
             >
               <Plus className="h-4 w-4" /> New Branch Reorder
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-white/10 bg-white/[0.03]">
-          <div className="px-5 py-3.5 border-r border-b lg:border-b-0 border-white/10">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pending / Approved</p>
-            <p className="mt-1 text-2xl font-extrabold tabular-nums text-amber-300">{stats.pending}</p>
+        <div className="relative grid grid-cols-2 lg:grid-cols-4 border-t border-white/10 bg-white/[0.03]">
+          <div className="px-5 py-3 border-r border-b lg:border-b-0 border-white/10">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pending Approval</p>
+            <p className="mt-0.5 text-xl font-extrabold tabular-nums text-amber-300">{stats.pending}</p>
           </div>
-          <div className="px-5 py-3.5 lg:border-r border-b lg:border-b-0 border-white/10">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">FG / In Production</p>
-            <p className="mt-1 text-2xl font-extrabold tabular-nums text-sky-300">{stats.production}</p>
+          <div className="px-5 py-3 lg:border-r border-b lg:border-b-0 border-white/10">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Open for D-Note</p>
+            <p className="mt-0.5 text-xl font-extrabold tabular-nums text-sky-300">{stats.readyForDNote}</p>
           </div>
-          <div className="px-5 py-3.5 border-r border-white/10">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Dispatched / In Transit</p>
-            <p className="mt-1 text-2xl font-extrabold tabular-nums text-teal-300">{stats.transit}</p>
+          <div className="px-5 py-3 border-r border-white/10">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">In Transit / Confirming</p>
+            <p className="mt-0.5 text-xl font-extrabold tabular-nums text-teal-300">{stats.inTransit}</p>
           </div>
-          <div className="px-5 py-3.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Arrived at Branch</p>
-            <p className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-300">{stats.arrived}</p>
+          <div className="px-5 py-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Fulfilled in Sage</p>
+            <p className="mt-0.5 text-xl font-extrabold tabular-nums text-emerald-300">{stats.fulfilled}</p>
           </div>
         </div>
       </section>
 
-      {/* Filter Tabs & Search */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200/80 bg-slate-100/80 p-1.5">
+      {/* Filter & Search Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
           {[
             { k: 'all', l: `All (${orders.length})` },
             { k: 'pending', l: `Pending (${stats.pending})` },
-            { k: 'production', l: `FG / Production (${stats.production})` },
-            { k: 'transit', l: `In Transit (${stats.transit})` },
-            { k: 'arrived', l: `At Branch (${stats.arrived})` },
+            { k: 'open_dispatch', l: `Open for D-Note (${stats.readyForDNote})` },
+            { k: 'in_transit', l: `In Transit (${stats.inTransit})` },
+            { k: 'fulfilled', l: `Fulfilled (${stats.fulfilled})` },
           ].map((t) => (
             <button
               key={t.k}
               type="button"
-              onClick={() => setTab(t.k as any)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${tab === t.k ? 'bg-[#0c1b2a] text-white shadow-2xs' : 'text-slate-600 hover:bg-white'}`}
+              onClick={() => setStatusFilter(t.k as any)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                statusFilter === t.k ? 'bg-[#0a1829] text-white shadow-2xs' : 'text-slate-600 hover:bg-white'
+              }`}
             >
               {t.l}
             </button>
           ))}
         </div>
 
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search BO#, branch, product, D-note..."
-            className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-teal-600"
-          />
+        <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+          {!scopedBranchId && (
+            <select
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-teal-600 focus:bg-white focus:outline-none"
+            >
+              <option value="all">All Branches</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+            className="rounded-xl border border-slate-300 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-teal-600 focus:bg-white focus:outline-none"
+          >
+            <option value="all">All Priorities</option>
+            <option value="critical">Critical</option>
+            <option value="urgent">Urgent</option>
+            <option value="normal">Normal</option>
+          </select>
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search BO#, branch, SKU, DSP#..."
+              className="w-full rounded-xl border border-slate-300 bg-slate-50/70 pl-8 pr-3 py-1.5 text-xs font-medium outline-none focus:border-teal-600 focus:bg-white"
+            />
+          </div>
         </div>
       </div>
 
-      {/* Orders List with 6-Stage Visual Tracker */}
+      {/* Reorder Queue */}
       <div className="space-y-3">
         {filtered.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
             <ClipboardList className="mx-auto h-10 w-10 text-slate-300" />
-            <p className="mt-3 text-sm font-bold text-slate-700">No branch orders in this view</p>
+            <p className="mt-3 text-sm font-extrabold text-slate-700">No branch reorders match your filter</p>
             <p className="mt-1 text-xs text-slate-500">Click <strong>New Branch Reorder</strong> to request finished feed for a branch.</p>
           </div>
         ) : (
-          filtered.map((order) => {
-            const curStage = stageIndex(order.status);
+          filtered.map(({ order, fulfilment }) => {
+            const latestDispatch = fulfilment.activeDispatches[0] || null;
+
             return (
-              <div key={order.id} className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
+              <div
+                key={order.id}
+                className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition-all hover:border-slate-300 hover:shadow-sm space-y-3"
+              >
+                {/* Top Summary Row */}
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-base font-extrabold text-slate-900">{order.order_number}</span>
-                      <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${STATUS_STYLE[order.status]}`}>
-                        {order.status.replace('_', ' ')}
+                      <button
+                        type="button"
+                        onClick={() => setDetailOrderId(order.id)}
+                        className="font-mono text-base font-extrabold text-[#0a1829] hover:text-teal-700 hover:underline"
+                      >
+                        {order.order_number}
+                      </button>
+                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${fulfilment.tone}`}>
+                        {fulfilment.label}
                       </span>
                       {order.priority !== 'normal' && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-700">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                            order.priority === 'critical'
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
                           <AlertTriangle className="h-3 w-3" /> {order.priority}
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-                      <Building2 className="h-4 w-4 text-teal-600" />
-                      {order.branch_name} ({order.branch_code})
-                      <span className="text-slate-300">·</span>
-                      <span className="font-mono font-bold text-teal-700">{order.total_bags.toLocaleString()} bags ({order.total_kg.toLocaleString()} kg)</span>
-                    </p>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Requested by {order.requested_by_name || 'Branch'} on {new Date(order.requested_at).toLocaleDateString()}
-                      {order.needed_by_date && ` · Needed by ${order.needed_by_date}`}
-                      {order.dispatch_number && ` · Dispatch: ${order.dispatch_number}`}
-                      {order.vehicle_reg && ` · Truck: ${order.vehicle_reg}`}
-                      {order.received_by_name && ` · Received by: ${order.received_by_name}`}
-                    </p>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                      <span className="inline-flex items-center gap-1 font-bold text-slate-900">
+                        <Building2 className="h-3.5 w-3.5 text-teal-600" />
+                        {order.branch_name} ({order.branch_code})
+                      </span>
+                      <span className="font-mono font-bold text-teal-700">
+                        {fulfilment.requestedTotal.toLocaleString()} bags ({order.total_kg.toLocaleString()} kg)
+                      </span>
+                      {fulfilment.dispatchedTotal > 0 && (
+                        <span className="font-mono text-[11px] text-slate-500">
+                          Dispatched: <strong>{fulfilment.dispatchedTotal}</strong> · Open:{' '}
+                          <strong className={fulfilment.outstandingTotal > 0 ? 'text-amber-700' : 'text-emerald-700'}>
+                            {fulfilment.outstandingTotal}
+                          </strong>
+                        </span>
+                      )}
+                      {order.needed_by_date && (
+                        <span className="inline-flex items-center gap-1 text-slate-500">
+                          <Calendar className="h-3 w-3" /> Needed {order.needed_by_date}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
-                  {/* Stage Action Buttons */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {order.status === 'requested' && (
-                      <button type="button" onClick={() => void updateStatus(order, 'approved')} className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-sky-700">
-                        Approve
-                      </button>
-                    )}
-                    {(order.status === 'approved' || order.status === 'requested') && (
-                      <>
-                        <button type="button" onClick={() => void updateStatus(order, 'allocated_fg')} className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-700">
-                          Allocate FG
-                        </button>
-                        <button type="button" onClick={() => void updateStatus(order, 'in_production')} className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
-                          <Factory className="inline h-3.5 w-3.5 mr-1" /> Queue Production
-                        </button>
-                      </>
-                    )}
-                    {['approved', 'allocated_fg', 'in_production'].includes(order.status) && (
+                  {/* Next Action for Signed-In User */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {order.status === 'requested' && canApproveReorder && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setDispatchModalOrder(order);
-                          setDispatchForm({ dispatch_order_id: '', dispatch_number: '', vehicle_reg: '', driver_name: '' });
-                        }}
-                        className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
+                        onClick={() => void approveReorder(order)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-sky-700"
                       >
-                        <Truck className="inline h-3.5 w-3.5 mr-1" /> Dispatch
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Approve Reorder
                       </button>
                     )}
-                    {order.status === 'dispatched' && (
-                      <button type="button" onClick={() => void updateStatus(order, 'in_transit')} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-700">
-                        Mark In Transit
-                      </button>
-                    )}
-                    {['dispatched', 'in_transit'].includes(order.status) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setArrivalModalOrder(order);
-                          setReceivedByName('');
-                        }}
-                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+
+                    {order.status !== 'requested' &&
+                      order.status !== 'cancelled' &&
+                      fulfilment.outstandingTotal > 0 &&
+                      canCreateDNote && (
+                        <button
+                          type="button"
+                          onClick={() => openCreateDNoteForOrder(order)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#d98100]"
+                        >
+                          <Truck className="h-3.5 w-3.5" />
+                          {fulfilment.activeDispatches.length > 0
+                            ? `Create D-Note (${fulfilment.outstandingTotal} open)`
+                            : 'Create D-Note'}
+                        </button>
+                      )}
+
+                    {latestDispatch && (
+                      <Link
+                        to={`/dispatch?dispatchId=${encodeURIComponent(latestDispatch.id)}`}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800 hover:bg-teal-100"
                       >
-                        <MapPin className="inline h-3.5 w-3.5 mr-1" /> Confirm At Branch
-                      </button>
+                        <ExternalLink className="h-3.5 w-3.5" /> Open in Dispatch
+                      </Link>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => setDetailOrderId(order.id)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> Details
+                    </button>
                   </div>
                 </div>
 
-                {/* 6-Stage Progress Pipeline */}
-                {order.status !== 'cancelled' && (
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 pt-1">
-                    {STAGES.map((st, idx) => {
-                      const done = idx <= curStage;
-                      return (
-                        <div
-                          key={st.key}
-                          className={`rounded-lg border px-2.5 py-1.5 text-center text-[11px] font-bold ${
-                            done ? 'border-teal-500 bg-teal-50 text-teal-800' : 'border-slate-200 bg-slate-50 text-slate-400'
-                          }`}
-                        >
-                          {done && <CheckCircle2 className="inline h-3 w-3 mr-1 text-teal-600" />}
-                          {st.key === 'allocated_fg' && order.status === 'in_production' ? 'In Production' : st.label}
+                {/* Live Linked Dispatch Progress Bar(s) */}
+                {fulfilment.activeDispatches.length > 0 && (
+                  <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+                    {fulfilment.activeDispatches.map((d) => (
+                      <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            to={`/dispatch?dispatchId=${encodeURIComponent(d.id)}`}
+                            className="inline-flex items-center gap-1 font-mono font-extrabold text-slate-900 hover:text-teal-700 hover:underline"
+                          >
+                            <FileText className="h-3.5 w-3.5 text-teal-600" />
+                            {d.dispatch_number}
+                          </Link>
+                          {d.ibt_transit_reference && (
+                            <span className="rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-800">
+                              {d.ibt_transit_reference}
+                            </span>
+                          )}
+                          <span className="text-[11px] text-slate-500">
+                            {d.vehicle_number || 'Truck TBD'} {d.driver_name ? `· ${d.driver_name}` : ''}
+                          </span>
                         </div>
-                      );
-                    })}
+                        {renderDispatchSteps(d)}
+                      </div>
+                    ))}
                   </div>
                 )}
 
-                {/* Order Items */}
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {(order.items || []).map((item, idx) => (
-                    <span key={idx} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs">
-                      <Package className="h-3.5 w-3.5 text-slate-400" />
-                      <strong className="text-slate-800">{item.name}</strong>
-                      <span className="font-mono text-teal-700 font-bold">{item.qty_bags} bags</span>
-                      <span className="text-slate-400">({item.qty_kg.toLocaleString()} kg)</span>
+                {/* Compact Product Pills */}
+                <div className="flex flex-wrap gap-1.5">
+                  {fulfilment.lines.map((line) => (
+                    <span
+                      key={line.formulation_id}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px]"
+                    >
+                      <Package className="h-3 w-3 text-slate-400" />
+                      <strong className="text-slate-800">{line.name}</strong>
+                      <span className="font-mono font-bold text-teal-700">{line.requested_bags} bags</span>
+                      {line.outstanding_bags > 0 && line.dispatched_bags > 0 && (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800">
+                          {line.outstanding_bags} open
+                        </span>
+                      )}
                     </span>
                   ))}
                 </div>
@@ -545,250 +763,191 @@ export default function BranchOrderingPage() {
         )}
       </div>
 
-      {/* Create Branch Reorder Modal */}
-      {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs" onClick={() => setShowCreate(false)}>
-          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-6 py-4 text-white">
+      {/* Reorder Detail Modal (Product Lines, Partial Shipments & Linked D-Notes) */}
+      {detailEntry && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/65 sm:p-4 backdrop-blur-xs"
+          onClick={() => setDetailOrderId(null)}
+        >
+          <div
+            className="flex h-[95dvh] w-full flex-col overflow-hidden bg-white sm:h-auto sm:max-h-[90vh] sm:max-w-4xl sm:rounded-2xl sm:border sm:border-slate-700 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex shrink-0 items-center justify-between border-b-2 border-[#f39200] bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-5 py-4 text-white">
               <div>
-                <h2 className="text-lg font-extrabold">New Branch Reorder</h2>
-                <p className="text-xs text-slate-300">Request finished feed from Production / DEB Dispatch</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-lg font-extrabold">{detailEntry.order.order_number}</span>
+                  <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${detailEntry.fulfilment.tone}`}>
+                    {detailEntry.fulfilment.label}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-300">
+                  {detailEntry.order.branch_name} ({detailEntry.order.branch_code}) · Requested by{' '}
+                  {detailEntry.order.requested_by_name || 'Branch'} on{' '}
+                  {new Date(detailEntry.order.requested_at).toLocaleDateString()}
+                  {detailEntry.order.needed_by_date ? ` · Needed by ${detailEntry.order.needed_by_date}` : ''}
+                </p>
               </div>
-              <button type="button" onClick={() => setShowCreate(false)} className="rounded-lg bg-white/10 p-1.5 hover:bg-rose-500/80">
+              <button
+                type="button"
+                onClick={() => setDetailOrderId(null)}
+                className="rounded-lg bg-white/10 p-2 text-slate-200 hover:bg-rose-500/80 hover:text-white"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={submitNewOrder} className="flex-1 overflow-y-auto p-6 space-y-4">
-              <div className="grid gap-4 sm:grid-cols-3">
-                <label className="block text-xs font-semibold text-slate-600 sm:col-span-1">
-                  Branch *
-                  <select
-                    required
-                    value={newOrder.branch_id}
-                    onChange={(e) => setNewOrder({ ...newOrder, branch_id: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
-                  >
-                    <option value="">Select branch...</option>
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name} ({b.sage_warehouse_code || 'BR'})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-xs font-semibold text-slate-600">
-                  Priority
-                  <select
-                    value={newOrder.priority}
-                    onChange={(e) => setNewOrder({ ...newOrder, priority: e.target.value as any })}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
-                  >
-                    <option value="normal">Normal</option>
-                    <option value="urgent">Urgent</option>
-                    <option value="critical">Critical (Out of Stock)</option>
-                  </select>
-                </label>
-                <label className="block text-xs font-semibold text-slate-600">
-                  Needed By
-                  <input
-                    type="date"
-                    value={newOrder.needed_by_date}
-                    onChange={(e) => setNewOrder({ ...newOrder, needed_by_date: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
-                  />
-                </label>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-slate-50/70">
+              {detailEntry.order.notes && (
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700">
+                  <strong className="text-slate-900">Notes / Sundries:</strong> {detailEntry.order.notes}
+                </div>
+              )}
+
+              {/* Product Lines Fulfilment Table */}
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+                <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 flex items-center justify-between">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                    Product Lines &amp; Outstanding Quantities
+                  </h3>
+                  <span className="font-mono text-xs font-bold text-teal-700">
+                    {detailEntry.fulfilment.outstandingTotal.toLocaleString()} bags outstanding
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-900 text-slate-200 uppercase text-[10px]">
+                      <tr>
+                        <th className="px-3 py-2.5 text-left">Product</th>
+                        <th className="px-3 py-2.5 text-right">Pack</th>
+                        <th className="px-3 py-2.5 text-right">Requested</th>
+                        <th className="px-3 py-2.5 text-right">Dispatched</th>
+                        <th className="px-3 py-2.5 text-right">Received</th>
+                        <th className="px-3 py-2.5 text-right">Damaged</th>
+                        <th className="px-3 py-2.5 text-right">Outstanding</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {detailEntry.fulfilment.lines.map((l) => (
+                        <tr key={l.formulation_id} className="hover:bg-slate-50">
+                          <td className="px-3 py-2.5">
+                            <p className="font-bold text-slate-900">{l.name}</p>
+                            <p className="font-mono text-[10px] text-slate-400">{l.code}</p>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-slate-600">{l.bag_size_kg} kg</td>
+                          <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900">{l.requested_bags}</td>
+                          <td className="px-3 py-2.5 text-right font-mono text-sky-700 font-bold">{l.dispatched_bags}</td>
+                          <td className="px-3 py-2.5 text-right font-mono text-emerald-700 font-bold">{l.received_bags}</td>
+                          <td className="px-3 py-2.5 text-right font-mono text-rose-700 font-bold">{l.damaged_bags}</td>
+                          <td className="px-3 py-2.5 text-right font-mono font-extrabold">
+                            <span className={l.outstanding_bags > 0 ? 'text-amber-700' : 'text-emerald-700'}>
+                              {l.outstanding_bags} bags
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Finished Goods Requested</span>
+              {/* Linked Dispatch Documents */}
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+                <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 flex items-center justify-between">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                    Linked Dispatch Documents (D-Notes &amp; Live Sage IBT Progress)
+                  </h3>
+                  <span className="text-xs font-bold text-slate-500">
+                    {detailEntry.fulfilment.activeDispatches.length} document(s)
+                  </span>
+                </div>
+                {detailEntry.fulfilment.activeDispatches.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-400">
+                    <Clock className="mx-auto mb-1.5 h-6 w-6 text-slate-300" />
+                    No D-Notes created yet for this reorder.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {detailEntry.fulfilment.activeDispatches.map((d) => (
+                      <div key={d.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-sm font-extrabold text-slate-900">{d.dispatch_number}</span>
+                            {d.ibt_transit_reference && (
+                              <span className="rounded bg-sky-50 border border-sky-200 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-800">
+                                {d.ibt_transit_reference}
+                              </span>
+                            )}
+                            <span className="text-xs text-slate-500">
+                              {d.dispatch_date} · {Number(d.total_weight || 0).toLocaleString()} kg
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500">
+                            Truck: <strong>{d.vehicle_number || 'Unassigned'}</strong> · Driver:{' '}
+                            <strong>{d.driver_name || '—'}</strong>
+                          </p>
+                          <div className="pt-1">{renderDispatchSteps(d)}</div>
+                        </div>
+                        <Link
+                          to={`/dispatch?dispatchId=${encodeURIComponent(d.id)}`}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0a1829] px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                        >
+                          Open in Dispatch Orders <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 bg-white px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setDetailOrderId(null)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+              >
+                Close
+              </button>
+              <div className="flex items-center gap-2">
+                {detailEntry.order.status === 'requested' && canApproveReorder && (
                   <button
                     type="button"
-                    onClick={() => setNewOrder({ ...newOrder, items: [...newOrder.items, { formulation_id: '', qty_bags: 50 }] })}
-                    className="text-xs font-bold text-teal-700 hover:underline"
+                    onClick={() => void approveReorder(detailEntry.order)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-sky-700"
                   >
-                    + Add Product
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Approve Reorder
                   </button>
-                </div>
-                {newOrder.items.map((item, idx) => {
-                  const availBags = item.formulation_id ? debStockBags[item.formulation_id] || 0 : null;
-                  return (
-                    <div key={idx} className="grid grid-cols-[1fr_110px_36px] items-center gap-2">
-                      <select
-                        required
-                        value={item.formulation_id}
-                        onChange={(e) => {
-                          const next = [...newOrder.items];
-                          next[idx] = { ...next[idx], formulation_id: e.target.value };
-                          setNewOrder({ ...newOrder, items: next });
-                        }}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                      >
-                        <option value="">Select finished feed...</option>
-                        {formulas.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.name} ({f.sage_code || f.code}) {debStockBags[f.id] ? `· DEB: ${debStockBags[f.id]} bags` : ''}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="number"
-                        min={1}
-                        required
-                        value={item.qty_bags}
-                        onChange={(e) => {
-                          const next = [...newOrder.items];
-                          next[idx] = { ...next[idx], qty_bags: Number(e.target.value) || 0 };
-                          setNewOrder({ ...newOrder, items: next });
-                        }}
-                        placeholder="Bags"
-                        className="rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm font-bold text-right"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (newOrder.items.length === 1) return;
-                          setNewOrder({ ...newOrder, items: newOrder.items.filter((_, i) => i !== idx) });
-                        }}
-                        className="p-2 text-slate-400 hover:text-rose-600"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                      {availBags !== null && (
-                        <p className="col-span-3 text-[11px] text-slate-500">
-                          DEB Dispatch stock available: <strong className={availBags >= item.qty_bags ? 'text-emerald-700' : 'text-amber-700'}>{availBags} bags</strong>
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
+                )}
+                {detailEntry.order.status !== 'requested' &&
+                  detailEntry.order.status !== 'cancelled' &&
+                  detailEntry.fulfilment.outstandingTotal > 0 &&
+                  canCreateDNote && (
+                    <button
+                      type="button"
+                      onClick={() => openCreateDNoteForOrder(detailEntry.order)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#d98100]"
+                    >
+                      <Truck className="h-3.5 w-3.5" /> Create D-Note ({detailEntry.fulfilment.outstandingTotal} open bags)
+                    </button>
+                  )}
               </div>
-
-              <label className="block text-xs font-semibold text-slate-600">
-                Notes
-                <input
-                  value={newOrder.notes}
-                  onChange={(e) => setNewOrder({ ...newOrder, notes: e.target.value })}
-                  placeholder="Truck route, customer urgency, or branch remarks..."
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                />
-              </label>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowCreate(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700">
-                  Cancel
-                </button>
-                <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-[#f39200] px-4 py-2 text-xs font-bold text-white hover:bg-[#d98100] disabled:opacity-60">
-                  {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Submit Branch Reorder
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Dispatch Modal */}
-      {dispatchModalOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs" onClick={() => setDispatchModalOrder(null)}>
-          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-800 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="bg-gradient-to-r from-[#0a1829] to-[#0b2336] px-6 py-4 text-white">
-              <h3 className="text-base font-extrabold">Dispatch {dispatchModalOrder.order_number}</h3>
-              <p className="text-xs text-slate-300">{dispatchModalOrder.branch_name}</p>
             </div>
-            <form onSubmit={submitDispatchLink} className="p-6 space-y-3">
-              <label className="block text-xs font-semibold text-slate-600">
-                Link Existing Dispatch Order (optional)
-                <select
-                  value={dispatchForm.dispatch_order_id}
-                  onChange={(e) => setDispatchForm({ ...dispatchForm, dispatch_order_id: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                >
-                  <option value="">Manual truck / D-Note entry...</option>
-                  {dispatches.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.dispatch_number} {d.vehicle_registration ? `· ${d.vehicle_registration}` : ''} ({d.status})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {!dispatchForm.dispatch_order_id && (
-                <>
-                  <label className="block text-xs font-semibold text-slate-600">
-                    Dispatch / D-Note #
-                    <input
-                      value={dispatchForm.dispatch_number}
-                      onChange={(e) => setDispatchForm({ ...dispatchForm, dispatch_number: e.target.value })}
-                      placeholder="e.g. DN36995"
-                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                    />
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="block text-xs font-semibold text-slate-600">
-                      Vehicle Reg
-                      <input
-                        value={dispatchForm.vehicle_reg}
-                        onChange={(e) => setDispatchForm({ ...dispatchForm, vehicle_reg: e.target.value })}
-                        placeholder="ABG 1234"
-                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                      />
-                    </label>
-                    <label className="block text-xs font-semibold text-slate-600">
-                      Driver
-                      <input
-                        value={dispatchForm.driver_name}
-                        onChange={(e) => setDispatchForm({ ...dispatchForm, driver_name: e.target.value })}
-                        placeholder="Driver name"
-                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                      />
-                    </label>
-                  </div>
-                </>
-              )}
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setDispatchModalOrder(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700">
-                  Cancel
-                </button>
-                <button type="submit" disabled={saving} className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-white hover:bg-amber-600">
-                  Confirm Dispatched
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
 
-      {/* Arrival Confirmation Modal */}
-      {arrivalModalOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs" onClick={() => setArrivalModalOrder(null)}>
-          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-800 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="bg-gradient-to-r from-[#0a1829] to-[#0b2336] px-6 py-4 text-white">
-              <h3 className="text-base font-extrabold">Confirm Arrival at {arrivalModalOrder.branch_name}</h3>
-              <p className="text-xs text-slate-300">{arrivalModalOrder.order_number} · {arrivalModalOrder.total_bags} bags</p>
-            </div>
-            <form onSubmit={confirmArrival} className="p-6 space-y-4">
-              <label className="block text-xs font-semibold text-slate-600">
-                Received By (Branch Manager / Clerk) *
-                <input
-                  required
-                  value={receivedByName}
-                  onChange={(e) => setReceivedByName(e.target.value)}
-                  placeholder="Full name of receiver at branch"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                />
-              </label>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setArrivalModalOrder(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700">
-                  Cancel
-                </button>
-                <button type="submit" disabled={saving} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700">
-                  Confirm At Branch
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Rebuilt New Branch Reorder Modal */}
+      <NewBranchReorderModal
+        open={showCreate}
+        onClose={() => setShowCreate(false)}
+        branches={scopedBranchId ? branches.filter((b) => b.id === scopedBranchId) : branches}
+        lockedBranchId={scopedBranchId}
+        formulas={formulas}
+        debStock={debStock}
+        saving={saving}
+        onSubmit={handleCreateReorder}
+      />
     </div>
   );
 }

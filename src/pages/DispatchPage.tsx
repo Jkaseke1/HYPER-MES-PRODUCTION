@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Plus, Search, Eye, Truck, MapPin, Package, AlertTriangle, FileText, X, Scale,
   Warehouse as WarehouseIcon, Calendar, User, Route, Clock, CheckCircle2, Box, ArrowRight,
@@ -52,9 +53,17 @@ export default function DispatchPage() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [formulations, setFormulations] = useState<Formulation[]>([]);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState<Tab>('all');
   const [hubMode, setHubMode] = useState<'dispatches' | 'branch_to_pd' | 'branch_to_deb'>('dispatches');
   const [raisingIbtId, setRaisingIbtId] = useState<string | null>(null);
+  const [linkedBranchOrder, setLinkedBranchOrder] = useState<{
+    id: string;
+    order_number: string;
+    branch_id: string | null;
+    branch_name: string;
+    items: Array<{ formulation_id: string; qty_bags: number; bag_size_kg: number }>;
+  } | null>(null);
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [viewOrder, setViewOrder] = useState<DispatchOrder | null>(null);
@@ -269,6 +278,127 @@ export default function DispatchPage() {
     }
   };
 
+  // Compute live remaining open bags per formulation for a branch reorder
+  const computeRemainingBagsForReorder = async (reorderId: string, reorderItems: Array<{ formulation_id: string; qty_bags: number; bag_size_kg: number }>) => {
+    const { data: existingDispatches } = await supabase
+      .from('dispatch_orders')
+      .select('id, status, branch_confirmation_status, dispatch_items(formulation_id, quantity, quantity_bags, bag_size_kg, received_qty, damaged_qty)')
+      .eq('branch_order_id', reorderId)
+      .neq('status', 'cancelled');
+
+    const committedByFormulation = new Map<string, number>();
+    for (const d of (existingDispatches as any[]) || []) {
+      for (const di of d.dispatch_items || []) {
+        if (!di.formulation_id) continue;
+        const pack = bagSizeKg(di.bag_size_kg, 50);
+        const dispBags = Math.round(Number(di.quantity_bags ?? bagsFromKg(Number(di.quantity || 0), pack)));
+        let eff = dispBags;
+        if (d.branch_confirmation_status === 'confirmed') {
+          const rec = Math.round(di.received_qty != null ? bagsFromKg(Number(di.received_qty), pack) : dispBags);
+          const dmg = Math.round(di.damaged_qty != null ? bagsFromKg(Number(di.damaged_qty), pack) : 0);
+          eff = Math.max(0, rec - dmg);
+        }
+        committedByFormulation.set(di.formulation_id, (committedByFormulation.get(di.formulation_id) || 0) + eff);
+      }
+    }
+
+    const remainingMap = new Map<string, number>();
+    for (const it of reorderItems) {
+      const committed = committedByFormulation.get(it.formulation_id) || 0;
+      remainingMap.set(it.formulation_id, Math.max(0, Math.round(it.qty_bags) - committed));
+    }
+    return remainingMap;
+  };
+
+  // Handle handoff from Branch Ordering (?fromReorder=<id>) and deep-link (?dispatchId=<id>)
+  useEffect(() => {
+    const fromReorderId = searchParams.get('fromReorder');
+    const dispatchId = searchParams.get('dispatchId');
+    if (!fromReorderId && !dispatchId) return;
+
+    const clearParams = () => {
+      const next = new URLSearchParams(searchParams);
+      next.delete('fromReorder');
+      next.delete('dispatchId');
+      setSearchParams(next, { replace: true });
+    };
+
+    if (dispatchId && orders.length > 0) {
+      const target = orders.find((o) => o.id === dispatchId);
+      if (target) {
+        setHubMode('dispatches');
+        void openView(target);
+        clearParams();
+      }
+      return;
+    }
+
+    if (fromReorderId && warehouses.length > 0) {
+      void (async () => {
+        const { data: reorder, error } = await supabase
+          .from('branch_orders')
+          .select('*')
+          .eq('id', fromReorderId)
+          .maybeSingle();
+        if (error || !reorder) {
+          toast.error('Could not load the selected branch reorder.');
+          clearParams();
+          return;
+        }
+        if (reorder.status === 'requested' || reorder.status === 'cancelled') {
+          toast.error(`Reorder ${reorder.order_number} must be approved before creating a D-Note.`);
+          clearParams();
+          return;
+        }
+        const rawItems = (reorder.items || []) as Array<{ formulation_id: string; qty_bags: number; bag_size_kg: number }>;
+        const remainingMap = await computeRemainingBagsForReorder(reorder.id, rawItems);
+        const prefillItems: DispatchDraftItem[] = rawItems
+          .map((it) => {
+            const openBags = remainingMap.get(it.formulation_id) || 0;
+            if (openBags <= 0) return null;
+            const size = bagSizeKg(it.bag_size_kg, 50);
+            return {
+              formulation_id: it.formulation_id,
+              batch_number: '',
+              quantity_bags: openBags,
+              bag_size_kg: size,
+              quantity: kgFromBags(openBags, size),
+              unit: 'kg',
+            };
+          })
+          .filter(Boolean) as DispatchDraftItem[];
+
+        if (prefillItems.length === 0) {
+          toast.error(`Reorder ${reorder.order_number} has no remaining open bags to dispatch.`);
+          clearParams();
+          return;
+        }
+
+        const debWh = warehouses.find((w) => w.code === 'DEB') || warehouses.find((w) => w.code === 'DSP');
+        setHubMode('dispatches');
+        setEditingOrderId(null);
+        setLinkedBranchOrder({
+          id: reorder.id,
+          order_number: reorder.order_number,
+          branch_id: reorder.branch_id,
+          branch_name: reorder.branch_name,
+          items: rawItems,
+        });
+        setForm({
+          ...initForm,
+          dispatch_type: 'branch_transfer',
+          branch_id: reorder.branch_id || '',
+          warehouse_id: debWh?.id || form.warehouse_id,
+          order_number: reorder.order_number,
+          delivery_notes: reorder.notes || '',
+        });
+        setItems(prefillItems);
+        setShowCreate(true);
+        clearParams();
+      })();
+    }
+  }, [searchParams, warehouses.length, orders.length]);
+
   const totalWeight = items
     .filter((item) => item.formulation_id && Number(item.quantity) > 0)
     .reduce((sum, item) => sum + Number(item.quantity || 0), 0);
@@ -328,35 +458,67 @@ export default function DispatchPage() {
         toast.success('Dispatch order updated!');
       } else {
         const generatedNumber = await generateDispatchNumber();
-        const crmFields = form.dispatch_type === 'customer_direct' && crmLink.customerId
-          ? { crm_customer_id: crmLink.customerId, ...(crmLink.opportunityId ? { crm_opportunity_id: crmLink.opportunityId } : {}) }
-          : {};
-        const { data, error } = await supabase.from('dispatch_orders').insert({ 
-          ...form, 
-          ...crmFields,
-          branch_id: form.dispatch_type === 'branch_transfer' ? form.branch_id : null,
-          dispatch_number: generatedNumber, 
-          status: 'pending', 
-          total_weight: totalWeight, 
-          total_value: 0,
-          prepared_by: profile?.id || null,
-        }).select().single();
-        if (!error && data) {
-          const rows = dispatchItems.map((i) => ({ dispatch_order_id: data.id, formulation_id: i.formulation_id, batch_number: i.batch_number, quantity: i.quantity, quantity_bags: i.quantity_bags, bag_size_kg: i.bag_size_kg, unit: 'kg', unit_price: 0, line_total: 0 }));
-          if (rows.length) await supabase.from('dispatch_items').insert(rows);
-          if ('crm_customer_id' in crmFields) {
-            const deal = crmWonDeals.find((d) => d.id === crmLink.opportunityId);
-            await supabase.from('crm_activities').insert({
-              customer_id: crmLink.customerId,
-              activity_type: 'note',
-              subject: `Dispatch ${generatedNumber} created${deal ? ` for won deal "${deal.title}"` : ''}`,
-              completed_at: new Date().toISOString(),
-              created_by: profile?.id || null,
-            });
+        if (linkedBranchOrder) {
+          const { error: rpcErr } = await supabase.rpc('create_dispatch_from_branch_reorder', {
+            p_branch_order_id: linkedBranchOrder.id,
+            p_dispatch_number: generatedNumber,
+            p_warehouse_id: form.warehouse_id,
+            p_dispatch_date: form.dispatch_date,
+            p_vehicle_number: form.vehicle_number || null,
+            p_driver_name: form.driver_name || null,
+            p_driver_phone: form.driver_phone || null,
+            p_is_hired_truck: form.is_hired_truck,
+            p_transporter_name: form.transporter_name || null,
+            p_trailer_number: form.trailer_number || null,
+            p_physical_dnote_number: form.physical_dnote_number || null,
+            p_hfdn_reference: form.hfdn_reference || null,
+            p_order_number: form.order_number || linkedBranchOrder.order_number,
+            p_vat_number: form.vat_number || null,
+            p_delivery_notes: form.delivery_notes || null,
+            p_prepared_by: profile?.id || null,
+            p_lines: dispatchItems.map((i) => ({
+              formulation_id: i.formulation_id,
+              batch_number: i.batch_number || null,
+              quantity: i.quantity,
+              quantity_bags: i.quantity_bags,
+              bag_size_kg: i.bag_size_kg,
+            })),
+          });
+          if (rpcErr) throw rpcErr;
+          setLinkedBranchOrder(null);
+          toast.success(`Created D-Note ${generatedNumber} linked to ${linkedBranchOrder.order_number}!`);
+        } else {
+          const crmFields = form.dispatch_type === 'customer_direct' && crmLink.customerId
+            ? { crm_customer_id: crmLink.customerId, ...(crmLink.opportunityId ? { crm_opportunity_id: crmLink.opportunityId } : {}) }
+            : {};
+          const { data, error } = await supabase.from('dispatch_orders').insert({
+            ...form,
+            ...crmFields,
+            branch_id: form.dispatch_type === 'branch_transfer' ? form.branch_id : null,
+            branch_order_id: null,
+            dispatch_number: generatedNumber,
+            status: 'pending',
+            total_weight: totalWeight,
+            total_value: 0,
+            prepared_by: profile?.id || null,
+          }).select().single();
+          if (!error && data) {
+            const rows = dispatchItems.map((i) => ({ dispatch_order_id: data.id, formulation_id: i.formulation_id, batch_number: i.batch_number, quantity: i.quantity, quantity_bags: i.quantity_bags, bag_size_kg: i.bag_size_kg, unit: 'kg', unit_price: 0, line_total: 0 }));
+            if (rows.length) await supabase.from('dispatch_items').insert(rows);
+            if ('crm_customer_id' in crmFields) {
+              const deal = crmWonDeals.find((d) => d.id === crmLink.opportunityId);
+              await supabase.from('crm_activities').insert({
+                customer_id: crmLink.customerId,
+                activity_type: 'note',
+                subject: `Dispatch ${generatedNumber} created${deal ? ` for won deal "${deal.title}"` : ''}`,
+                completed_at: new Date().toISOString(),
+                created_by: profile?.id || null,
+              });
+            }
+            toast.success('Dispatch order created & D-Note generated!');
           }
-          toast.success('Dispatch order created & D-Note generated!');
+          if (error) throw error;
         }
-        if (error) throw error;
       }
     } catch (error: any) {
       console.error('Error saving dispatch order:', error);
@@ -613,6 +775,19 @@ export default function DispatchPage() {
           .eq('id', branchConfirmOrder.id);
       }
 
+      // Persist per-line received_qty and damaged_qty so partial/short receipts accurately reopen outstanding bags on linked branch reorders
+      await Promise.all(
+        branchConfirmItems.map((item) =>
+          supabase
+            .from('dispatch_items')
+            .update({
+              received_qty: item.received_qty,
+              damaged_qty: item.damaged_qty,
+            } as any)
+            .eq('id', item.id)
+        )
+      );
+
       const { error } = await supabase.rpc('confirm_branch_dispatch_receipt', {
         p_dispatch_id: branchConfirmOrder.id,
         p_confirmation_notes: formattedNotes,
@@ -853,7 +1028,7 @@ export default function DispatchPage() {
                   <span className="hidden sm:inline">Refresh</span>
                 </button>
                 <button
-                  onClick={() => { setHubMode('dispatches'); resetForm(); setEditingOrderId(null); setShowCreate(true); loadCrmOptions(); }}
+                  onClick={() => { setHubMode('dispatches'); setLinkedBranchOrder(null); resetForm(); setEditingOrderId(null); setShowCreate(true); loadCrmOptions(); }}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#f39200] px-4 py-2 text-xs font-extrabold text-white shadow-md shadow-amber-950/30 transition-all hover:bg-[#d98100] active:scale-95"
                 >
                   <Plus className="h-4 w-4" />
@@ -1154,7 +1329,7 @@ export default function DispatchPage() {
       </div>
 
       {/* CREATE / EDIT DISPATCH MODAL */}
-      <Dialog open={showCreate} onOpenChange={setShowCreate}>
+      <Dialog open={showCreate} onOpenChange={(v) => { setShowCreate(v); if (!v) setLinkedBranchOrder(null); }}>
         <DialogContent className="max-w-5xl w-[98vw] h-[92vh] max-h-[92vh] p-0 sm:!max-w-5xl flex flex-col border-0 shadow-2xl rounded-3xl overflow-hidden [&>button.absolute]:hidden">
           
           {/* Header Banner */}
@@ -1181,6 +1356,25 @@ export default function DispatchPage() {
           </div>
 
           <div className="flex-1 overflow-y-auto px-6 py-6 bg-slate-50/80 space-y-5">
+            {linkedBranchOrder && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-300 bg-teal-50 px-4 py-3 text-xs text-teal-900">
+                <div>
+                  <p className="font-extrabold">
+                    Linked to Approved Branch Reorder {linkedBranchOrder.order_number} ({linkedBranchOrder.branch_name})
+                  </p>
+                  <p className="mt-0.5 text-teal-700">
+                    Outstanding quantities are prefilled below. Select the truck &amp; driver, adjust quantities for partial shipments if needed, and save to generate the linked D-Note.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLinkedBranchOrder(null)}
+                  className="rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+                >
+                  Unlink
+                </button>
+              </div>
+            )}
             
             {/* DISPATCH DESTINATION TYPE SELECTOR */}
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
