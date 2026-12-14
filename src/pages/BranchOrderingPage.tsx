@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
-  ExternalLink,
   Eye,
   FileText,
   Package,
@@ -21,6 +20,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
+import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -257,6 +257,7 @@ export default function BranchOrderingPage() {
 
   const role = (profile?.role || '').toLowerCase();
   const isAdmin = ['admin', 'administrator', 'md', 'managing_director'].includes(role);
+  const canDeleteOrder = ['admin', 'administrator'].includes(role);
   const isHeadOfficeRole = ['admin', 'administrator', 'md', 'managing_director', 'finance', 'accountant', 'production_manager', 'logistics'].includes(role);
   const scopedBranchId: string | null = !isHeadOfficeRole && (profile as any)?.branch_id ? String((profile as any).branch_id) : null;
   const canApproveReorder = ['admin', 'md', 'finance', 'accountant', 'production_manager', 'logistics'].includes(role);
@@ -586,7 +587,7 @@ export default function BranchOrderingPage() {
   }
 
   async function handleAdminDeleteOrder(order: BranchOrder, linkedCount: number) {
-    if (!isAdmin) return;
+    if (!canDeleteOrder) return;
     if (linkedCount > 0) {
       toast.error('Cannot delete a reorder that already has linked D-Notes.');
       return;
@@ -732,9 +733,9 @@ export default function BranchOrderingPage() {
       {/* Reorder Queue */}
       <div className="space-y-3">
         {loading && orders.length === 0 ? (
-          <div className="space-y-3">
+          <div className="space-y-2">
             {[0, 1].map((n) => (
-              <div key={n} className="h-28 animate-pulse rounded-2xl border border-slate-200 bg-white p-4" />
+              <div key={n} className="h-16 animate-pulse rounded-2xl border border-slate-200 bg-white p-4" />
             ))}
           </div>
         ) : filtered.length === 0 ? (
@@ -744,161 +745,288 @@ export default function BranchOrderingPage() {
             <p className="mt-1 text-xs text-slate-500">Click <strong>New Branch Reorder</strong> to request finished feed for a branch.</p>
           </div>
         ) : (
-          filtered.map(({ order, fulfilment }) => {
-            const latestDispatch = fulfilment.activeDispatches[0] || null;
-
-            return (
-              <div
-                key={order.id}
-                className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition-all hover:border-slate-300 hover:shadow-sm space-y-3"
-              >
-                {/* Top Summary Row */}
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDetailOrderId(order.id)}
-                        className="font-mono text-base font-extrabold text-[#0a1829] hover:text-teal-700 hover:underline"
+          <>
+            {/* Desktop Clean Executive Table */}
+            <div className="hidden lg:block overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#0a1829] text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                    <th className="px-4 py-3">Order Ref</th>
+                    <th className="px-4 py-3">Destination Branch</th>
+                    <th className="px-4 py-3">Order Summary</th>
+                    <th className="px-4 py-3">Needed By</th>
+                    <th className="px-4 py-3">Status &amp; Tracking</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {filtered.map(({ order, fulfilment }) => {
+                    const latestDispatch = fulfilment.activeDispatches[0] || null;
+                    const mt = (order.total_kg / 1000).toFixed(2);
+                    const lineCount = fulfilment.lines.length;
+                    return (
+                      <tr
+                        key={order.id}
+                        className="group transition-colors hover:bg-slate-50/90"
                       >
-                        {order.order_number}
-                      </button>
-                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${fulfilment.tone}`}>
-                        {fulfilment.label}
-                      </span>
-                      {order.priority !== 'normal' && (
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
-                            order.priority === 'critical'
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          <AlertTriangle className="h-3 w-3" /> {order.priority}
-                        </span>
-                      )}
-                    </div>
+                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setDetailOrderId(order.id)}
+                              className="font-mono text-sm font-extrabold text-[#0a1829] hover:text-teal-700 hover:underline"
+                            >
+                              {order.order_number}
+                            </button>
+                            {order.priority !== 'normal' && (
+                              <span
+                                className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                  order.priority === 'critical'
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                <AlertTriangle className="h-2.5 w-2.5" /> {order.priority}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-400">
+                            {format(new Date(order.created_at), 'dd MMM yyyy · HH:mm')}
+                          </p>
+                        </td>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                      <span className="inline-flex items-center gap-1 font-bold text-slate-900">
-                        <Building2 className="h-3.5 w-3.5 text-teal-600" />
-                        {order.branch_name} ({order.branch_code})
-                      </span>
-                      <span className="font-mono font-bold text-teal-700">
-                        {fulfilment.requestedTotal.toLocaleString()} bags ({order.total_kg.toLocaleString()} kg)
-                      </span>
-                      {fulfilment.dispatchedTotal > 0 && (
-                        <span className="font-mono text-[11px] text-slate-500">
-                          Dispatched: <strong>{fulfilment.dispatchedTotal}</strong> · Open:{' '}
-                          <strong className={fulfilment.outstandingTotal > 0 ? 'text-amber-700' : 'text-emerald-700'}>
-                            {fulfilment.outstandingTotal}
-                          </strong>
-                        </span>
-                      )}
-                      {order.needed_by_date && (
-                        <span className="inline-flex items-center gap-1 text-slate-500">
-                          <Calendar className="h-3 w-3" /> Needed {order.needed_by_date}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Next Action for Signed-In User */}
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {order.status === 'requested' && canApproveReorder && (
-                      <button
-                        type="button"
-                        onClick={() => void approveReorder(order)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-sky-700"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Approve Reorder
-                      </button>
-                    )}
-
-                    {order.status !== 'requested' &&
-                      order.status !== 'cancelled' &&
-                      fulfilment.outstandingTotal > 0 &&
-                      canCreateDNote && (
-                        <button
-                          type="button"
-                          onClick={() => openCreateDNoteForOrder(order)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#d98100]"
-                        >
-                          <Truck className="h-3.5 w-3.5" />
-                          {fulfilment.activeDispatches.length > 0
-                            ? `Create D-Note (${fulfilment.outstandingTotal} open)`
-                            : 'Create D-Note'}
-                        </button>
-                      )}
-
-                    {latestDispatch && (
-                      <Link
-                        to={`/dispatch?dispatchId=${encodeURIComponent(latestDispatch.id)}`}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800 hover:bg-teal-100"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" /> Open in Dispatch
-                      </Link>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setDetailOrderId(order.id)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                    >
-                      <Eye className="h-3.5 w-3.5" /> Details
-                    </button>
-                  </div>
-                </div>
-
-                {/* Live Linked Dispatch Progress Bar(s) */}
-                {fulfilment.activeDispatches.length > 0 && (
-                  <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
-                    {fulfilment.activeDispatches.map((d) => (
-                      <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Link
-                            to={`/dispatch?dispatchId=${encodeURIComponent(d.id)}`}
-                            className="inline-flex items-center gap-1 font-mono font-extrabold text-slate-900 hover:text-teal-700 hover:underline"
-                          >
-                            <FileText className="h-3.5 w-3.5 text-teal-600" />
-                            {d.dispatch_number}
-                          </Link>
-                          {d.ibt_transit_reference && (
-                            <span className="rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-800">
-                              {d.ibt_transit_reference}
+                        <td className="px-4 py-3.5 align-middle">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 border border-teal-200/70">
+                              <Building2 className="h-3.5 w-3.5" />
                             </span>
+                            <div>
+                              <p className="font-bold text-slate-900 leading-tight">{order.branch_name}</p>
+                              <p className="font-mono text-[10px] font-semibold text-slate-400">{order.branch_code}</p>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="font-mono text-sm font-extrabold text-teal-700">
+                              {fulfilment.requestedTotal.toLocaleString()} bags
+                            </span>
+                            <span className="text-[11px] text-slate-400">({mt} MT)</span>
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500">
+                            <button
+                              type="button"
+                              onClick={() => setDetailOrderId(order.id)}
+                              className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-teal-700 hover:underline"
+                            >
+                              <Package className="h-3 w-3 text-slate-400" />
+                              {lineCount} {lineCount === 1 ? 'product' : 'products'}
+                            </button>
+                            {fulfilment.dispatchedTotal > 0 && (
+                              <span className="font-mono text-[10px] text-slate-500">
+                                · Sent {fulfilment.dispatchedTotal} · Open{' '}
+                                <strong className={fulfilment.outstandingTotal > 0 ? 'text-amber-700' : 'text-emerald-700'}>
+                                  {fulfilment.outstandingTotal}
+                                </strong>
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                          {order.needed_by_date ? (
+                            <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-slate-700">
+                              <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                              {order.needed_by_date}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
                           )}
-                          <span className="text-[11px] text-slate-500">
-                            {d.vehicle_number || 'Truck TBD'} {d.driver_name ? `· ${d.driver_name}` : ''}
+                        </td>
+
+                        <td className="px-4 py-3.5 align-middle">
+                          <div className="flex flex-col gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${fulfilment.tone}`}>
+                                {fulfilment.label}
+                              </span>
+                              {latestDispatch && (
+                                <Link
+                                  to={`/dispatch?dispatchId=${encodeURIComponent(latestDispatch.id)}`}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700 hover:border-teal-300 hover:text-teal-700"
+                                >
+                                  <FileText className="h-2.5 w-2.5 text-teal-600" />
+                                  {latestDispatch.dispatch_number}
+                                  {fulfilment.activeDispatches.length > 1 && ` +${fulfilment.activeDispatches.length - 1}`}
+                                </Link>
+                              )}
+                            </div>
+                            {latestDispatch && renderDispatchSteps(latestDispatch)}
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3.5 align-middle whitespace-nowrap text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {order.status === 'requested' && canApproveReorder && (
+                              <button
+                                type="button"
+                                onClick={() => void approveReorder(order)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-2xs hover:bg-sky-700"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                              </button>
+                            )}
+
+                            {order.status !== 'requested' &&
+                              order.status !== 'cancelled' &&
+                              fulfilment.outstandingTotal > 0 &&
+                              canCreateDNote && (
+                                <button
+                                  type="button"
+                                  onClick={() => openCreateDNoteForOrder(order)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#f39200] px-3 py-1.5 text-[11px] font-extrabold text-white shadow-2xs hover:bg-[#d98100]"
+                                >
+                                  <Truck className="h-3.5 w-3.5" />
+                                  {fulfilment.activeDispatches.length > 0
+                                    ? `D-Note (${fulfilment.outstandingTotal})`
+                                    : 'Create D-Note'}
+                                </button>
+                              )}
+
+                            <button
+                              type="button"
+                              onClick={() => setDetailOrderId(order.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                            >
+                              <Eye className="h-3.5 w-3.5" /> View
+                            </button>
+
+                            {canDeleteOrder && (
+                              <button
+                                type="button"
+                                disabled={mutatingOrder || fulfilment.activeDispatches.length > 0}
+                                onClick={() => void handleAdminDeleteOrder(order, fulfilment.activeDispatches.length)}
+                                title={
+                                  fulfilment.activeDispatches.length > 0
+                                    ? 'Cannot delete: order already has a linked D-Note'
+                                    : `Delete ${order.order_number}`
+                                }
+                                className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50/70 p-1.5 text-rose-600 hover:bg-rose-100 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-35"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile / Tablet Compact Cards */}
+            <div className="lg:hidden space-y-2.5">
+              {filtered.map(({ order, fulfilment }) => {
+                const latestDispatch = fulfilment.activeDispatches[0] || null;
+                const mt = (order.total_kg / 1000).toFixed(2);
+                const lineCount = fulfilment.lines.length;
+                return (
+                  <div
+                    key={order.id}
+                    className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setDetailOrderId(order.id)}
+                            className="font-mono text-sm font-extrabold text-[#0a1829] hover:text-teal-700"
+                          >
+                            {order.order_number}
+                          </button>
+                          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${fulfilment.tone}`}>
+                            {fulfilment.label}
                           </span>
                         </div>
-                        {renderDispatchSteps(d)}
+                        <p className="mt-1 text-xs font-bold text-slate-800">
+                          {order.branch_name} <span className="font-mono text-slate-400">({order.branch_code})</span>
+                        </p>
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <div className="text-right">
+                        <p className="font-mono text-sm font-extrabold text-teal-700">
+                          {fulfilment.requestedTotal.toLocaleString()} bags
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          {lineCount} {lineCount === 1 ? 'item' : 'items'} · {mt} MT
+                        </p>
+                      </div>
+                    </div>
 
-                {/* Compact Product Pills */}
-                <div className="flex flex-wrap gap-1.5">
-                  {fulfilment.lines.map((line) => (
-                    <span
-                      key={line.formulation_id}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px]"
-                    >
-                      <Package className="h-3 w-3 text-slate-400" />
-                      <strong className="text-slate-800">{line.name}</strong>
-                      <span className="font-mono font-bold text-teal-700">{line.requested_bags} bags</span>
-                      {line.outstanding_bags > 0 && line.dispatched_bags > 0 && (
-                        <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800">
-                          {line.outstanding_bags} open
-                        </span>
-                      )}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            );
-          })
+                    {latestDispatch && (
+                      <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2 space-y-1.5">
+                        <Link
+                          to={`/dispatch?dispatchId=${encodeURIComponent(latestDispatch.id)}`}
+                          className="inline-flex items-center gap-1 font-mono text-[11px] font-extrabold text-slate-900"
+                        >
+                          <FileText className="h-3 w-3 text-teal-600" /> {latestDispatch.dispatch_number}
+                        </Link>
+                        {renderDispatchSteps(latestDispatch)}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                      <span className="text-[11px] text-slate-400">
+                        {order.needed_by_date ? `Needed ${order.needed_by_date}` : format(new Date(order.created_at), 'dd MMM yyyy')}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {order.status === 'requested' && canApproveReorder && (
+                          <button
+                            type="button"
+                            onClick={() => void approveReorder(order)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                          </button>
+                        )}
+                        {order.status !== 'requested' &&
+                          order.status !== 'cancelled' &&
+                          fulfilment.outstandingTotal > 0 &&
+                          canCreateDNote && (
+                            <button
+                              type="button"
+                              onClick={() => openCreateDNoteForOrder(order)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#f39200] px-2.5 py-1.5 text-[11px] font-extrabold text-white"
+                            >
+                              <Truck className="h-3.5 w-3.5" /> Create D-Note
+                            </button>
+                          )}
+                        <button
+                          type="button"
+                          onClick={() => setDetailOrderId(order.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700"
+                        >
+                          <Eye className="h-3.5 w-3.5" /> View
+                        </button>
+                        {canDeleteOrder && (
+                          <button
+                            type="button"
+                            disabled={mutatingOrder || fulfilment.activeDispatches.length > 0}
+                            onClick={() => void handleAdminDeleteOrder(order, fulfilment.activeDispatches.length)}
+                            className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 disabled:opacity-35"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
         )}
       </div>
 
@@ -1171,7 +1299,7 @@ export default function BranchOrderingPage() {
                 >
                   Close
                 </button>
-                {isAdmin && detailEntry.fulfilment.activeDispatches.length === 0 && (
+                {canDeleteOrder && detailEntry.fulfilment.activeDispatches.length === 0 && (
                   <button
                     type="button"
                     disabled={mutatingOrder}
