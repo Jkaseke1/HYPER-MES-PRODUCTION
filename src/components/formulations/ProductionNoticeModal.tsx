@@ -68,6 +68,29 @@ function isPackagingMaterial(name?: string | null, code?: string | null, unit?: 
   return false;
 }
 
+// Finance-approved confidential floor codes (used ONLY on Production Notices)
+function getProductionNoticeIngredientLabel(name?: string | null, code?: string | null): string {
+  const n = String(name || '').trim().toLowerCase();
+  const c = String(code || '').trim().toUpperCase();
+
+  if (c === 'MAW0001' || n.includes('maize white') || n.includes('white maize')) return 'ZW';
+  if (c === 'MAY0001' || n.includes('maize yellow') || n.includes('yellow maize')) return 'ZY';
+  if (c === 'WHB0001' || n.includes('wheat bran')) return 'WB';
+  if (c === 'RIB0001' || n.includes('rice bran')) return 'RB';
+  if (c === 'LFS0001' || n.includes('low fat soya') || n.includes('low-fat soya')) return 'Loaf';
+  if (c === 'LIF0001' || n.includes('limestone flour')) return 'L-S-F';
+  if (c === 'LAG0001' || n.includes('limestone grit')) return 'LAG';
+  if (c === 'MCP0001' || n.includes('mono calcium phosphate') || n === 'mcp' || n.includes('monocalcium')) return 'MCP';
+  if (c === 'LAP0001' || n.includes('layer premix')) return 'LAP';
+  if (c === 'SAS0001' || n.includes('salt fine') || n.includes('fine salt')) return 'SAF';
+  if (c === 'MET0001' || n.includes('methionine')) return 'Meth';
+  if (c === 'LSN0001' || n.includes('lysine')) return 'LSN';
+  if (c === 'CHL0001' || n.includes('choline chloride')) return 'CHL';
+  if (c === 'CAR0001' || n.includes('carophyll')) return 'Car01';
+
+  return String(name || code || '').trim();
+}
+
 export interface FloorSignOffFields {
   baggedOff?: string;
   producedBy?: string;
@@ -114,7 +137,7 @@ export function printProductionNoticeWindow(
       .map((r) => `
           <tr>
             <td style="padding:4px 5px;border:1px solid #475569;font-family:monospace;font-size:9.5px;">${r.code}</td>
-            <td style="padding:4px 5px;border:1px solid #475569;font-weight:600;font-size:10px;">${r.name}</td>
+            <td style="padding:4px 5px;border:1px solid #475569;font-weight:700;font-size:10px;">${getProductionNoticeIngredientLabel(r.name, r.code)}</td>
             <td style="padding:4px 5px;border:1px solid #475569;text-align:right;font-family:monospace;font-weight:700;font-size:10px;">${Number(r.baseQty.toFixed(3))}</td>
             ${mixCells}
             <td style="padding:4px 5px;border:1px solid #475569;background:#ffffff;"></td>
@@ -781,7 +804,7 @@ export default function ProductionNoticeModal({
                             <td className="border-r border-slate-200 px-2 py-1.5 font-mono text-[10px] font-semibold text-slate-500 truncate">{r.code}</td>
                             <td className="border-r border-slate-200 px-2 py-1.5 font-semibold text-slate-900">
                               <div className="flex items-center justify-between gap-1">
-                                <span className="truncate" title={r.name}>{r.name}</span>
+                                <span className="truncate font-bold" title={r.name}>{getProductionNoticeIngredientLabel(r.name, r.code)}</span>
                                 <button
                                   type="button"
                                   onClick={() => removeRow(idx)}
