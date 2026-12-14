@@ -32,6 +32,7 @@ export interface NoticeIngredientRow {
   raw_material_id: string;
   code: string;
   name: string;
+  displayLabel?: string;
   unit: string;
   typeCode: string;
   isPremix: boolean;
@@ -68,10 +69,36 @@ function isPackagingMaterial(name?: string | null, code?: string | null, unit?: 
   return false;
 }
 
+const CUSTOM_FLOOR_CODES_STORAGE_KEY = 'plantcontrol_pn_floor_codes_v1';
+
+function loadSavedFloorCodes(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_FLOOR_CODES_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveFloorCodeOverride(key: string, label: string) {
+  if (!key) return;
+  try {
+    const current = loadSavedFloorCodes();
+    current[key] = label;
+    window.localStorage.setItem(CUSTOM_FLOOR_CODES_STORAGE_KEY, JSON.stringify(current));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 // Finance-approved confidential floor codes (used ONLY on Production Notices)
-function getProductionNoticeIngredientLabel(name?: string | null, code?: string | null): string {
-  const n = String(name || '').trim().toLowerCase();
+function getProductionNoticeIngredientLabel(name?: string | null, code?: string | null, savedOverride?: string | null): string {
+  if (savedOverride && savedOverride.trim()) return savedOverride.trim();
   const c = String(code || '').trim().toUpperCase();
+  const saved = loadSavedFloorCodes();
+  if (c && saved[c]?.trim()) return saved[c].trim();
+  const n = String(name || '').trim().toLowerCase();
+  if (n && saved[n]?.trim()) return saved[n].trim();
 
   if (c === 'MAW0001' || n.includes('maize white') || n.includes('white maize')) return 'ZW';
   if (c === 'MAY0001' || n.includes('maize yellow') || n.includes('yellow maize')) return 'ZY';
@@ -137,7 +164,7 @@ export function printProductionNoticeWindow(
       .map((r) => `
           <tr>
             <td style="padding:4px 5px;border:1px solid #475569;font-family:monospace;font-size:9.5px;">${r.code}</td>
-            <td style="padding:4px 5px;border:1px solid #475569;font-weight:700;font-size:10px;">${getProductionNoticeIngredientLabel(r.name, r.code)}</td>
+            <td style="padding:4px 5px;border:1px solid #475569;font-weight:700;font-size:10px;">${getProductionNoticeIngredientLabel(r.name, r.code, r.displayLabel)}</td>
             <td style="padding:4px 5px;border:1px solid #475569;text-align:right;font-family:monospace;font-weight:700;font-size:10px;">${Number(r.baseQty.toFixed(3))}</td>
             ${mixCells}
             <td style="padding:4px 5px;border:1px solid #475569;background:#ffffff;"></td>
@@ -378,6 +405,7 @@ export default function ProductionNoticeModal({
           raw_material_id: ing.raw_material_id,
           code: mat?.code || '',
           name: mat?.name || 'Unknown Material',
+          displayLabel: getProductionNoticeIngredientLabel(mat?.name, mat?.sage_code || mat?.code),
           unit: ing.unit || mat?.unit || 'kg',
           typeCode: typeInfo.typeCode,
           isPremix: typeInfo.isPremix,
@@ -449,6 +477,21 @@ export default function ProductionNoticeModal({
     });
   };
 
+  const updateRowLabel = (idx: number, val: string) => {
+    setRows((prev) =>
+      prev.map((r, i) => {
+        if (i !== idx) return r;
+        const codeKey = String(r.code || '').trim().toUpperCase();
+        const nameKey = String(r.name || '').trim().toLowerCase();
+        if (val.trim()) {
+          if (codeKey) saveFloorCodeOverride(codeKey, val.trim());
+          else if (nameKey) saveFloorCodeOverride(nameKey, val.trim());
+        }
+        return { ...r, displayLabel: val };
+      })
+    );
+  };
+
   const removeRow = (idx: number) => {
     setRows((prev) => prev.filter((_, i) => i !== idx));
   };
@@ -469,6 +512,7 @@ export default function ProductionNoticeModal({
         raw_material_id: mat.id,
         code: mat.code || '',
         name: mat.name,
+        displayLabel: getProductionNoticeIngredientLabel(mat.name, mat.code),
         unit: mat.unit || 'kg',
         typeCode: typeInfo.typeCode,
         isPremix: typeInfo.isPremix,
@@ -804,7 +848,13 @@ export default function ProductionNoticeModal({
                             <td className="border-r border-slate-200 px-2 py-1.5 font-mono text-[10px] font-semibold text-slate-500 truncate">{r.code}</td>
                             <td className="border-r border-slate-200 px-2 py-1.5 font-semibold text-slate-900">
                               <div className="flex items-center justify-between gap-1">
-                                <span className="truncate font-bold" title={r.name}>{getProductionNoticeIngredientLabel(r.name, r.code)}</span>
+                                <input
+                                  type="text"
+                                  value={r.displayLabel ?? getProductionNoticeIngredientLabel(r.name, r.code)}
+                                  onChange={(e) => updateRowLabel(idx, e.target.value)}
+                                  title={`Actual material: ${r.name} — click to edit floor code for print`}
+                                  className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-900 hover:border-teal-500 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 focus:outline-none"
+                                />
                                 <button
                                   type="button"
                                   onClick={() => removeRow(idx)}
