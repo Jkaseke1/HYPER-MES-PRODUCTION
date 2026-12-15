@@ -184,7 +184,8 @@ export default function MaterialReconciliationDrawer({
 
           const tNo = String(t.ticket_no || '').trim().toUpperCase();
           if (tNo && linkedWbtNos.has(tNo)) continue;
-          if (String(t.status || '').toLowerCase() === 'completed') continue;
+          const st = String(t.status || '').trim().toLowerCase();
+          if (st === 'completed' || st === 'linked' || st === 'closed' || st === 'grn_created') continue;
 
           const supObj = Array.isArray(t.suppliers) ? t.suppliers[0] : t.suppliers;
           matchingUnlinked.push({
