@@ -203,9 +203,8 @@ export default function StockMovementDRSPage() {
   const [materials, setMaterials] = useState<RawMaterialRecord[]>([]);
   const [receivedLines, setReceivedLines] = useState<ReceivedLine[]>([]);
   const [outgoingLines, setOutgoingLines] = useState<OutgoingLine[]>([]);
-  const [openingSnapshots, setOpeningSnapshots] = useState<Map<string, number>>(new Map());
   const [endSnapshots, setEndSnapshots] = useState<Map<string, { id: string; physical_stock: number | null; comment: string | null }>>(new Map());
-  const [stockTakeCounts, setStockTakeCounts] = useState<Map<string, number>>(new Map());
+  const [stockTakeCounts, setStockTakeCounts] = useState<Map<string, { qty: number; dateLabel: string }>>(new Map());
   const [sageRmMap, setSageRmMap] = useState<Map<string, number>>(new Map());
   const [sagePdMap, setSagePdMap] = useState<Map<string, number>>(new Map());
   const [sageLastSyncedAt, setSageLastSyncedAt] = useState<string | null>(null);
@@ -215,8 +214,8 @@ export default function StockMovementDRSPage() {
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const [matRes, grnRes, transferRes, snapRes, sageBalRes, latestTakeRes] = await Promise.all([
@@ -243,42 +242,39 @@ export default function StockMovementDRSPage() {
           .lte('transfer_date', `${endDate}T23:59:59`)
           .neq('status', 'cancelled')
           .order('transfer_date', { ascending: false }),
+        // Only read physical_stock/comment for the EXACT endDate — never inherit stale prior-day snapshots
         supabase
           .from('rm_daily_snapshots')
-          .select('id, raw_material_name, opening_stock, physical_stock, comment, snapshot_date')
-          .gte('snapshot_date', startDate)
-          .lte('snapshot_date', endDate)
-          .order('snapshot_date', { ascending: true }),
+          .select('id, raw_material_name, physical_stock, comment, snapshot_date')
+          .eq('snapshot_date', endDate),
         supabase
           .from('sage_stock_balances')
           .select('raw_material_id, warehouse_id, quantity, last_synced_at')
           .in('warehouse_id', [18, 19]),
+        // Only pull Stock Take physical counts taken within the selected date range (never stale historical counts)
         supabase
           .from('stock_takes')
-          .select('id')
+          .select('id, started_at, status')
+          .gte('started_at', startDate)
+          .lte('started_at', `${endDate}T23:59:59`)
           .order('started_at', { ascending: false })
           .limit(1)
           .maybeSingle(),
       ]);
 
-      const firstErr = matRes.error || grnRes.error || transferRes.error;
+      const firstErr = matRes.error || grnRes.error || transferRes.error || sageBalRes.error;
       if (firstErr) {
         throw firstErr;
       }
 
       setMaterials((matRes.data as RawMaterialRecord[]) || []);
 
-      // Earliest opening snapshot + latest physical/comment snapshot in range
-      const snapMap = new Map<string, number>();
+      // Exact endDate physical/comment snapshot only
       const endSnapMap = new Map<string, { id: string; physical_stock: number | null; comment: string | null }>();
       if (!snapRes.error && Array.isArray(snapRes.data)) {
         for (const row of snapRes.data as any[]) {
           const k = normKey(row.raw_material_name);
           if (!k) continue;
-          if (!snapMap.has(k) && Number.isFinite(Number(row.opening_stock))) {
-            snapMap.set(k, Number(row.opening_stock));
-          }
-          // Rows are sorted ascending by snapshot_date, so overwriting leaves the latest snapshot in range
           endSnapMap.set(k, {
             id: row.id,
             physical_stock: row.physical_stock !== null && row.physical_stock !== undefined ? Number(row.physical_stock) : null,
@@ -286,14 +282,13 @@ export default function StockMovementDRSPage() {
           });
         }
       }
-      setOpeningSnapshots(snapMap);
       setEndSnapshots(endSnapMap);
 
       // Live Sage RM (warehouse_id = 18) & PD (warehouse_id = 19) balances per raw_material_id
       const rmMap = new Map<string, number>();
       const pdMap = new Map<string, number>();
       let latestSageSync: string | null = null;
-      if (!sageBalRes.error && Array.isArray(sageBalRes.data)) {
+      if (Array.isArray(sageBalRes.data)) {
         for (const b of sageBalRes.data as any[]) {
           if (!b.raw_material_id) continue;
           const whId = Number(b.warehouse_id);
@@ -309,9 +304,12 @@ export default function StockMovementDRSPage() {
       setSagePdMap(pdMap);
       setSageLastSyncedAt(latestSageSync);
 
-      // Latest Stock Take physical counts as automatic fallback when no snapshot physical_stock exists
-      const stMap = new Map<string, number>();
+      // Stock Take physical counts from the selected period only
+      const stMap = new Map<string, { qty: number; dateLabel: string }>();
       if (!latestTakeRes.error && latestTakeRes.data?.id) {
+        const takeDate = latestTakeRes.data.started_at
+          ? format(new Date(latestTakeRes.data.started_at), 'dd MMM')
+          : 'Stock Take';
         const { data: stLines } = await supabase
           .from('stock_take_lines')
           .select('raw_material_id, counted_qty, recount_qty')
@@ -319,7 +317,7 @@ export default function StockMovementDRSPage() {
         for (const l of (stLines as any[]) || []) {
           const count = l.recount_qty ?? l.counted_qty;
           if (l.raw_material_id && count !== null && count !== undefined) {
-            stMap.set(l.raw_material_id, Number(count));
+            stMap.set(l.raw_material_id, { qty: Number(count), dateLabel: takeDate });
           }
         }
       }
@@ -400,13 +398,18 @@ export default function StockMovementDRSPage() {
   }, [startDate, endDate]);
 
   useEffect(() => {
-    void loadData();
+    void loadData(false);
+    // Auto-refresh every 60s silently so live Sage balances & GRVs/ISTs never go stale
+    const timer = window.setInterval(() => {
+      void loadData(true);
+    }, 60_000);
+    return () => window.clearInterval(timer);
   }, [loadData]);
 
   useRealtimeRefresh(
     'stock-movement-drs-live',
-    ['goods_received_notes', 'grn_items', 'material_transfers', 'raw_materials'],
-    loadData
+    ['goods_received_notes', 'grn_items', 'material_transfers', 'raw_materials', 'sage_stock_balances', 'stock_take_lines'],
+    () => loadData(true)
   );
 
   // Quick date presets
@@ -545,7 +548,7 @@ export default function StockMovementDRSPage() {
       const totalAvailableKg = openingKg + row.receivedKg;
       const theoClosingKg = totalAvailableKg - row.outgoingKg;
 
-      // Physical stock precedence: inline edit -> end snapshot -> latest stock take line
+      // Physical stock precedence: inline edit -> exact endDate snapshot -> Stock Take within selected period
       let physicalStockKg: number | null = null;
       let physicalSource: 'snapshot' | 'stock_take' | 'manual' | null = null;
       const manualRaw = localPhysicalEdits[row.key];
@@ -557,7 +560,7 @@ export default function StockMovementDRSPage() {
         physicalStockKg = endSnap.physical_stock;
         physicalSource = 'snapshot';
       } else if (row.materialId && stockTakeCounts.has(row.materialId)) {
-        physicalStockKg = stockTakeCounts.get(row.materialId)!;
+        physicalStockKg = stockTakeCounts.get(row.materialId)!.qty;
         physicalSource = 'stock_take';
       }
 
@@ -598,7 +601,6 @@ export default function StockMovementDRSPage() {
     materials,
     receivedLines,
     outgoingLines,
-    openingSnapshots,
     endSnapshots,
     stockTakeCounts,
     sageRmMap,
@@ -978,13 +980,28 @@ export default function StockMovementDRSPage() {
               </button>
             ))}
           </div>
-          <span className="text-[11px] text-slate-400">
-            {sageLastSyncedAt
-              ? `Live Sage RM (WH 18) & PD (WH 19) synced ${format(new Date(sageLastSyncedAt), 'dd MMM HH:mm')}`
-              : lastRefreshed
-              ? `Refreshed at ${format(lastRefreshed, 'HH:mm:ss')}`
-              : 'Loading live records...'}
-          </span>
+          {(() => {
+            const syncAgeMin = sageLastSyncedAt
+              ? Math.round((Date.now() - new Date(sageLastSyncedAt).getTime()) / 60000)
+              : null;
+            const isStale = syncAgeMin !== null && syncAgeMin > 15;
+            return (
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${
+                  isStale ? 'text-amber-300' : 'text-teal-200'
+                }`}
+              >
+                <span className={`h-2 w-2 rounded-full ${isStale ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'}`} />
+                {sageLastSyncedAt
+                  ? isStale
+                    ? `Sage Sync Delayed (${syncAgeMin}m ago · ${format(new Date(sageLastSyncedAt), 'dd MMM HH:mm')})`
+                    : `Live Sage RM (WH 18) & PD (WH 19) · synced ${format(new Date(sageLastSyncedAt), 'HH:mm:ss')}`
+                  : lastRefreshed
+                  ? `Refreshed at ${format(lastRefreshed, 'HH:mm:ss')}`
+                  : 'Loading live records...'}
+              </span>
+            );
+          })()}
         </div>
       </section>
 
