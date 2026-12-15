@@ -31,6 +31,7 @@ import NewBranchReorderModal, {
   type BranchOption,
   type DebStockEntry,
   type FormulaOption,
+  type NonFeedOrderItem,
   type ReorderDraftPayload,
 } from '../components/branch/NewBranchReorderModal';
 
@@ -64,6 +65,7 @@ interface BranchOrder {
   needed_by_date: string | null;
   status: OrderStatus;
   items: BranchOrderItem[];
+  extra_items?: NonFeedOrderItem[];
   total_bags: number;
   total_kg: number;
   dispatch_order_id: string | null;
@@ -467,12 +469,14 @@ export default function BranchOrderingPage() {
         needed_by_date: payload.needed_by_date || null,
         status: 'requested',
         items: payload.items,
+        extra_items: payload.extra_items || [],
         total_bags: totalBags,
         total_kg: totalKg,
         notes: payload.notes || null,
       });
       if (error) throw error;
-      toast.success(`Created Branch Reorder ${orderNumber} (${totalBags.toLocaleString()} bags · ${totalKg.toLocaleString()} kg)`);
+      const extraNote = payload.extra_items?.length ? ` + ${payload.extra_items.length} non-feed item(s)` : '';
+      toast.success(`Created Branch Reorder ${orderNumber} (${totalBags.toLocaleString()} bags · ${totalKg.toLocaleString()} kg${extraNote})`);
       await loadAll(true);
       return true;
     } catch (err: any) {
@@ -830,6 +834,11 @@ export default function BranchOrderingPage() {
                               <Package className="h-3 w-3 text-slate-400" />
                               {lineCount} {lineCount === 1 ? 'product' : 'products'}
                             </button>
+                            {(order.extra_items?.length || 0) > 0 && (
+                              <span className="rounded bg-teal-50 border border-teal-200 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                                +{order.extra_items!.length} non-feed
+                              </span>
+                            )}
                             {fulfilment.dispatchedTotal > 0 && (
                               <span className="font-mono text-[10px] text-slate-500">
                                 · Sent {fulfilment.dispatchedTotal} · Open{' '}
@@ -1246,6 +1255,44 @@ export default function BranchOrderingPage() {
                   </table>
                 </div>
               </div>
+
+              {/* Non-Feed Equipment, Vet Meds & Branch Supplies */}
+              {(detailEntry.order.extra_items?.length || 0) > 0 && (
+                <div className="rounded-xl border border-teal-200 bg-white overflow-hidden shadow-2xs">
+                  <div className="border-b border-teal-200 bg-teal-50/70 px-4 py-2 flex items-center justify-between">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-teal-900">
+                      Non-Feed Items (Equipment, Vet Meds &amp; Branch Supplies)
+                    </h3>
+                    <span className="text-xs font-bold text-teal-700">
+                      {detailEntry.order.extra_items!.length} item(s)
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {detailEntry.order.extra_items!.map((ex) => (
+                      <div key={ex.id} className="flex items-center justify-between gap-3 px-4 py-2 text-xs">
+                        <div className="min-w-0">
+                          {ex.sage_code && (
+                            <span className="mr-2 font-mono text-[11px] font-extrabold text-teal-700">{ex.sage_code}</span>
+                          )}
+                          <span className="font-bold text-slate-900">{ex.name}</span>
+                          <span
+                            className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              ex.post_to_sage && ex.sage_code
+                                ? 'bg-teal-50 text-teal-800 border border-teal-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}
+                          >
+                            {ex.post_to_sage && ex.sage_code ? 'Sage IBT (Units)' : 'D-Note Only'}
+                          </span>
+                        </div>
+                        <span className="shrink-0 font-mono font-extrabold text-slate-900">
+                          {ex.quantity.toLocaleString()} {ex.unit}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Linked Dispatch Documents */}
               <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">

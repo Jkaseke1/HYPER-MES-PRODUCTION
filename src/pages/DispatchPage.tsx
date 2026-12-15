@@ -78,6 +78,7 @@ export default function DispatchPage() {
     branch_id: string | null;
     branch_name: string;
     items: Array<{ formulation_id: string; qty_bags: number; bag_size_kg: number }>;
+    extra_items?: Array<{ id: string; category: string; sage_code: string; name: string; quantity: number; unit: string; post_to_sage: boolean }>;
   } | null>(null);
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
@@ -456,6 +457,7 @@ export default function DispatchPage() {
           branch_id: reorder.branch_id,
           branch_name: reorder.branch_name,
           items: rawItems,
+          extra_items: Array.isArray((reorder as any).extra_items) ? (reorder as any).extra_items : [],
         });
         setForm({
           ...initForm,
@@ -538,7 +540,7 @@ export default function DispatchPage() {
       } else {
         const generatedNumber = await generateDispatchNumber();
         if (linkedBranchOrder) {
-          const { error: rpcErr } = await supabase.rpc('create_dispatch_from_branch_reorder', {
+          const { data: createdDispatchId, error: rpcErr } = await supabase.rpc('create_dispatch_from_branch_reorder', {
             p_branch_order_id: linkedBranchOrder.id,
             p_dispatch_number: generatedNumber,
             p_warehouse_id: form.warehouse_id,
@@ -564,6 +566,12 @@ export default function DispatchPage() {
             })),
           });
           if (rpcErr) throw rpcErr;
+          if (createdDispatchId && linkedBranchOrder.extra_items && linkedBranchOrder.extra_items.length > 0) {
+            await supabase
+              .from('dispatch_orders')
+              .update({ extra_items: linkedBranchOrder.extra_items } as any)
+              .eq('id', createdDispatchId);
+          }
           setLinkedBranchOrder(null);
           toast.success(`Created D-Note ${generatedNumber} linked to ${linkedBranchOrder.order_number}!`);
         } else {
@@ -2648,18 +2656,18 @@ export default function DispatchPage() {
 
         return (
           <div
-            className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-950/65 sm:p-4 backdrop-blur-xs"
+            className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-950/65 sm:p-3 backdrop-blur-xs"
             onClick={() => !isSubmitting && setIbtModalOrder(null)}
           >
             <div
-              className="flex max-h-[92vh] w-full sm:max-w-2xl flex-col overflow-hidden bg-white sm:rounded-2xl border border-slate-200 shadow-2xl"
+              className="flex max-h-[96vh] w-full sm:max-w-4xl flex-col overflow-hidden bg-white sm:rounded-2xl border border-slate-200 shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Navy Header */}
-              <div className="shrink-0 bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-5 py-4 text-white border-b-2 border-[#f39200] flex items-center justify-between gap-3">
+              <div className="shrink-0 bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-5 py-3 text-white border-b-2 border-[#f39200] flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-500/20 border border-teal-400/30 text-teal-300">
-                    <ShieldCheck className="h-5 w-5" />
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-500/20 border border-teal-400/30 text-teal-300">
+                    <ShieldCheck className="h-4.5 w-4.5" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -2668,7 +2676,7 @@ export default function DispatchPage() {
                         DEB → GIT
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-300 font-mono truncate">
+                    <p className="text-[11px] text-slate-300 font-mono truncate">
                       {ibtModalOrder.dispatch_number}
                       {ibtModalOrder.physical_dnote_number ? ` · D-Note #${ibtModalOrder.physical_dnote_number}` : ''}
                       {ibtModalOrder.order_number ? ` · Order ${ibtModalOrder.order_number}` : ''}
@@ -2685,79 +2693,83 @@ export default function DispatchPage() {
                 </button>
               </div>
 
-              {/* Scrollable Body */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 bg-slate-50/70">
-                {/* Route & Truck Summary Strip */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div className="rounded-xl border border-slate-200 bg-white p-3">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Sage Transfer Route</p>
-                    <p className="mt-1 text-xs font-extrabold text-[#0a1829]">
-                      DEB <span className="text-teal-600">→</span> GIT <span className="text-slate-400 font-semibold">({destName})</span>
-                    </p>
+              {/* Body — Compact Wide Layout (All 16+ Lines Fit Without Scrolling) */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-slate-50/70">
+                {/* Compact Route, Truck, Volume + IBT Reference Row */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                  <div className="md:col-span-7 grid grid-cols-3 gap-2">
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                      <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Sage Route</p>
+                      <p className="mt-0.5 text-xs font-extrabold text-[#0a1829]">
+                        DEB <span className="text-teal-600">→</span> GIT
+                      </p>
+                      <p className="text-[10.5px] font-semibold text-slate-500 truncate">To {destName}</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                      <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Truck &amp; Driver</p>
+                      <p className="mt-0.5 font-mono text-xs font-extrabold text-[#0a1829] truncate">{ibtModalOrder.vehicle_number || 'TBD'}</p>
+                      <p className="text-[10.5px] font-medium text-slate-500 truncate">{ibtModalOrder.driver_name || '—'}</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                      <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Total Volume</p>
+                      <p className="mt-0.5 font-mono text-xs font-extrabold text-teal-700">
+                        {totalBagsModal > 0 ? `${totalBagsModal.toLocaleString()} bags` : '—'}
+                      </p>
+                      <p className="font-mono text-[10.5px] font-semibold text-slate-500">{(totalKgModal / 1000).toFixed(2)} MT</p>
+                    </div>
                   </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Truck &amp; Driver</p>
-                    <p className="mt-1 text-xs font-bold text-slate-800 truncate">
-                      <span className="font-mono font-extrabold text-[#0a1829]">{ibtModalOrder.vehicle_number || 'TBD'}</span>
-                      {ibtModalOrder.driver_name ? ` · ${ibtModalOrder.driver_name}` : ''}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Volume</p>
-                    <p className="mt-1 font-mono text-xs font-extrabold text-teal-700">
-                      {totalBagsModal > 0 ? `${totalBagsModal.toLocaleString()} bags · ` : ''}
-                      {(totalKgModal / 1000).toFixed(2)} MT
-                    </p>
+
+                  <div className="md:col-span-5 rounded-xl border border-teal-200 bg-white px-3.5 py-2 flex flex-col justify-center">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[10px] font-extrabold uppercase tracking-wider text-[#0a1829]">
+                        IBT Reference # (HFDN) *
+                      </label>
+                      <span className="font-mono text-[9.5px] text-slate-400 truncate">
+                        {dnoteLabel} → {destName}
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={ibtModalRef}
+                      onChange={(e) => setIbtModalRef(e.target.value)}
+                      placeholder="e.g. IBT11329 or HFDN9000"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-mono text-xs font-extrabold text-[#0a1829] focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/20 outline-none"
+                    />
                   </div>
                 </div>
 
-                {/* IBT Reference Input */}
-                <div className="rounded-xl border border-teal-200 bg-white p-4 space-y-2">
-                  <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#0a1829]">
-                    IBT Reference # (HFDN / Sage Reference) *
-                  </label>
-                  <input
-                    type="text"
-                    value={ibtModalRef}
-                    onChange={(e) => setIbtModalRef(e.target.value)}
-                    placeholder="e.g. IBT11329 or HFDN9000"
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 font-mono text-sm font-extrabold text-[#0a1829] focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/20 outline-none"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                    <span>Printed in <strong>HFDN</strong> on the D-Note &amp; posted to Sage <strong>PostST / PostGL</strong>.</span>
-                    <span className="font-mono text-[10px] text-slate-400">
-                      Ref2: {dnoteLabel} | {ibtModalOrder.dispatch_number} → {destName}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Product Lines Being Transferred */}
+                {/* Product Lines — 2-Column Compact Grid so 16+ Lines Fit at Once */}
                 <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                  <div className="flex items-center justify-between bg-[#0a1829] px-3.5 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-200">
+                  <div className="flex items-center justify-between bg-[#0a1829] px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-200">
                     <span>Products Moving DEB (17) → GIT (14)</span>
-                    <span className="font-mono text-teal-300">{ibtModalItems.length} line{ibtModalItems.length === 1 ? '' : 's'}</span>
+                    <span className="font-mono text-teal-300">{ibtModalItems.length} line{ibtModalItems.length === 1 ? '' : 's'} · {totalBagsModal.toLocaleString()} bags</span>
                   </div>
                   {ibtModalLoading ? (
-                    <div className="p-6 text-center text-xs text-slate-400">Loading dispatch products...</div>
+                    <div className="p-5 text-center text-xs text-slate-400">Loading dispatch products...</div>
                   ) : ibtModalItems.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-slate-400">No product lines found on this D-Note.</div>
+                    <div className="p-5 text-center text-xs text-slate-400">No product lines found on this D-Note.</div>
                   ) : (
-                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
-                      {ibtModalItems.map((it) => {
+                    <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 border-t border-slate-100">
+                      {ibtModalItems.map((it, idx) => {
                         const f = it.formulations as any;
                         const pack = bagSizeKg(it.bag_size_kg, 50);
                         const bags = Math.round(Number(it.quantity_bags ?? bagsFromKg(Number(it.quantity || 0), pack)));
                         return (
-                          <div key={it.id} className="flex items-center justify-between gap-3 px-3.5 py-2 text-xs">
-                            <div className="min-w-0">
-                              <span className="font-mono text-[11px] font-extrabold text-teal-700 mr-2">
+                          <div
+                            key={it.id}
+                            className={`flex items-center justify-between gap-2 px-3 py-1.5 text-[11px] border-b border-slate-100 ${
+                              idx % 2 === 0 ? 'md:border-r md:border-slate-100' : ''
+                            }`}
+                          >
+                            <div className="min-w-0 truncate">
+                              <span className="font-mono text-[10.5px] font-extrabold text-teal-700 mr-1.5">
                                 {f?.sage_code || f?.code || 'SKU'}
                               </span>
                               <span className="font-semibold text-slate-800">{f?.name || 'Finished Feed'}</span>
                             </div>
-                            <div className="shrink-0 text-right font-mono">
-                              <span className="font-extrabold text-[#0a1829]">{bags.toLocaleString()} bags</span>
-                              <span className="ml-2 text-[11px] text-slate-400">({Number(it.quantity || 0).toLocaleString()} kg)</span>
+                            <div className="shrink-0 text-right font-mono whitespace-nowrap">
+                              <span className="font-extrabold text-[#0a1829]">{bags.toLocaleString()}</span>
+                              <span className="ml-1 text-[10px] text-slate-400">({Number(it.quantity || 0).toLocaleString()} kg)</span>
                             </div>
                           </div>
                         );
@@ -2768,16 +2780,16 @@ export default function DispatchPage() {
               </div>
 
               {/* Sticky Action Footer */}
-              <div className="shrink-0 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3.5">
+              <div className="shrink-0 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3">
                 <p className="hidden sm:block text-[11px] text-slate-500">
-                  Stock moves <strong>DEB → GIT</strong> now; final <strong>GIT → {destName}</strong> posts after branch receipt.
+                  Moves stock <strong>DEB → GIT</strong> now; final <strong>GIT → {destName}</strong> posts after branch receipt.
                 </p>
                 <div className="flex items-center gap-2 ml-auto">
                   <button
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => setIbtModalOrder(null)}
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
                   >
                     Cancel
                   </button>
@@ -2785,7 +2797,7 @@ export default function DispatchPage() {
                     type="button"
                     disabled={isSubmitting || !ibtModalRef.trim() || ibtModalItems.length === 0}
                     onClick={() => void confirmRaiseIbtToTransit()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50"
                   >
                     <ShieldCheck className="h-4 w-4" />
                     {isSubmitting ? 'Posting to Sage...' : 'Approve & Post IBT to GIT'}

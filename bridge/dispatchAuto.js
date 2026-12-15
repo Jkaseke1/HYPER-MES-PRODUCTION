@@ -29,7 +29,7 @@ async function handleDispatchIbtToTransit(syncEvent) {
   console.log('\n  -> Dispatch IBT to Goods In Transit (DEB -> GIT) (SDK)');
   if (!SDK_API_KEY) throw new Error('Missing SAGE_SDK_API_KEY or HYPER_SAGE_API_KEY for protected Sage SDK API');
   const { data: dispatch, error } = await supabase.from('dispatch_orders')
-    .select('id, dispatch_number, physical_dnote_number, dispatch_type, status, branch_id, ibt_transit_status, ibt_transit_reference, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
+    .select('id, dispatch_number, physical_dnote_number, dispatch_type, status, branch_id, extra_items, ibt_transit_status, ibt_transit_reference, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
     .eq('id', syncEvent.reference_id).single();
   if (error || !dispatch) throw new Error(`Dispatch not found: ${syncEvent.reference_id}`);
   if (dispatch.dispatch_type !== 'branch_transfer') throw new Error(`Dispatch ${dispatch.dispatch_number} is not a branch transfer.`);
@@ -69,6 +69,28 @@ async function handleDispatchIbtToTransit(syncEvent) {
     posted.push({ itemCode, quantityKg, kgPerSageUnit, sageUnits, body, response: res });
   }
 
+  // Also post Sage-tracked non-feed equipment/vet items (e.g. WF3, TF6, ASHO100, LH) in units; skip non-stock stationery/supplies
+  const sageExtraItems = Array.isArray(dispatch.extra_items)
+    ? dispatch.extra_items.filter((ex) => ex && ex.post_to_sage && ex.sage_code && Number(ex.quantity) > 0)
+    : [];
+  for (const ex of sageExtraItems) {
+    const itemCode = String(ex.sage_code).trim().toUpperCase();
+    const qtyUnits = Math.round(Number(ex.quantity));
+    const dnoteRef = dispatch.physical_dnote_number || dispatch.dispatch_number;
+    const body = {
+      itemCode,
+      fromWarehouse: sourceWarehouse,
+      toWarehouse: TRANSIT_WAREHOUSE_CODE,
+      quantity: qtyUnits,
+      reference: ibtRef,
+      reference2: `DN ${dnoteRef} | ${dispatch.dispatch_number} -> ${dispatch.branches?.name || ''}`.substring(0, 50),
+      confirmPost: true,
+    };
+    console.log(`  [Non-Feed] ${itemCode}: ${qtyUnits} unit(s) ${sourceWarehouse} -> ${TRANSIT_WAREHOUSE_CODE}`);
+    const res = DRY_RUN ? { dryRun: true } : await postJson(`${SDK_BASE_URL}/api/v1/warehouse-transfers/post`, body);
+    posted.push({ itemCode, quantityKg: 0, kgPerSageUnit: 1, sageUnits: qtyUnits, body, response: res });
+  }
+
   if (!DRY_RUN) {
     const { error: updateErr } = await supabase.from('dispatch_orders').update({
       ibt_transit_status: 'posted',
@@ -100,7 +122,7 @@ async function handleDispatch(syncEvent) {
   console.log('\n  -> Branch Dispatch Final IBT Transfer (SDK)');
   if (!SDK_API_KEY) throw new Error('Missing SAGE_SDK_API_KEY or HYPER_SAGE_API_KEY for protected Sage SDK API');
   const { data: dispatch, error } = await supabase.from('dispatch_orders')
-    .select('id, dispatch_number, physical_dnote_number, dispatch_type, status, branch_id, ibt_transit_status, ibt_transit_reference, branch_confirmation_status, accounts_posting_status, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
+    .select('id, dispatch_number, physical_dnote_number, dispatch_type, status, branch_id, extra_items, ibt_transit_status, ibt_transit_reference, branch_confirmation_status, accounts_posting_status, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
     .eq('id', syncEvent.reference_id).single();
   if (error || !dispatch) throw new Error(`Dispatch not found: ${syncEvent.reference_id}`);
   if (dispatch.dispatch_type !== 'branch_transfer') throw new Error(`Dispatch ${dispatch.dispatch_number} is not a branch transfer; direct-customer dispatches require their sales-document workflow.`);
@@ -140,6 +162,28 @@ async function handleDispatch(syncEvent) {
     console.log(`  ${itemCode}: ${quantityKg}kg (${sageUnits} Sage unit(s) x ${kgPerSageUnit}kg) ${sourceWarehouse} -> ${destinationWarehouse}`);
     if (!DRY_RUN) await postJson(`${SDK_BASE_URL}/api/v1/warehouse-transfers/post`, body);
     posted.push({ itemCode, quantityKg, kgPerSageUnit, sageUnits, body });
+  }
+
+  // Also post Sage-tracked non-feed equipment/vet items (e.g. WF3, TF6, ASHO100, LH) in units; skip non-stock stationery/supplies
+  const sageExtraItems = Array.isArray(dispatch.extra_items)
+    ? dispatch.extra_items.filter((ex) => ex && ex.post_to_sage && ex.sage_code && Number(ex.quantity) > 0)
+    : [];
+  for (const ex of sageExtraItems) {
+    const itemCode = String(ex.sage_code).trim().toUpperCase();
+    const qtyUnits = Math.round(Number(ex.quantity));
+    const dnoteRef = dispatch.physical_dnote_number || dispatch.dispatch_number;
+    const body = {
+      itemCode,
+      fromWarehouse: sourceWarehouse,
+      toWarehouse: destinationWarehouse,
+      quantity: qtyUnits,
+      reference: (dispatch.ibt_transit_reference || dispatch.dispatch_number).substring(0, 50),
+      reference2: `DN ${dnoteRef} | ${dispatch.dispatch_number} -> ${dispatch.branches?.name || ''}`.substring(0, 50),
+      confirmPost: true,
+    };
+    console.log(`  [Non-Feed] ${itemCode}: ${qtyUnits} unit(s) ${sourceWarehouse} -> ${destinationWarehouse}`);
+    if (!DRY_RUN) await postJson(`${SDK_BASE_URL}/api/v1/warehouse-transfers/post`, body);
+    posted.push({ itemCode, quantityKg: 0, kgPerSageUnit: 1, sageUnits: qtyUnits, body });
   }
   return {
     message: `Posted branch transfer ${dispatch.dispatch_number}: ${posted.length} item(s) from ${sourceWarehouse} to ${destinationWarehouse}.`,

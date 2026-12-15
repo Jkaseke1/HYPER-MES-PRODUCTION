@@ -39,6 +39,51 @@ export interface DraftReorderLine {
   qty_bags_raw: string;
 }
 
+export interface NonFeedOrderItem {
+  id: string;
+  category: 'equipment_vet' | 'supplies';
+  sage_code: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  post_to_sage: boolean;
+}
+
+export const NON_FEED_CATALOG: Array<{ sage_code: string; name: string; category: 'equipment_vet' | 'supplies'; unit: string; post_to_sage: boolean }> = [
+  // Poultry Equipment (Sage WhseItem = 1)
+  { sage_code: 'WF2', name: 'Water Font 2L', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'WF3', name: 'Water Font 3L', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'WF4', name: 'Water Font 4L', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'WF6', name: 'Water Font 6L', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'WF9', name: 'Water Font 9L', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'WF10', name: 'Water Font 10L', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'WF11', name: 'Water Font 11L', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'TF3', name: 'Tube Feeder 3kg', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'TF6', name: 'Tube Feeder 6kg', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'TF8', name: 'Tube Feeder 8kg', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'TF9', name: 'Tube Feeder 9kg', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'TF12', name: 'Tube Feeder 12kg', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  { sage_code: 'LH', name: 'Lamp Holder', category: 'equipment_vet', unit: 'units', post_to_sage: true },
+  // Vet Meds & Supplements (Sage WhseItem = 1)
+  { sage_code: 'ASHO100', name: 'Ashoxy 20% 100g', category: 'equipment_vet', unit: 'packs', post_to_sage: true },
+  { sage_code: 'ASHO25', name: 'Ashoxy 20% 25g', category: 'equipment_vet', unit: 'packs', post_to_sage: true },
+  { sage_code: 'ASHOC100', name: 'Ashoxy Chick 100g', category: 'equipment_vet', unit: 'packs', post_to_sage: true },
+  { sage_code: 'ASHOE100', name: 'Ashoxy Egg 100g', category: 'equipment_vet', unit: 'packs', post_to_sage: true },
+  { sage_code: 'ASHOLA', name: 'Ashoxy 20% LA 100ml', category: 'equipment_vet', unit: 'bottles', post_to_sage: true },
+  { sage_code: 'STRESS100', name: 'Stressmix 100g', category: 'equipment_vet', unit: 'packs', post_to_sage: true },
+  { sage_code: 'STR100', name: "Irvine's Stressmix 100g", category: 'equipment_vet', unit: 'packs', post_to_sage: true },
+  { sage_code: 'STR1000', name: 'Stressmix 1kg', category: 'equipment_vet', unit: 'packs', post_to_sage: true },
+  { sage_code: 'STRW100', name: 'Stresswin 100g', category: 'equipment_vet', unit: 'packs', post_to_sage: true },
+  // Non-Stock Branch Supplies & Stationery (D-Note Only)
+  { sage_code: '', name: 'Infrared Light', category: 'supplies', unit: 'units', post_to_sage: false },
+  { sage_code: '', name: 'Analysis Book', category: 'supplies', unit: 'books', post_to_sage: false },
+  { sage_code: '', name: 'Blue Receipt Book', category: 'supplies', unit: 'books', post_to_sage: false },
+  { sage_code: '', name: 'Manual Invoice Book', category: 'supplies', unit: 'books', post_to_sage: false },
+  { sage_code: '', name: 'Pens', category: 'supplies', unit: 'pcs', post_to_sage: false },
+  { sage_code: '', name: 'Toilet Cleaner 5L', category: 'supplies', unit: 'bottles', post_to_sage: false },
+  { sage_code: '', name: 'Dishwasher 5L', category: 'supplies', unit: 'bottles', post_to_sage: false },
+];
+
 export interface ReorderDraftPayload {
   branch_id: string;
   priority: 'normal' | 'urgent' | 'critical';
@@ -52,6 +97,7 @@ export interface ReorderDraftPayload {
     qty_bags: number;
     qty_kg: number;
   }[];
+  extra_items: NonFeedOrderItem[];
 }
 
 interface Props {
@@ -92,6 +138,7 @@ export default function NewBranchReorderModal({
   const [neededByDate, setNeededByDate] = useState(() => new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<DraftReorderLine[]>(() => [makeLine()]);
+  const [extraLines, setExtraLines] = useState<Array<{ key: string; sage_code: string; name: string; qty_raw: string; unit: string; category: 'equipment_vet' | 'supplies'; post_to_sage: boolean }>>([]);
   const [openPickerKey, setOpenPickerKey] = useState<string | null>(null);
   const [pickerSearch, setPickerSearch] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -217,9 +264,26 @@ export default function NewBranchReorderModal({
     setNeededByDate(new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10));
     setNotes('');
     setLines([makeLine()]);
+    setExtraLines([]);
     setOpenPickerKey(null);
     setPickerSearch('');
     setValidationError(null);
+  };
+
+  const addExtraLine = () => {
+    setValidationError(null);
+    setExtraLines((prev) => [
+      ...prev,
+      {
+        key: `ex-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sage_code: '',
+        name: '',
+        qty_raw: '',
+        unit: 'units',
+        category: 'supplies',
+        post_to_sage: false,
+      },
+    ]);
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -236,19 +300,42 @@ export default function NewBranchReorderModal({
     }
 
     const nonEmpty = analyzedLines.filter((a) => a.line.formulation_id || a.raw !== '');
-    if (nonEmpty.length === 0) {
-      setValidationError('Add at least one finished product and enter a whole-bag quantity.');
+    const nonEmptyExtras = extraLines.filter((ex) => ex.name.trim() || ex.sage_code.trim() || ex.qty_raw.trim());
+    if (nonEmpty.length === 0 && nonEmptyExtras.length === 0) {
+      setValidationError('Add at least one finished product or non-feed item before submitting.');
       return;
     }
     for (const a of nonEmpty) {
       if (!a.formula) {
-        setValidationError('Every line with a quantity must have a product selected.');
+        setValidationError('Every feed line with a quantity must have a product selected.');
         return;
       }
       if (!a.isValidWholeBags) {
         setValidationError(`Enter a positive whole number of bags for ${a.formula.name}.`);
         return;
       }
+    }
+    const parsedExtras: NonFeedOrderItem[] = [];
+    for (const ex of nonEmptyExtras) {
+      const label = ex.name.trim() || ex.sage_code.trim();
+      const qty = Math.round(Number(ex.qty_raw.trim() || 0));
+      if (!label) {
+        setValidationError('Enter a name or code for every non-feed item.');
+        return;
+      }
+      if (!Number.isInteger(qty) || qty <= 0) {
+        setValidationError(`Enter a positive whole quantity for ${label}.`);
+        return;
+      }
+      parsedExtras.push({
+        id: ex.key,
+        category: ex.category,
+        sage_code: ex.sage_code.trim().toUpperCase(),
+        name: label,
+        quantity: qty,
+        unit: ex.unit.trim() || 'units',
+        post_to_sage: Boolean(ex.post_to_sage && ex.sage_code.trim()),
+      });
     }
 
     const ok = await onSubmit({
@@ -264,6 +351,7 @@ export default function NewBranchReorderModal({
         qty_bags: a.qtyBags,
         qty_kg: a.qtyKg,
       })),
+      extra_items: parsedExtras,
     });
 
     if (ok) {
@@ -602,6 +690,142 @@ export default function NewBranchReorderModal({
                 );
               })}
             </div>
+          </section>
+
+          {/* Section 2B: Non-Feed Items (Equipment, Vet Meds & Branch Supplies) */}
+          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-5 w-5 items-center justify-center rounded-md bg-teal-600 text-[10px] font-extrabold text-white">+</span>
+                <div>
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0a1829]">
+                    Non-Feed Items (Equipment, Vet Meds &amp; Branch Supplies)
+                  </h3>
+                  <p className="text-[10.5px] text-slate-500">
+                    Optional — Water fonts, feeders, Ashoxy/Stresspack, lamp holders, books, pens, cleaning supplies.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={addExtraLine}
+                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-100"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Non-Feed Item
+              </button>
+            </div>
+
+            {extraLines.length > 0 && (
+              <div className="space-y-2.5">
+                <datalist id="non-feed-catalog-list">
+                  {NON_FEED_CATALOG.map((c) => (
+                    <option key={`${c.sage_code}-${c.name}`} value={c.sage_code ? `${c.sage_code} — ${c.name}` : c.name} />
+                  ))}
+                </datalist>
+                {extraLines.map((ex) => (
+                  <div key={ex.key} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                      <div className="sm:col-span-6">
+                        <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          Item (Pick Equipment/Vet Code or Type Supply) *
+                        </label>
+                        <input
+                          type="text"
+                          list="non-feed-catalog-list"
+                          value={ex.sage_code ? `${ex.sage_code} — ${ex.name}` : ex.name}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const matched = NON_FEED_CATALOG.find(
+                              (c) =>
+                                (c.sage_code && `${c.sage_code} — ${c.name}`.toLowerCase() === raw.trim().toLowerCase()) ||
+                                (c.sage_code && c.sage_code.toLowerCase() === raw.trim().toLowerCase()) ||
+                                c.name.toLowerCase() === raw.trim().toLowerCase()
+                            );
+                            setExtraLines((prev) =>
+                              prev.map((row) =>
+                                row.key !== ex.key
+                                  ? row
+                                  : matched
+                                    ? {
+                                        ...row,
+                                        sage_code: matched.sage_code,
+                                        name: matched.name,
+                                        unit: matched.unit,
+                                        category: matched.category,
+                                        post_to_sage: matched.post_to_sage,
+                                      }
+                                    : {
+                                        ...row,
+                                        sage_code: '',
+                                        name: raw,
+                                        category: 'supplies',
+                                        post_to_sage: false,
+                                      }
+                              )
+                            );
+                          }}
+                          placeholder="e.g. WF3 — Water Font 3L, ASHO100, Analysis Book, Pens..."
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Qty *</label>
+                        <input
+                          type="number"
+                          min={1}
+                          step={1}
+                          value={ex.qty_raw}
+                          onChange={(e) =>
+                            setExtraLines((prev) => prev.map((r) => (r.key === ex.key ? { ...r, qty_raw: e.target.value } : r)))
+                          }
+                          placeholder="e.g. 50"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-right font-mono text-xs font-extrabold text-slate-900"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Unit</label>
+                        <select
+                          value={ex.unit}
+                          onChange={(e) =>
+                            setExtraLines((prev) => prev.map((r) => (r.key === ex.key ? { ...r, unit: e.target.value } : r)))
+                          }
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-800"
+                        >
+                          <option value="units">units</option>
+                          <option value="packs">packs</option>
+                          <option value="bottles">bottles</option>
+                          <option value="books">books</option>
+                          <option value="pcs">pcs</option>
+                          <option value="boxes">boxes</option>
+                          <option value="5L">5L</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setExtraLines((prev) => prev.filter((r) => r.key !== ex.key))}
+                          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
+                          title="Remove non-feed item"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                      {ex.post_to_sage && ex.sage_code ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 border border-teal-200 px-2 py-0.5 font-bold text-teal-800">
+                          Sage Stock IBT ({ex.sage_code} · Units)
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-300 px-2 py-0.5 font-semibold text-slate-600">
+                          D-Note Only (Non-Stock Branch Supply)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Section 3: Order Summary */}
