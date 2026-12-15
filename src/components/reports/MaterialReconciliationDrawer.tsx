@@ -291,8 +291,8 @@ export default function MaterialReconciliationDrawer({
   if (Math.abs(mesVsSageDiff) > 10) {
     findings.push({
       level: 'warn',
-      title: `MES Stock vs Live Sage RM Drift: ${mesVsSageDiff > 0 ? '+' : ''}${fmtKg(mesVsSageDiff)} kg`,
-      detail: `PlantControl MES shows ${fmtKg(material.mesStockKg)} kg vs Live Sage RM (WH 18) ${fmtKg(material.systemStockKg)} kg. Check direct Sage sales/invoices (DEB/OInv) or unposted Sage GRVs.`,
+      title: `PlantControl vs Live Sage RM Drift: ${mesVsSageDiff > 0 ? '+' : ''}${fmtKg(mesVsSageDiff)} kg`,
+      detail: `PlantControl shows ${fmtKg(material.mesStockKg)} kg vs Live Sage RM (WH 18) ${fmtKg(material.systemStockKg)} kg. Check direct Sage sales/invoices (DEB/OInv) or unposted Sage GRVs.`,
     });
   }
   if (findings.length === 0) {
@@ -317,7 +317,7 @@ export default function MaterialReconciliationDrawer({
       { Metric: 'Live Sage PD Floor WIP — WH 19 (kg)', Value: Math.round(material.pdStockKg * 100) / 100 },
       { Metric: 'Total Plant Stock RM + PD (kg)', Value: Math.round(totalPlantSageKg * 100) / 100 },
       { Metric: 'Physical Counted (kg)', Value: material.physicalStockKg ?? 'Not entered' },
-      { Metric: `Variance (${material.varianceBasis === 'physical_vs_sage' ? 'Physical - Sage RM' : 'MES - Sage RM'})`, Value: Math.round(material.varianceKg * 100) / 100 },
+      { Metric: `Variance (${material.varianceBasis === 'physical_vs_sage' ? 'Physical - Sage RM' : 'PlantControl - Sage RM'})`, Value: Math.round(material.varianceKg * 100) / 100 },
       { Metric: 'Un-GRNd Weighbridge Trucks (kg)', Value: Math.round(totalUnlinkedWbtKg * 100) / 100 },
     ];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(eqRows), 'Reconciliation Equation');
@@ -408,7 +408,7 @@ export default function MaterialReconciliationDrawer({
     <div class="box"><div class="lbl">Live Sage RM (WH 18)</div><div class="val">${fmtKg(material.systemStockKg)} kg</div></div>
     <div class="box"><div class="lbl">Live Sage PD WIP (WH 19)</div><div class="val" style="color:#0369a1;">${fmtKg(material.pdStockKg)} kg</div></div>
     <div class="box"><div class="lbl">Physical Counted</div><div class="val">${material.physicalStockKg !== null ? fmtKg(material.physicalStockKg) + ' kg' : 'Not entered'}</div></div>
-    <div class="box"><div class="lbl">Variance (${material.varianceBasis === 'physical_vs_sage' ? 'Phys - Sage' : 'MES - Sage'})</div><div class="val" style="color:${Math.abs(material.varianceKg) > 10 ? '#b91c1c' : '#047857'};">${material.varianceKg > 0 ? '+' : ''}${fmtKg(material.varianceKg)} kg</div></div>
+    <div class="box"><div class="lbl">Variance (${material.varianceBasis === 'physical_vs_sage' ? 'Phys - Sage' : 'PlantControl - Sage'})</div><div class="val" style="color:${Math.abs(material.varianceKg) > 10 ? '#b91c1c' : '#047857'};">${material.varianceKg > 0 ? '+' : ''}${fmtKg(material.varianceKg)} kg</div></div>
   </div>
 
   <div style="font-weight:800;font-size:11px;margin:10px 0 6px;">AUTOMATED RECONCILIATION FINDINGS</div>
@@ -574,7 +574,7 @@ export default function MaterialReconciliationDrawer({
                 }`}
               >
                 <p className="text-[10px] font-bold uppercase text-slate-600">
-                  Variance ({material.varianceBasis === 'physical_vs_sage' ? 'Phys − Sage' : 'MES − Sage'})
+                  Variance ({material.varianceBasis === 'physical_vs_sage' ? 'Phys − Sage' : 'PlantControl − Sage'})
                 </p>
                 <p
                   className={`mt-1 text-base font-extrabold tabular-nums ${

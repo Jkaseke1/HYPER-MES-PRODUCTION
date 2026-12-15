@@ -1220,19 +1220,19 @@ export default function StockMovementDRSPage() {
               </span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-[13px]">
+              <table className="w-full text-[12px]">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <th className="px-3.5 py-3">Raw Material</th>
-                    <th className="px-2.5 py-3 text-right">Opening Stock</th>
-                    <th className="px-2.5 py-3 text-right text-emerald-700">Stock Receipts</th>
-                    <th className="px-2.5 py-3 text-right">Total</th>
-                    <th className="px-2.5 py-3 text-right text-amber-700">Issues to Prod.</th>
-                    <th className="px-2.5 py-3 text-right">Theo. Closing</th>
-                    <th className="px-2.5 py-3 text-right">Physical Stock</th>
-                    <th className="px-2.5 py-3 text-right">System Stock</th>
-                    <th className="px-2.5 py-3 text-right">Stock Variance</th>
-                    <th className="px-2.5 py-3 min-w-[140px]">Comment</th>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="px-2.5 py-2.5">Raw Material</th>
+                    <th className="px-2 py-2.5 text-right">Opening</th>
+                    <th className="px-2 py-2.5 text-right text-emerald-700">Receipts</th>
+                    <th className="px-2 py-2.5 text-right">Total</th>
+                    <th className="px-2 py-2.5 text-right text-amber-700">Issues</th>
+                    <th className="px-2 py-2.5 text-right">Theo. Close</th>
+                    <th className="px-2 py-2.5 text-right">Physical</th>
+                    <th className="px-2 py-2.5 text-right text-teal-800">Sage (RM/PD)</th>
+                    <th className="px-2 py-2.5 text-right">Variance</th>
+                    <th className="px-2 py-2.5 w-[104px]">Comment</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1262,37 +1262,29 @@ export default function StockMovementDRSPage() {
                           key={row.key}
                           className={`hover:bg-slate-50/80 transition-colors ${hasVar ? 'bg-rose-50/30' : ''}`}
                         >
-                          <td className="px-3.5 py-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setAuditMaterialKey(row.key)}
-                                className="text-left group"
-                                title="Open full reconciliation equation & dispute breakdown"
-                              >
-                                <p className="font-semibold text-slate-900 whitespace-nowrap group-hover:text-teal-700 group-hover:underline">
-                                  {row.name}
-                                </p>
-                                <p className="font-mono text-[11px] text-slate-400">{row.code}</p>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setAuditMaterialKey(row.key)}
-                                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-slate-700 hover:border-teal-500 hover:bg-teal-50 hover:text-teal-800 transition-colors"
-                                title="Open full equation & document breakdown to close any dispute"
-                              >
-                                <FileSearch className="h-3 w-3" />
-                                Breakdown
-                              </button>
-                            </div>
+                          <td className="px-2.5 py-2 max-w-[165px]">
+                            <button
+                              type="button"
+                              onClick={() => setAuditMaterialKey(row.key)}
+                              className="w-full text-left group"
+                              title="Click to open full PlantControl & Sage reconciliation breakdown"
+                            >
+                              <p className="font-semibold text-slate-900 truncate group-hover:text-teal-700 group-hover:underline">
+                                {row.name}
+                              </p>
+                              <span className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-400 group-hover:text-teal-600">
+                                {row.code}
+                                <FileSearch className="h-2.5 w-2.5 opacity-70" />
+                              </span>
+                            </button>
                           </td>
-                          <td className="px-2.5 py-2.5 text-right tabular-nums text-slate-600 whitespace-nowrap">
+                          <td className="px-2 py-2 text-right tabular-nums text-slate-600 whitespace-nowrap">
                             {fmtKg(row.openingKg)}
                             {row.openingSource === 'derived' && (
-                              <span className="block text-[10px] text-slate-400">auto</span>
+                              <span className="block text-[9px] text-slate-400">auto</span>
                             )}
                           </td>
-                          <td className="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">
                             {row.receivedKg > 0 ? (
                               <button
                                 type="button"
@@ -1301,7 +1293,7 @@ export default function StockMovementDRSPage() {
                                 title="View GRV receipts for this material"
                               >
                                 <span>+{fmtKg(row.receivedKg)}</span>
-                                <span className="text-[10px] font-medium text-emerald-600/80">
+                                <span className="text-[9px] font-medium text-emerald-600/80">
                                   {row.receivedCount} GRV{row.receivedCount === 1 ? '' : 's'}
                                 </span>
                               </button>
@@ -1309,10 +1301,10 @@ export default function StockMovementDRSPage() {
                               <span className="text-slate-300">0</span>
                             )}
                           </td>
-                          <td className="px-2.5 py-2.5 text-right tabular-nums text-slate-700 font-medium whitespace-nowrap">
+                          <td className="px-2 py-2 text-right tabular-nums text-slate-700 font-medium whitespace-nowrap">
                             {fmtKg(row.totalAvailableKg)}
                           </td>
-                          <td className="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">
                             {row.outgoingKg > 0 ? (
                               <button
                                 type="button"
@@ -1321,7 +1313,7 @@ export default function StockMovementDRSPage() {
                                 title="View IST outgoing transfers for this material"
                               >
                                 <span>-{fmtKg(row.outgoingKg)}</span>
-                                <span className="text-[10px] font-medium text-amber-600/80">
+                                <span className="text-[9px] font-medium text-amber-600/80">
                                   {row.outgoingCount} IST{row.outgoingCount === 1 ? '' : 's'}
                                 </span>
                               </button>
@@ -1329,10 +1321,10 @@ export default function StockMovementDRSPage() {
                               <span className="text-slate-300">0</span>
                             )}
                           </td>
-                          <td className="px-2.5 py-2.5 text-right tabular-nums font-semibold text-slate-800 whitespace-nowrap">
+                          <td className="px-2 py-2 text-right tabular-nums font-semibold text-slate-800 whitespace-nowrap">
                             {fmtKg(row.theoClosingKg)}
                           </td>
-                          <td className="px-2.5 py-2.5 text-right whitespace-nowrap">
+                          <td className="px-2 py-2 text-right whitespace-nowrap">
                             <input
                               type="text"
                               inputMode="decimal"
@@ -1342,30 +1334,30 @@ export default function StockMovementDRSPage() {
                                 setLocalPhysicalEdits((prev) => ({ ...prev, [row.key]: cleaned }));
                               }}
                               onBlur={(e) => void savePhysicalStock(row, e.target.value)}
-                              placeholder="Enter count"
-                              className="w-28 rounded border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums focus:border-teal-600 focus:outline-none"
+                              placeholder="Count"
+                              className="w-[82px] rounded border border-slate-200 bg-white px-1.5 py-1 text-right font-mono text-[11px] font-semibold text-slate-900 tabular-nums focus:border-teal-600 focus:outline-none"
                             />
                             {row.physicalSource === 'stock_take' && (
-                              <span className="block text-[10px] text-teal-600">from Stock Take</span>
+                              <span className="block text-[9px] text-teal-600">Stock Take</span>
                             )}
                           </td>
-                          <td className="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">
                             <span className="font-semibold text-slate-900">{fmtKg(row.systemStockKg)}</span>
                             {row.pdStockKg > 0.5 && (
                               <span
-                                className="block text-[10px] font-semibold text-sky-700"
+                                className="block text-[9px] font-semibold text-sky-700"
                                 title="Live stock currently sitting unconsumed in Production (PD) warehouse in Sage"
                               >
                                 +PD: {fmtKg(row.pdStockKg, 0)}
                               </span>
                             )}
                           </td>
-                          <td className="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">
                             {Math.abs(row.varianceKg) < 0.5 ? (
-                              <span className="text-xs font-semibold text-emerald-600">0</span>
+                              <span className="text-[11px] font-semibold text-emerald-600">0</span>
                             ) : (
                               <span
-                                className={`inline-block rounded px-1.5 py-0.5 text-xs font-bold ${
+                                className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-bold ${
                                   Math.abs(row.varianceKg) > 10
                                     ? 'bg-rose-100 text-rose-700'
                                     : 'bg-amber-100 text-amber-700'
@@ -1373,18 +1365,18 @@ export default function StockMovementDRSPage() {
                                 title={
                                   row.varianceBasis === 'physical_vs_sage'
                                     ? 'Physical Counted minus Live Sage RM (WH 18)'
-                                    : 'PlantControl MES Stock minus Live Sage RM (WH 18)'
+                                    : 'PlantControl Stock minus Live Sage RM (WH 18)'
                                 }
                               >
                                 {row.varianceKg > 0 ? '+' : ''}
                                 {fmtKg(row.varianceKg)}
                               </span>
                             )}
-                            <span className="block text-[10px] text-slate-400">
-                              {row.varianceBasis === 'physical_vs_sage' ? 'Phys − Sage' : 'MES − Sage'}
+                            <span className="block text-[9px] text-slate-400">
+                              {row.varianceBasis === 'physical_vs_sage' ? 'Phys − Sage' : 'PC − Sage'}
                             </span>
                           </td>
-                          <td className="px-2.5 py-2.5">
+                          <td className="px-2 py-2">
                             <input
                               type="text"
                               value={row.comment}
@@ -1393,7 +1385,7 @@ export default function StockMovementDRSPage() {
                               }
                               onBlur={(e) => void saveRowComment(row, e.target.value)}
                               placeholder="Note..."
-                              className="w-full min-w-[120px] rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-teal-600 focus:outline-none"
+                              className="w-full min-w-[84px] rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] text-slate-700 focus:border-teal-600 focus:outline-none"
                             />
                           </td>
                         </tr>
@@ -1404,32 +1396,32 @@ export default function StockMovementDRSPage() {
                 {visibleSummaryRows.length > 0 && (
                   <tfoot>
                     <tr className="border-t-2 border-slate-300 bg-slate-100 font-extrabold text-slate-900">
-                      <td className="px-3.5 py-3">TOTAL ({visibleSummaryRows.length} items)</td>
-                      <td className="px-2.5 py-3 text-right tabular-nums">
+                      <td className="px-2.5 py-2.5">TOTAL ({visibleSummaryRows.length})</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">
                         {fmtKg(visibleSummaryRows.reduce((s, r) => s + r.openingKg, 0))}
                       </td>
-                      <td className="px-2.5 py-3 text-right tabular-nums text-emerald-700">
+                      <td className="px-2 py-2.5 text-right tabular-nums text-emerald-700">
                         +{fmtKg(visibleSummaryRows.reduce((s, r) => s + r.receivedKg, 0))}
                       </td>
-                      <td className="px-2.5 py-3 text-right tabular-nums">
+                      <td className="px-2 py-2.5 text-right tabular-nums">
                         {fmtKg(visibleSummaryRows.reduce((s, r) => s + r.totalAvailableKg, 0))}
                       </td>
-                      <td className="px-2.5 py-3 text-right tabular-nums text-amber-700">
+                      <td className="px-2 py-2.5 text-right tabular-nums text-amber-700">
                         -{fmtKg(visibleSummaryRows.reduce((s, r) => s + r.outgoingKg, 0))}
                       </td>
-                      <td className="px-2.5 py-3 text-right tabular-nums">
+                      <td className="px-2 py-2.5 text-right tabular-nums">
                         {fmtKg(visibleSummaryRows.reduce((s, r) => s + r.theoClosingKg, 0))}
                       </td>
-                      <td className="px-2.5 py-3 text-right tabular-nums">
+                      <td className="px-2 py-2.5 text-right tabular-nums">
                         {fmtKg(visibleSummaryRows.reduce((s, r) => s + (r.physicalStockKg ?? 0), 0))}
                       </td>
-                      <td className="px-2.5 py-3 text-right tabular-nums">
+                      <td className="px-2 py-2.5 text-right tabular-nums">
                         {fmtKg(visibleSummaryRows.reduce((s, r) => s + r.systemStockKg, 0))}
                       </td>
-                      <td className="px-2.5 py-3 text-right tabular-nums">
+                      <td className="px-2 py-2.5 text-right tabular-nums">
                         {fmtKg(visibleSummaryRows.reduce((s, r) => s + r.varianceKg, 0))}
                       </td>
-                      <td className="px-2.5 py-3" />
+                      <td className="px-2 py-2.5" />
                     </tr>
                   </tfoot>
                 )}
