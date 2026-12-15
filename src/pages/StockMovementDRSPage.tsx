@@ -147,10 +147,11 @@ interface DrsSummaryRow {
   theoClosingKg: number;
   physicalStockKg: number | null;
   physicalSource: 'snapshot' | 'stock_take' | 'manual' | null;
+  mesStockKg: number;
   systemStockKg: number;
   pdStockKg: number;
   varianceKg: number;
-  varianceBasis: 'physical_vs_theo' | 'system_vs_theo';
+  varianceBasis: 'physical_vs_sage' | 'mes_vs_sage';
   comment: string;
 }
 
@@ -207,6 +208,7 @@ export default function StockMovementDRSPage() {
   const [stockTakeCounts, setStockTakeCounts] = useState<Map<string, number>>(new Map());
   const [sageRmMap, setSageRmMap] = useState<Map<string, number>>(new Map());
   const [sagePdMap, setSagePdMap] = useState<Map<string, number>>(new Map());
+  const [sageLastSyncedAt, setSageLastSyncedAt] = useState<string | null>(null);
   const [localPhysicalEdits, setLocalPhysicalEdits] = useState<Record<string, string>>({});
   const [localCommentEdits, setLocalCommentEdits] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -249,8 +251,8 @@ export default function StockMovementDRSPage() {
           .order('snapshot_date', { ascending: true }),
         supabase
           .from('sage_stock_balances')
-          .select('raw_material_id, warehouse_code, quantity')
-          .in('warehouse_code', ['RM', 'PD']),
+          .select('raw_material_id, warehouse_id, quantity, last_synced_at')
+          .in('warehouse_id', [18, 19]),
         supabase
           .from('stock_takes')
           .select('id')
@@ -287,20 +289,25 @@ export default function StockMovementDRSPage() {
       setOpeningSnapshots(snapMap);
       setEndSnapshots(endSnapMap);
 
-      // Live Sage RM & PD balances per raw_material_id
+      // Live Sage RM (warehouse_id = 18) & PD (warehouse_id = 19) balances per raw_material_id
       const rmMap = new Map<string, number>();
       const pdMap = new Map<string, number>();
+      let latestSageSync: string | null = null;
       if (!sageBalRes.error && Array.isArray(sageBalRes.data)) {
         for (const b of sageBalRes.data as any[]) {
           if (!b.raw_material_id) continue;
-          const wh = String(b.warehouse_code || '').trim().toUpperCase();
+          const whId = Number(b.warehouse_id);
           const qty = Number(b.quantity || 0);
-          if (wh === 'RM') rmMap.set(b.raw_material_id, (rmMap.get(b.raw_material_id) || 0) + qty);
-          if (wh === 'PD') pdMap.set(b.raw_material_id, (pdMap.get(b.raw_material_id) || 0) + qty);
+          if (whId === 18) rmMap.set(b.raw_material_id, (rmMap.get(b.raw_material_id) || 0) + qty);
+          if (whId === 19) pdMap.set(b.raw_material_id, (pdMap.get(b.raw_material_id) || 0) + qty);
+          if (b.last_synced_at && (!latestSageSync || String(b.last_synced_at) > latestSageSync)) {
+            latestSageSync = String(b.last_synced_at);
+          }
         }
       }
       setSageRmMap(rmMap);
       setSagePdMap(pdMap);
+      setSageLastSyncedAt(latestSageSync);
 
       // Latest Stock Take physical counts as automatic fallback when no snapshot physical_stock exists
       const stMap = new Map<string, number>();
@@ -429,7 +436,8 @@ export default function StockMovementDRSPage() {
     for (const m of materials) {
       const k = normKey(m.name);
       if (!k) continue;
-      const liveRm = sageRmMap.has(m.id) ? sageRmMap.get(m.id)! : Number(m.current_stock || 0);
+      const mesStock = Number(m.current_stock || 0);
+      const liveRm = sageRmMap.has(m.id) ? sageRmMap.get(m.id)! : mesStock;
       const livePd = sagePdMap.get(m.id) || 0;
       byKey.set(k, {
         key: k,
@@ -447,10 +455,11 @@ export default function StockMovementDRSPage() {
         theoClosingKg: 0,
         physicalStockKg: null,
         physicalSource: null,
+        mesStockKg: mesStock,
         systemStockKg: liveRm,
         pdStockKg: livePd,
         varianceKg: 0,
-        varianceBasis: 'system_vs_theo',
+        varianceBasis: 'mes_vs_sage',
         comment: '',
       });
     }
@@ -476,10 +485,11 @@ export default function StockMovementDRSPage() {
           theoClosingKg: 0,
           physicalStockKg: null,
           physicalSource: null,
+          mesStockKg: 0,
           systemStockKg: 0,
           pdStockKg: 0,
           varianceKg: 0,
-          varianceBasis: 'system_vs_theo',
+          varianceBasis: 'mes_vs_sage',
           comment: '',
         };
         byKey.set(k, row);
@@ -509,10 +519,11 @@ export default function StockMovementDRSPage() {
           theoClosingKg: 0,
           physicalStockKg: null,
           physicalSource: null,
+          mesStockKg: 0,
           systemStockKg: 0,
           pdStockKg: 0,
           varianceKg: 0,
-          varianceBasis: 'system_vs_theo',
+          varianceBasis: 'mes_vs_sage',
           comment: '',
         };
         byKey.set(k, row);
@@ -526,17 +537,11 @@ export default function StockMovementDRSPage() {
     BULK_MATERIAL_ORDER.forEach((name, idx) => orderIndex.set(normKey(name), idx));
 
     const result = Array.from(byKey.values()).map((row) => {
-      const snapOpening = openingSnapshots.get(row.key);
       const endSnap = endSnapshots.get(row.key);
-      let openingKg: number;
-      let openingSource: 'snapshot' | 'derived';
-      if (snapOpening !== undefined) {
-        openingKg = snapOpening;
-        openingSource = 'snapshot';
-      } else {
-        openingKg = Math.max(0, row.systemStockKg - row.receivedKg + row.outgoingKg);
-        openingSource = 'derived';
-      }
+      // Derive clean Opening Stock from live Sage RM balance (WH 18) minus period receipts plus period issues.
+      // (Old rm_daily_snapshots.opening_stock had stale multi-warehouse sums, so we only use live Sage-anchored opening.)
+      const openingKg = Math.max(0, row.systemStockKg - row.receivedKg + row.outgoingKg);
+      const openingSource: 'snapshot' | 'derived' = 'derived';
       const totalAvailableKg = openingKg + row.receivedKg;
       const theoClosingKg = totalAvailableKg - row.outgoingKg;
 
@@ -556,10 +561,10 @@ export default function StockMovementDRSPage() {
         physicalSource = 'stock_take';
       }
 
-      const varianceBasis: 'physical_vs_theo' | 'system_vs_theo' =
-        physicalStockKg !== null ? 'physical_vs_theo' : 'system_vs_theo';
+      const varianceBasis: 'physical_vs_sage' | 'mes_vs_sage' =
+        physicalStockKg !== null ? 'physical_vs_sage' : 'mes_vs_sage';
       const varianceKg =
-        physicalStockKg !== null ? physicalStockKg - theoClosingKg : row.systemStockKg - theoClosingKg;
+        physicalStockKg !== null ? physicalStockKg - row.systemStockKg : row.mesStockKg - row.systemStockKg;
 
       const comment =
         localCommentEdits[row.key] !== undefined
@@ -623,7 +628,7 @@ export default function StockMovementDRSPage() {
           theo_closing_stock: row.theoClosingKg,
           physical_stock: numeric,
           system_stock: row.systemStockKg,
-          stock_variance: numeric !== null ? numeric - row.theoClosingKg : row.systemStockKg - row.theoClosingKg,
+          stock_variance: numeric !== null ? numeric - row.systemStockKg : row.mesStockKg - row.systemStockKg,
           comment: row.comment || null,
         },
         { onConflict: 'snapshot_date,raw_material_name' }
@@ -974,7 +979,11 @@ export default function StockMovementDRSPage() {
             ))}
           </div>
           <span className="text-[11px] text-slate-400">
-            {lastRefreshed ? `Synced live at ${format(lastRefreshed, 'HH:mm:ss')}` : 'Loading live records...'}
+            {sageLastSyncedAt
+              ? `Live Sage RM (WH 18) & PD (WH 19) synced ${format(new Date(sageLastSyncedAt), 'dd MMM HH:mm')}`
+              : lastRefreshed
+              ? `Refreshed at ${format(lastRefreshed, 'HH:mm:ss')}`
+              : 'Loading live records...'}
           </span>
         </div>
       </section>
@@ -1322,9 +1331,9 @@ export default function StockMovementDRSPage() {
                                     : 'bg-amber-100 text-amber-700'
                                 }`}
                                 title={
-                                  row.varianceBasis === 'physical_vs_theo'
-                                    ? 'Physical Stock minus Theoretical Closing'
-                                    : 'Live System Stock minus Theoretical Closing'
+                                  row.varianceBasis === 'physical_vs_sage'
+                                    ? 'Physical Counted minus Live Sage RM (WH 18)'
+                                    : 'PlantControl MES Stock minus Live Sage RM (WH 18)'
                                 }
                               >
                                 {row.varianceKg > 0 ? '+' : ''}
@@ -1332,7 +1341,7 @@ export default function StockMovementDRSPage() {
                               </span>
                             )}
                             <span className="block text-[10px] text-slate-400">
-                              {row.varianceBasis === 'physical_vs_theo' ? 'Phys − Theo' : 'Sys − Theo'}
+                              {row.varianceBasis === 'physical_vs_sage' ? 'Phys − Sage' : 'MES − Sage'}
                             </span>
                           </td>
                           <td className="px-2.5 py-2.5">
