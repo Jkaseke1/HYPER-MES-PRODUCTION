@@ -18,6 +18,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileSearch,
   FileSpreadsheet,
   Filter,
   Layers,
@@ -41,6 +42,7 @@ import * as XLSX from 'xlsx';
 import { supabase } from '../lib/supabase';
 import StatusBadge from '../components/ui/StatusBadge';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
+import MaterialReconciliationDrawer from '../components/reports/MaterialReconciliationDrawer';
 
 const BULK_MATERIAL_ORDER = [
   'Beef Carcass Meal',
@@ -210,6 +212,7 @@ export default function StockMovementDRSPage() {
   const [sageLastSyncedAt, setSageLastSyncedAt] = useState<string | null>(null);
   const [localPhysicalEdits, setLocalPhysicalEdits] = useState<Record<string, string>>({});
   const [localCommentEdits, setLocalCommentEdits] = useState<Record<string, string>>({});
+  const [auditMaterialKey, setAuditMaterialKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
@@ -1260,8 +1263,28 @@ export default function StockMovementDRSPage() {
                           className={`hover:bg-slate-50/80 transition-colors ${hasVar ? 'bg-rose-50/30' : ''}`}
                         >
                           <td className="px-3.5 py-2.5">
-                            <p className="font-semibold text-slate-900 whitespace-nowrap">{row.name}</p>
-                            <p className="font-mono text-[11px] text-slate-400">{row.code}</p>
+                            <div className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setAuditMaterialKey(row.key)}
+                                className="text-left group"
+                                title="Open full reconciliation equation & dispute breakdown"
+                              >
+                                <p className="font-semibold text-slate-900 whitespace-nowrap group-hover:text-teal-700 group-hover:underline">
+                                  {row.name}
+                                </p>
+                                <p className="font-mono text-[11px] text-slate-400">{row.code}</p>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setAuditMaterialKey(row.key)}
+                                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-slate-700 hover:border-teal-500 hover:bg-teal-50 hover:text-teal-800 transition-colors"
+                                title="Open full equation & document breakdown to close any dispute"
+                              >
+                                <FileSearch className="h-3 w-3" />
+                                Breakdown
+                              </button>
+                            </div>
                           </td>
                           <td className="px-2.5 py-2.5 text-right tabular-nums text-slate-600 whitespace-nowrap">
                             {fmtKg(row.openingKg)}
@@ -1697,6 +1720,24 @@ export default function StockMovementDRSPage() {
           </div>
         </section>
       )}
+
+      {/* Material Reconciliation & Dispute Resolution Drawer */}
+      <MaterialReconciliationDrawer
+        material={auditMaterialKey ? summaryRows.find((r) => r.key === auditMaterialKey) || null : null}
+        startDate={startDate}
+        endDate={endDate}
+        receivedLines={
+          auditMaterialKey
+            ? receivedLines.filter((r) => normKey(r.materialName) === auditMaterialKey)
+            : []
+        }
+        outgoingLines={
+          auditMaterialKey
+            ? outgoingLines.filter((o) => normKey(o.materialName) === auditMaterialKey)
+            : []
+        }
+        onClose={() => setAuditMaterialKey(null)}
+      />
     </div>
   );
 }
