@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileText, Link2, Lock, Printer, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileText, Link2, Lock, Pencil, Printer, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -18,6 +18,7 @@ export default function ProductionNoticesPage() {
   const [showAllFormulas, setShowAllFormulas] = useState(false);
   const [selectedFormula, setSelectedFormula] = useState<Formulation | null>(null);
   const [selectedIngs, setSelectedIngs] = useState<FormulationIngredient[]>([]);
+  const [editingNotice, setEditingNotice] = useState<ProductionNoticeRecord | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [orders, setOrders] = useState<{ id: string; order_number: string; status: string; formulation_id: string | null }[]>([]);
   const [linkingNotice, setLinkingNotice] = useState<ProductionNoticeRecord | null>(null);
@@ -44,7 +45,7 @@ export default function ProductionNoticesPage() {
     void loadAll();
   }, [loadAll]);
 
-  const openNoticeBuilder = async (f: Formulation) => {
+  const openNoticeBuilder = async (f: Formulation, existingNotice: ProductionNoticeRecord | null = null) => {
     const { data, error } = await supabase
       .from('formulation_ingredients')
       .select('*, raw_materials(id, name, code, unit, category, cost_per_unit, current_stock)')
@@ -56,7 +57,26 @@ export default function ProductionNoticesPage() {
     }
     setSelectedFormula(f);
     setSelectedIngs((data || []) as FormulationIngredient[]);
+    setEditingNotice(existingNotice);
     setModalOpen(true);
+  };
+
+  const openSavedNoticeForEdit = async (notice: ProductionNoticeRecord) => {
+    let f = formulations.find((x) => x.id === notice.formulation_id) || formulations.find((x) => x.code === notice.formulation_code) || null;
+    if (!f) {
+      f = {
+        id: notice.formulation_id,
+        code: notice.formulation_code,
+        name: notice.formulation_name,
+        version: notice.version,
+        status: 'active',
+        batch_size: 1000,
+        batch_unit: notice.batch_unit || 'kg',
+        created_at: notice.issued_at,
+        updated_at: notice.issued_at,
+      } as any;
+    }
+    await openNoticeBuilder(f!, notice);
   };
 
   const latestByCode = useMemo(() => {
@@ -105,57 +125,21 @@ export default function ProductionNoticesPage() {
     );
   }, [notices, search]);
 
+  const orderById = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
+
   if (!isFinanceOrMd) {
-    const orderById = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
-
-  const openLinkModal = (notice: ProductionNoticeRecord) => {
-    setLinkingNotice(notice);
-    setSelectedOrderId(notice.production_order_id || '');
-    setManualMfpRef(notice.verification_notes ? notice.verification_notes.replace(/^Completed on\s+/i, '') : '');
-  };
-
-  const handleLinkMfp = async () => {
-    if (!linkingNotice) return;
-    setSavingLink(true);
-    try {
-      const picked = selectedOrderId ? orderById.get(selectedOrderId) : null;
-      const mfpLabel = picked?.order_number || manualMfpRef.trim();
-      const { error } = await supabase
-        .from('formula_production_notices')
-        .update({
-          production_order_id: selectedOrderId || null,
-          status: 'verified',
-          verified_by: profile?.id || null,
-          verified_at: new Date().toISOString(),
-          verification_notes: mfpLabel ? `Completed on ${mfpLabel}` : 'Marked completed',
-        })
-        .eq('id', linkingNotice.id);
-
-      if (error) throw error;
-      toast.success(`Marked ${linkingNotice.serial_number} completed${mfpLabel ? ` (${mfpLabel})` : ''}`);
-      setLinkingNotice(null);
-      await loadAll();
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to update Production Notice');
-    } finally {
-      setSavingLink(false);
-    }
-  };
-
-  return (
+    return (
       <div className="p-6 max-w-2xl mx-auto">
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
           <Lock className="h-8 w-8 text-amber-600 mx-auto" />
-          <h2 className="mt-3 text-lg font-extrabold text-slate-900">Finance &amp; MD Access Only</h2>
+          <h2 className="mt-3 text-lg font-extrabold text-slate-900">Restricted Access</h2>
           <p className="mt-1 text-sm text-slate-600">
-            Production Notice issuance, formula scaling, and serial control are restricted to Finance and Managing Director roles.
+            Production Notices are restricted to the Managing Director, Administrator, and Matthew only.
           </p>
         </div>
       </div>
     );
   }
-
-  const orderById = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
 
   const openLinkModal = (notice: ProductionNoticeRecord) => {
     setLinkingNotice(notice);
@@ -385,6 +369,14 @@ export default function ProductionNoticesPage() {
                           </button>
                           <button
                             type="button"
+                            onClick={() => void openSavedNoticeForEdit(n)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                            title="Re-open saved notice with all edited ingredients & KG/Mix"
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> Open &amp; Edit
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => printProductionNoticeWindow(n)}
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                           >
@@ -405,9 +397,13 @@ export default function ProductionNoticesPage() {
       {selectedFormula && (
         <ProductionNoticeModal
           open={modalOpen}
-          onClose={() => setModalOpen(false)}
+          onClose={() => {
+            setModalOpen(false);
+            setEditingNotice(null);
+          }}
           formulation={selectedFormula}
           ingredients={selectedIngs}
+          initialNotice={editingNotice}
           previousVersion={
             formulations
               .filter((v) => v.code === selectedFormula.code && v.id !== selectedFormula.id && Number(v.version) < Number(selectedFormula.version))
@@ -415,7 +411,10 @@ export default function ProductionNoticesPage() {
           }
           issuedById={profile?.id || null}
           issuedByName={profile?.full_name || profile?.email?.split('@')[0] || 'Finance / MD'}
-          onNoticeIssued={() => void loadAll()}
+          onNoticeIssued={() => {
+            setTab('register');
+            void loadAll();
+          }}
         />
       )}
 

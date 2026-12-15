@@ -50,6 +50,7 @@ interface Props {
   formulation: Formulation;
   ingredients: FormulationIngredient[];
   previousVersion: Formulation | null;
+  initialNotice?: ProductionNoticeRecord | null;
   issuedById?: string | null;
   issuedByName: string;
   onNoticeIssued?: () => void;
@@ -310,6 +311,7 @@ export default function ProductionNoticeModal({
   formulation,
   ingredients,
   previousVersion,
+  initialNotice,
   issuedById,
   issuedByName,
   onNoticeIssued,
@@ -429,11 +431,19 @@ export default function ProductionNoticeModal({
       }
 
       if (!active) return;
-      setTargetBatchQty(STANDARD_MIX_KG);
-      setRows(initialRows);
-      setIsFormulaChanged(false);
-      setChangeSummary('');
-      setNotes(formulation.description || '');
+      if (initialNotice && Array.isArray(initialNotice.ingredients_snapshot) && initialNotice.ingredients_snapshot.length > 0) {
+        setTargetBatchQty(Number(initialNotice.target_batch_qty) || STANDARD_MIX_KG);
+        setRows(initialNotice.ingredients_snapshot);
+        setIsFormulaChanged(Boolean(initialNotice.is_formula_changed));
+        setChangeSummary(initialNotice.change_summary || '');
+        setNotes(initialNotice.notes || '');
+      } else {
+        setTargetBatchQty(STANDARD_MIX_KG);
+        setRows(initialRows);
+        setIsFormulaChanged(false);
+        setChangeSummary('');
+        setNotes(formulation.description || '');
+      }
       setAddingMaterial(false);
       setNewMatId('');
       setNewMatKg('');
@@ -442,7 +452,7 @@ export default function ProductionNoticeModal({
     return () => {
       active = false;
     };
-  }, [open, formulation, ingredients, previousVersion]);
+  }, [open, formulation, ingredients, previousVersion, initialNotice]);
 
   const scaleBatch = (newQty: number) => {
     const safeQty = Math.max(0, newQty);
