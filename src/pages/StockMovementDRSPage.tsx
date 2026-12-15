@@ -136,6 +136,7 @@ interface DrsSummaryRow {
   materialId: string | null;
   name: string;
   code: string;
+  snapshotId: string | null;
   openingKg: number;
   openingSource: 'snapshot' | 'derived';
   receivedKg: number;
@@ -144,8 +145,13 @@ interface DrsSummaryRow {
   outgoingKg: number;
   outgoingCount: number;
   theoClosingKg: number;
+  physicalStockKg: number | null;
+  physicalSource: 'snapshot' | 'stock_take' | 'manual' | null;
   systemStockKg: number;
+  pdStockKg: number;
   varianceKg: number;
+  varianceBasis: 'physical_vs_theo' | 'system_vs_theo';
+  comment: string;
 }
 
 function normKey(value: string | null | undefined): string {
@@ -197,6 +203,12 @@ export default function StockMovementDRSPage() {
   const [receivedLines, setReceivedLines] = useState<ReceivedLine[]>([]);
   const [outgoingLines, setOutgoingLines] = useState<OutgoingLine[]>([]);
   const [openingSnapshots, setOpeningSnapshots] = useState<Map<string, number>>(new Map());
+  const [endSnapshots, setEndSnapshots] = useState<Map<string, { id: string; physical_stock: number | null; comment: string | null }>>(new Map());
+  const [stockTakeCounts, setStockTakeCounts] = useState<Map<string, number>>(new Map());
+  const [sageRmMap, setSageRmMap] = useState<Map<string, number>>(new Map());
+  const [sagePdMap, setSagePdMap] = useState<Map<string, number>>(new Map());
+  const [localPhysicalEdits, setLocalPhysicalEdits] = useState<Record<string, string>>({});
+  const [localCommentEdits, setLocalCommentEdits] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
@@ -205,7 +217,7 @@ export default function StockMovementDRSPage() {
     setLoading(true);
     setError(null);
     try {
-      const [matRes, grnRes, transferRes, snapRes] = await Promise.all([
+      const [matRes, grnRes, transferRes, snapRes, sageBalRes, latestTakeRes] = await Promise.all([
         supabase
           .from('raw_materials')
           .select('id, name, code, sage_code, unit, category, current_stock, cost_per_unit')
@@ -214,7 +226,7 @@ export default function StockMovementDRSPage() {
         supabase
           .from('goods_received_notes')
           .select(
-            'id, grn_number, received_date, status, weigh_bridge_ticket_no, wb_vehicle_reg, wb_nett_mass, notes, suppliers(name), grn_items(id, raw_material_id, received_qty, expected_qty, raw_materials(id, name, code, sage_code, unit))'
+            '*, suppliers(name), grn_items(id, raw_material_id, received_qty, ordered_qty, raw_materials(id, name, code, sage_code, unit))'
           )
           .gte('received_date', startDate)
           .lte('received_date', `${endDate}T23:59:59`)
@@ -223,7 +235,7 @@ export default function StockMovementDRSPage() {
         supabase
           .from('material_transfers')
           .select(
-            'id, transfer_number, transfer_date, created_at, quantity, unit, status, purpose, to_location, notes, raw_material_id, raw_materials(id, name, code, sage_code, unit), warehouses:from_warehouse_id(name)'
+            '*, raw_materials(id, name, code, sage_code, unit), warehouses:from_warehouse_id(name)'
           )
           .gte('transfer_date', startDate)
           .lte('transfer_date', `${endDate}T23:59:59`)
@@ -231,10 +243,20 @@ export default function StockMovementDRSPage() {
           .order('transfer_date', { ascending: false }),
         supabase
           .from('rm_daily_snapshots')
-          .select('raw_material_name, opening_stock, snapshot_date')
+          .select('id, raw_material_name, opening_stock, physical_stock, comment, snapshot_date')
           .gte('snapshot_date', startDate)
           .lte('snapshot_date', endDate)
           .order('snapshot_date', { ascending: true }),
+        supabase
+          .from('sage_stock_balances')
+          .select('raw_material_id, warehouse_code, quantity')
+          .in('warehouse_code', ['RM', 'PD']),
+        supabase
+          .from('stock_takes')
+          .select('id')
+          .order('started_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
       ]);
 
       const firstErr = matRes.error || grnRes.error || transferRes.error;
@@ -244,17 +266,57 @@ export default function StockMovementDRSPage() {
 
       setMaterials((matRes.data as RawMaterialRecord[]) || []);
 
-      // Earliest opening snapshot per material in range
+      // Earliest opening snapshot + latest physical/comment snapshot in range
       const snapMap = new Map<string, number>();
+      const endSnapMap = new Map<string, { id: string; physical_stock: number | null; comment: string | null }>();
       if (!snapRes.error && Array.isArray(snapRes.data)) {
         for (const row of snapRes.data as any[]) {
           const k = normKey(row.raw_material_name);
-          if (k && !snapMap.has(k) && Number.isFinite(Number(row.opening_stock))) {
+          if (!k) continue;
+          if (!snapMap.has(k) && Number.isFinite(Number(row.opening_stock))) {
             snapMap.set(k, Number(row.opening_stock));
           }
+          // Rows are sorted ascending by snapshot_date, so overwriting leaves the latest snapshot in range
+          endSnapMap.set(k, {
+            id: row.id,
+            physical_stock: row.physical_stock !== null && row.physical_stock !== undefined ? Number(row.physical_stock) : null,
+            comment: row.comment ?? null,
+          });
         }
       }
       setOpeningSnapshots(snapMap);
+      setEndSnapshots(endSnapMap);
+
+      // Live Sage RM & PD balances per raw_material_id
+      const rmMap = new Map<string, number>();
+      const pdMap = new Map<string, number>();
+      if (!sageBalRes.error && Array.isArray(sageBalRes.data)) {
+        for (const b of sageBalRes.data as any[]) {
+          if (!b.raw_material_id) continue;
+          const wh = String(b.warehouse_code || '').trim().toUpperCase();
+          const qty = Number(b.quantity || 0);
+          if (wh === 'RM') rmMap.set(b.raw_material_id, (rmMap.get(b.raw_material_id) || 0) + qty);
+          if (wh === 'PD') pdMap.set(b.raw_material_id, (pdMap.get(b.raw_material_id) || 0) + qty);
+        }
+      }
+      setSageRmMap(rmMap);
+      setSagePdMap(pdMap);
+
+      // Latest Stock Take physical counts as automatic fallback when no snapshot physical_stock exists
+      const stMap = new Map<string, number>();
+      if (!latestTakeRes.error && latestTakeRes.data?.id) {
+        const { data: stLines } = await supabase
+          .from('stock_take_lines')
+          .select('raw_material_id, counted_qty, recount_qty')
+          .eq('stock_take_id', latestTakeRes.data.id);
+        for (const l of (stLines as any[]) || []) {
+          const count = l.recount_qty ?? l.counted_qty;
+          if (l.raw_material_id && count !== null && count !== undefined) {
+            stMap.set(l.raw_material_id, Number(count));
+          }
+        }
+      }
+      setStockTakeCounts(stMap);
 
       // Build Stock Received (GRV) register lines
       const rec: ReceivedLine[] = [];
@@ -262,18 +324,20 @@ export default function StockMovementDRSPage() {
         const dStr = safeDateStr(grn.received_date);
         const weekNum = dStr ? getISOWeek(parseISO(dStr)) : 0;
         const supplierObj = relObj<{ name?: string }>(grn.suppliers);
-        const supplierName = supplierObj?.name || '—';
+        const supplierName = supplierObj?.name || grn.unregistered_supplier_name || '—';
         const items = Array.isArray(grn.grn_items) ? grn.grn_items : [];
         const wbMass =
           grn.wb_nett_mass !== null && grn.wb_nett_mass !== undefined && grn.wb_nett_mass !== ''
             ? Number(grn.wb_nett_mass)
+            : grn.weigh_bridge_ticket_net_weight != null
+            ? Number(grn.weigh_bridge_ticket_net_weight)
             : null;
 
         if (items.length === 0) continue;
         for (const item of items) {
           const rm = relObj<any>(item.raw_materials);
           const qtyKg = Number(item.received_qty || 0);
-          const itemWb = items.length === 1 ? wbMass : item.expected_qty != null ? Number(item.expected_qty) : null;
+          const itemWb = items.length === 1 ? wbMass : item.ordered_qty != null ? Number(item.ordered_qty) : null;
           const varianceKg = itemWb !== null && Number.isFinite(itemWb) ? qtyKg - itemWb : null;
           rec.push({
             id: `${grn.id}-${item.id || rm?.id || rec.length}`,
@@ -283,7 +347,7 @@ export default function StockMovementDRSPage() {
             materialName: rm?.name || 'Unknown Material',
             materialCode: rm?.sage_code || rm?.code || '—',
             supplier: supplierName,
-            truck: grn.wb_vehicle_reg || '—',
+            truck: grn.wb_vehicle_reg || grn.weigh_bridge_ticket_vehicle_number || '—',
             wbQtyKg: itemWb,
             grvQtyKg: qtyKg,
             varianceKg,
@@ -365,11 +429,14 @@ export default function StockMovementDRSPage() {
     for (const m of materials) {
       const k = normKey(m.name);
       if (!k) continue;
+      const liveRm = sageRmMap.has(m.id) ? sageRmMap.get(m.id)! : Number(m.current_stock || 0);
+      const livePd = sagePdMap.get(m.id) || 0;
       byKey.set(k, {
         key: k,
         materialId: m.id,
         name: m.name,
         code: m.sage_code || m.code || '—',
+        snapshotId: null,
         openingKg: 0,
         openingSource: 'derived',
         receivedKg: 0,
@@ -378,8 +445,13 @@ export default function StockMovementDRSPage() {
         outgoingKg: 0,
         outgoingCount: 0,
         theoClosingKg: 0,
-        systemStockKg: Number(m.current_stock || 0),
+        physicalStockKg: null,
+        physicalSource: null,
+        systemStockKg: liveRm,
+        pdStockKg: livePd,
         varianceKg: 0,
+        varianceBasis: 'system_vs_theo',
+        comment: '',
       });
     }
 
@@ -393,6 +465,7 @@ export default function StockMovementDRSPage() {
           materialId: r.materialId,
           name: r.materialName,
           code: r.materialCode,
+          snapshotId: null,
           openingKg: 0,
           openingSource: 'derived',
           receivedKg: 0,
@@ -401,8 +474,13 @@ export default function StockMovementDRSPage() {
           outgoingKg: 0,
           outgoingCount: 0,
           theoClosingKg: 0,
+          physicalStockKg: null,
+          physicalSource: null,
           systemStockKg: 0,
+          pdStockKg: 0,
           varianceKg: 0,
+          varianceBasis: 'system_vs_theo',
+          comment: '',
         };
         byKey.set(k, row);
       }
@@ -420,6 +498,7 @@ export default function StockMovementDRSPage() {
           materialId: o.materialId,
           name: o.materialName,
           code: o.materialCode,
+          snapshotId: null,
           openingKg: 0,
           openingSource: 'derived',
           receivedKg: 0,
@@ -428,8 +507,13 @@ export default function StockMovementDRSPage() {
           outgoingKg: 0,
           outgoingCount: 0,
           theoClosingKg: 0,
+          physicalStockKg: null,
+          physicalSource: null,
           systemStockKg: 0,
+          pdStockKg: 0,
           varianceKg: 0,
+          varianceBasis: 'system_vs_theo',
+          comment: '',
         };
         byKey.set(k, row);
       }
@@ -437,12 +521,13 @@ export default function StockMovementDRSPage() {
       row.outgoingCount += 1;
     }
 
-    // Compute opening, total available, theo closing, variance
+    // Compute opening, total available, theo closing, physical stock, variance & comment
     const orderIndex = new Map<string, number>();
     BULK_MATERIAL_ORDER.forEach((name, idx) => orderIndex.set(normKey(name), idx));
 
     const result = Array.from(byKey.values()).map((row) => {
       const snapOpening = openingSnapshots.get(row.key);
+      const endSnap = endSnapshots.get(row.key);
       let openingKg: number;
       let openingSource: 'snapshot' | 'derived';
       if (snapOpening !== undefined) {
@@ -454,14 +539,45 @@ export default function StockMovementDRSPage() {
       }
       const totalAvailableKg = openingKg + row.receivedKg;
       const theoClosingKg = totalAvailableKg - row.outgoingKg;
-      const varianceKg = row.systemStockKg - theoClosingKg;
+
+      // Physical stock precedence: inline edit -> end snapshot -> latest stock take line
+      let physicalStockKg: number | null = null;
+      let physicalSource: 'snapshot' | 'stock_take' | 'manual' | null = null;
+      const manualRaw = localPhysicalEdits[row.key];
+      if (manualRaw !== undefined) {
+        const parsed = parseFloat(manualRaw);
+        physicalStockKg = Number.isFinite(parsed) ? parsed : null;
+        physicalSource = 'manual';
+      } else if (endSnap && endSnap.physical_stock !== null) {
+        physicalStockKg = endSnap.physical_stock;
+        physicalSource = 'snapshot';
+      } else if (row.materialId && stockTakeCounts.has(row.materialId)) {
+        physicalStockKg = stockTakeCounts.get(row.materialId)!;
+        physicalSource = 'stock_take';
+      }
+
+      const varianceBasis: 'physical_vs_theo' | 'system_vs_theo' =
+        physicalStockKg !== null ? 'physical_vs_theo' : 'system_vs_theo';
+      const varianceKg =
+        physicalStockKg !== null ? physicalStockKg - theoClosingKg : row.systemStockKg - theoClosingKg;
+
+      const comment =
+        localCommentEdits[row.key] !== undefined
+          ? localCommentEdits[row.key]
+          : endSnap?.comment || '';
+
       return {
         ...row,
+        snapshotId: endSnap?.id || null,
         openingKg,
         openingSource,
         totalAvailableKg,
         theoClosingKg,
+        physicalStockKg,
+        physicalSource,
         varianceKg,
+        varianceBasis,
+        comment,
       };
     });
 
@@ -473,7 +589,70 @@ export default function StockMovementDRSPage() {
     });
 
     return result;
-  }, [materials, receivedLines, outgoingLines, openingSnapshots]);
+  }, [
+    materials,
+    receivedLines,
+    outgoingLines,
+    openingSnapshots,
+    endSnapshots,
+    stockTakeCounts,
+    sageRmMap,
+    sagePdMap,
+    localPhysicalEdits,
+    localCommentEdits,
+  ]);
+
+  const savePhysicalStock = async (row: DrsSummaryRow, rawVal: string) => {
+    const trimmed = rawVal.trim();
+    const numeric = trimmed === '' ? null : Number(trimmed);
+    if (trimmed !== '' && !Number.isFinite(numeric)) return;
+    if (row.snapshotId) {
+      await supabase
+        .from('rm_daily_snapshots')
+        .update({ physical_stock: numeric })
+        .eq('id', row.snapshotId);
+    } else {
+      await supabase.from('rm_daily_snapshots').upsert(
+        {
+          snapshot_date: endDate,
+          raw_material_name: row.name,
+          opening_stock: row.openingKg,
+          mtd_receipts: row.receivedKg,
+          total_available: row.totalAvailableKg,
+          issues_to_production: row.outgoingKg,
+          theo_closing_stock: row.theoClosingKg,
+          physical_stock: numeric,
+          system_stock: row.systemStockKg,
+          stock_variance: numeric !== null ? numeric - row.theoClosingKg : row.systemStockKg - row.theoClosingKg,
+          comment: row.comment || null,
+        },
+        { onConflict: 'snapshot_date,raw_material_name' }
+      );
+    }
+  };
+
+  const saveRowComment = async (row: DrsSummaryRow, value: string) => {
+    if (row.snapshotId) {
+      await supabase.from('rm_daily_snapshots').update({ comment: value }).eq('id', row.snapshotId);
+    } else if (value.trim() !== '') {
+      await supabase.from('rm_daily_snapshots').upsert(
+        {
+          snapshot_date: endDate,
+          raw_material_name: row.name,
+          opening_stock: row.openingKg,
+          mtd_receipts: row.receivedKg,
+          total_available: row.totalAvailableKg,
+          issues_to_production: row.outgoingKg,
+          theo_closing_stock: row.theoClosingKg,
+          physical_stock: row.physicalStockKg,
+          system_stock: row.systemStockKg,
+          stock_variance: row.varianceKg,
+          comment: value,
+        },
+        { onConflict: 'snapshot_date,raw_material_name' }
+      );
+    }
+  };
 
   // Distinct material filter list
   const materialFilterOptions = useMemo(() => {
@@ -641,12 +820,15 @@ export default function StockMovementDRSPage() {
       'Raw Material': r.name,
       Code: r.code,
       'Opening Stock (kg)': Math.round(r.openingKg * 100) / 100,
-      'Stock Received (kg)': Math.round(r.receivedKg * 100) / 100,
-      'Total Available (kg)': Math.round(r.totalAvailableKg * 100) / 100,
-      'Issues / Going Out (kg)': Math.round(r.outgoingKg * 100) / 100,
-      'Theo. Closing (kg)': Math.round(r.theoClosingKg * 100) / 100,
-      'System Stock (kg)': Math.round(r.systemStockKg * 100) / 100,
-      'Variance (kg)': Math.round(r.varianceKg * 100) / 100,
+      'Stock Receipts (kg)': Math.round(r.receivedKg * 100) / 100,
+      'Total (kg)': Math.round(r.totalAvailableKg * 100) / 100,
+      'Issues to Production (kg)': Math.round(r.outgoingKg * 100) / 100,
+      'Theo. Closing Stock (kg)': Math.round(r.theoClosingKg * 100) / 100,
+      'Physical Stock (kg)': r.physicalStockKg !== null ? Math.round(r.physicalStockKg * 100) / 100 : '',
+      'System Stock RM (kg)': Math.round(r.systemStockKg * 100) / 100,
+      'PD Floor WIP (kg)': Math.round(r.pdStockKg * 100) / 100,
+      'Stock Variance (kg)': Math.round(r.varianceKg * 100) / 100,
+      Comment: r.comment,
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summarySheetRows), 'DRS Summary');
 
@@ -1013,47 +1195,55 @@ export default function StockMovementDRSPage() {
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     <th className="px-3.5 py-3">Raw Material</th>
-                    <th className="px-3 py-3 text-right">Opening (kg)</th>
-                    <th className="px-3 py-3 text-right text-emerald-700">Stock Received (IN)</th>
-                    <th className="px-3 py-3 text-right">Total Available</th>
-                    <th className="px-3 py-3 text-right text-amber-700">Going Out (IST)</th>
-                    <th className="px-3 py-3 text-right">Theo. Closing</th>
-                    <th className="px-3 py-3 text-right">Live System (Sage)</th>
-                    <th className="px-3 py-3 text-right">Variance</th>
+                    <th className="px-2.5 py-3 text-right">Opening Stock</th>
+                    <th className="px-2.5 py-3 text-right text-emerald-700">Stock Receipts</th>
+                    <th className="px-2.5 py-3 text-right">Total</th>
+                    <th className="px-2.5 py-3 text-right text-amber-700">Issues to Prod.</th>
+                    <th className="px-2.5 py-3 text-right">Theo. Closing</th>
+                    <th className="px-2.5 py-3 text-right">Physical Stock</th>
+                    <th className="px-2.5 py-3 text-right">System Stock</th>
+                    <th className="px-2.5 py-3 text-right">Stock Variance</th>
+                    <th className="px-2.5 py-3 min-w-[140px]">Comment</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {loading ? (
                     <tr>
-                      <td colSpan={8} className="py-14 text-center text-slate-400">
+                      <td colSpan={10} className="py-14 text-center text-slate-400">
                         Loading live DRS stock movement...
                       </td>
                     </tr>
                   ) : visibleSummaryRows.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-14 text-center text-slate-400">
+                      <td colSpan={10} className="py-14 text-center text-slate-400">
                         No matching raw materials for this period.
                       </td>
                     </tr>
                   ) : (
                     visibleSummaryRows.map((row) => {
                       const hasVar = Math.abs(row.varianceKg) > 10;
+                      const physDisplay =
+                        localPhysicalEdits[row.key] !== undefined
+                          ? localPhysicalEdits[row.key]
+                          : row.physicalStockKg !== null
+                          ? String(Math.round(row.physicalStockKg * 100) / 100)
+                          : '';
                       return (
                         <tr
                           key={row.key}
                           className={`hover:bg-slate-50/80 transition-colors ${hasVar ? 'bg-rose-50/30' : ''}`}
                         >
                           <td className="px-3.5 py-2.5">
-                            <p className="font-semibold text-slate-900">{row.name}</p>
+                            <p className="font-semibold text-slate-900 whitespace-nowrap">{row.name}</p>
                             <p className="font-mono text-[11px] text-slate-400">{row.code}</p>
                           </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums text-slate-600">
+                          <td className="px-2.5 py-2.5 text-right tabular-nums text-slate-600 whitespace-nowrap">
                             {fmtKg(row.openingKg)}
                             {row.openingSource === 'derived' && (
-                              <span className="block text-[10px] text-slate-400">derived</span>
+                              <span className="block text-[10px] text-slate-400">auto</span>
                             )}
                           </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums">
+                          <td className="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">
                             {row.receivedKg > 0 ? (
                               <button
                                 type="button"
@@ -1070,10 +1260,10 @@ export default function StockMovementDRSPage() {
                               <span className="text-slate-300">0</span>
                             )}
                           </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums text-slate-700 font-medium">
+                          <td className="px-2.5 py-2.5 text-right tabular-nums text-slate-700 font-medium whitespace-nowrap">
                             {fmtKg(row.totalAvailableKg)}
                           </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums">
+                          <td className="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">
                             {row.outgoingKg > 0 ? (
                               <button
                                 type="button"
@@ -1090,13 +1280,38 @@ export default function StockMovementDRSPage() {
                               <span className="text-slate-300">0</span>
                             )}
                           </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-slate-800">
+                          <td className="px-2.5 py-2.5 text-right tabular-nums font-semibold text-slate-800 whitespace-nowrap">
                             {fmtKg(row.theoClosingKg)}
                           </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-slate-900">
-                            {fmtKg(row.systemStockKg)}
+                          <td className="px-2.5 py-2.5 text-right whitespace-nowrap">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={physDisplay}
+                              onChange={(e) => {
+                                const cleaned = e.target.value.replace(/[^0-9.-]/g, '');
+                                setLocalPhysicalEdits((prev) => ({ ...prev, [row.key]: cleaned }));
+                              }}
+                              onBlur={(e) => void savePhysicalStock(row, e.target.value)}
+                              placeholder="Enter count"
+                              className="w-28 rounded border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums focus:border-teal-600 focus:outline-none"
+                            />
+                            {row.physicalSource === 'stock_take' && (
+                              <span className="block text-[10px] text-teal-600">from Stock Take</span>
+                            )}
                           </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums">
+                          <td className="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">
+                            <span className="font-semibold text-slate-900">{fmtKg(row.systemStockKg)}</span>
+                            {row.pdStockKg > 0.5 && (
+                              <span
+                                className="block text-[10px] font-semibold text-sky-700"
+                                title="Live stock currently sitting unconsumed in Production (PD) warehouse in Sage"
+                              >
+                                +PD: {fmtKg(row.pdStockKg, 0)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">
                             {Math.abs(row.varianceKg) < 0.5 ? (
                               <span className="text-xs font-semibold text-emerald-600">0</span>
                             ) : (
@@ -1106,11 +1321,31 @@ export default function StockMovementDRSPage() {
                                     ? 'bg-rose-100 text-rose-700'
                                     : 'bg-amber-100 text-amber-700'
                                 }`}
+                                title={
+                                  row.varianceBasis === 'physical_vs_theo'
+                                    ? 'Physical Stock minus Theoretical Closing'
+                                    : 'Live System Stock minus Theoretical Closing'
+                                }
                               >
                                 {row.varianceKg > 0 ? '+' : ''}
                                 {fmtKg(row.varianceKg)}
                               </span>
                             )}
+                            <span className="block text-[10px] text-slate-400">
+                              {row.varianceBasis === 'physical_vs_theo' ? 'Phys − Theo' : 'Sys − Theo'}
+                            </span>
+                          </td>
+                          <td className="px-2.5 py-2.5">
+                            <input
+                              type="text"
+                              value={row.comment}
+                              onChange={(e) =>
+                                setLocalCommentEdits((prev) => ({ ...prev, [row.key]: e.target.value }))
+                              }
+                              onBlur={(e) => void saveRowComment(row, e.target.value)}
+                              placeholder="Note..."
+                              className="w-full min-w-[120px] rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-teal-600 focus:outline-none"
+                            />
                           </td>
                         </tr>
                       );
@@ -1121,27 +1356,31 @@ export default function StockMovementDRSPage() {
                   <tfoot>
                     <tr className="border-t-2 border-slate-300 bg-slate-100 font-extrabold text-slate-900">
                       <td className="px-3.5 py-3">TOTAL ({visibleSummaryRows.length} items)</td>
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="px-2.5 py-3 text-right tabular-nums">
                         {fmtKg(visibleSummaryRows.reduce((s, r) => s + r.openingKg, 0))}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums text-emerald-700">
+                      <td className="px-2.5 py-3 text-right tabular-nums text-emerald-700">
                         +{fmtKg(visibleSummaryRows.reduce((s, r) => s + r.receivedKg, 0))}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="px-2.5 py-3 text-right tabular-nums">
                         {fmtKg(visibleSummaryRows.reduce((s, r) => s + r.totalAvailableKg, 0))}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums text-amber-700">
+                      <td className="px-2.5 py-3 text-right tabular-nums text-amber-700">
                         -{fmtKg(visibleSummaryRows.reduce((s, r) => s + r.outgoingKg, 0))}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="px-2.5 py-3 text-right tabular-nums">
                         {fmtKg(visibleSummaryRows.reduce((s, r) => s + r.theoClosingKg, 0))}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="px-2.5 py-3 text-right tabular-nums">
+                        {fmtKg(visibleSummaryRows.reduce((s, r) => s + (r.physicalStockKg ?? 0), 0))}
+                      </td>
+                      <td className="px-2.5 py-3 text-right tabular-nums">
                         {fmtKg(visibleSummaryRows.reduce((s, r) => s + r.systemStockKg, 0))}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="px-2.5 py-3 text-right tabular-nums">
                         {fmtKg(visibleSummaryRows.reduce((s, r) => s + r.varianceKg, 0))}
                       </td>
+                      <td className="px-2.5 py-3" />
                     </tr>
                   </tfoot>
                 )}
