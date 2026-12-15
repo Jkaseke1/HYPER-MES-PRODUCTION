@@ -1,0 +1,1714 @@
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  Copy,
+  Eye,
+  FileText,
+  Landmark,
+  Loader2,
+  MessageSquare,
+  Pencil,
+  Phone,
+  Plus,
+  Printer,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  UserRound,
+  Users,
+  X,
+} from 'lucide-react';
+import { format } from 'date-fns';
+import toast from 'react-hot-toast';
+import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/AuthContext';
+import QuotationPrintModal, {
+  buildWhatsAppQuoteMessage,
+  DEFAULT_BANKING_DETAILS,
+  type PrintableQuotation,
+  type QuotationBankingDetails,
+  type QuotationLineItem,
+} from '../components/crm/QuotationPrintModal';
+
+interface CatalogItem {
+  key: string;
+  item_code: string;
+  description: string;
+  category: 'Chicks' | 'Finished Feeds' | 'Equipment & Vet Meds';
+  unit: string;
+  formulation_id: string | null;
+  default_price?: number;
+}
+
+interface CrmCustomerRow {
+  id: string;
+  legal_name: string;
+  trading_name: string | null;
+  sage_customer_code: string | null;
+  primary_phone: string | null;
+  account_balance: number | null;
+  credit_limit: number | null;
+  on_hold: boolean;
+}
+
+interface QuotationRecord extends PrintableQuotation {
+  customer_id: string | null;
+  rep_id: string | null;
+  status: string;
+  credit_check_status: string;
+  credit_override_reason?: string | null;
+  discount_pct: number;
+  valid_until?: string | null;
+  revision: number;
+}
+
+interface DraftLine {
+  rowKey: string;
+  formulation_id: string | null;
+  item_code: string;
+  description: string;
+  quantity_raw: string;
+  unit: string;
+  unit_price_raw: string;
+  discount_pct_raw: string;
+  vat_pct_raw: string;
+}
+
+const PRICE_MEMORY_STORAGE_KEY = 'hyperfeeds_quote_price_memory_v1';
+
+// Seeded from actual Hyperfeeds official quotation prices + equipment/vet catalog
+const SEED_PRICES: Record<string, number> = {
+  DOC: 0.96,
+  BSC50: 36.0,
+  BGP50: 35.0,
+  BFP50: 34.0,
+  STRINT100: 3.0,
+  STRESS100: 3.0,
+  STR100: 3.0,
+  TF3: 2.0,
+  TF6: 3.5,
+  TF8: 5.0,
+  WF3: 2.0,
+  WF6: 3.5,
+  WF9: 5.0,
+  ASHO100: 4.0,
+};
+
+const STATIC_SALES_ITEMS: Omit<CatalogItem, 'key'>[] = [
+  // Chicks
+  { item_code: 'DOC', description: 'Day Old Broiler Chicks', category: 'Chicks', unit: '', formulation_id: null, default_price: 0.96 },
+  { item_code: 'DOCL', description: 'Day Old Layer Chicks', category: 'Chicks', unit: '', formulation_id: null },
+  { item_code: 'DOCRR', description: 'Day Old Road Runner Chicks', category: 'Chicks', unit: '', formulation_id: null },
+  // Vet Meds & Supplements
+  { item_code: 'STRINT100', description: 'Stress Pack 100g', category: 'Equipment & Vet Meds', unit: '', formulation_id: null, default_price: 3.0 },
+  { item_code: 'STRESS100', description: 'Stressmix 100g', category: 'Equipment & Vet Meds', unit: '', formulation_id: null, default_price: 3.0 },
+  { item_code: 'STR100', description: "Irvine's Stressmix 100g", category: 'Equipment & Vet Meds', unit: '', formulation_id: null, default_price: 3.0 },
+  { item_code: 'STR1000', description: 'Stressmix 1kg', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'STRW100', description: 'Stresswin 100g', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'ASHO100', description: 'Ashoxy 20% 100g', category: 'Equipment & Vet Meds', unit: '', formulation_id: null, default_price: 4.0 },
+  { item_code: 'ASHO25', description: 'Ashoxy 20% 25g', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'ASHOC100', description: 'Ashoxy Chick 100g', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'ASHOE100', description: 'Ashoxy Egg 100g', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'ASHOLA', description: 'Ashoxy 20% LA 100ml', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'ASH10', description: 'Ashoxy 10% 100ml', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'NILFOR500', description: 'Nilzash Forte Suspension 500ml', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  // Poultry Equipment
+  { item_code: 'TF3', description: 'Tube Feeder 3kg', category: 'Equipment & Vet Meds', unit: '', formulation_id: null, default_price: 2.0 },
+  { item_code: 'TF6', description: 'Tube Feeder 6kg', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'TF8', description: 'Tube Feeder 8kg', category: 'Equipment & Vet Meds', unit: '', formulation_id: null, default_price: 5.0 },
+  { item_code: 'TF9', description: 'Tube Feeder 9kg', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'TF12', description: 'Tube Feeder 12kg', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'WF2', description: 'Water Font 2L', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'WF3', description: 'Water Font 3L', category: 'Equipment & Vet Meds', unit: '', formulation_id: null, default_price: 2.0 },
+  { item_code: 'WF4', description: 'Water Font 4L', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'WF6', description: 'Water Font 6L', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'WF9', description: 'Water Font 9L', category: 'Equipment & Vet Meds', unit: '', formulation_id: null, default_price: 5.0 },
+  { item_code: 'WF10', description: 'Water Font 10L', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'WF11', description: 'Water Font 11L', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+  { item_code: 'LH', description: 'Lamp Holder', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
+];
+
+function makeEmptyDraftLine(): DraftLine {
+  return {
+    rowKey: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    formulation_id: null,
+    item_code: '',
+    description: '',
+    quantity_raw: '',
+    unit: '',
+    unit_price_raw: '',
+    discount_pct_raw: '0',
+    vat_pct_raw: '0',
+  };
+}
+
+function stripLeadingZerosInCode(val: string): string {
+  return val.toLowerCase().replace(/([a-z]+)0+(\d+)/g, '$1$2');
+}
+
+function fmtCurrency(val: number | null | undefined, cur = 'USD'): string {
+  return `${cur} ${Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function safeDateDisplay(val?: string | null): string {
+  if (!val) return '—';
+  const d = new Date(val.length === 10 ? `${val}T00:00:00` : val);
+  if (!Number.isFinite(d.getTime())) return '—';
+  return format(d, 'dd MMM yyyy');
+}
+
+export default function QuotationsPage() {
+  const { user, profile } = useAuth();
+  const role = String(profile?.role || '').toLowerCase();
+  const isAdmin = role === 'admin' || role === 'administrator';
+  const isFinanceOrAdmin = ['admin', 'administrator', 'md', 'managing_director', 'finance', 'accountant'].includes(role);
+
+  const [quotations, setQuotations] = useState<QuotationRecord[]>([]);
+  const [customers, setCustomers] = useState<CrmCustomerRow[]>([]);
+  const [feedProducts, setFeedProducts] = useState<Array<{ id: string; code: string; name: string; sage_code: string | null }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  // Filters
+  const [tabFilter, setTabFilter] = useState<'all' | 'mine' | 'approved' | 'pending_credit_approval'>('all');
+  const [search, setSearch] = useState('');
+
+  // Print Modal
+  const [printQuote, setPrintQuote] = useState<PrintableQuotation | null>(null);
+
+  // Create / Edit Modal
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [customerMode, setCustomerMode] = useState<'walkin' | 'account'>('walkin');
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
+
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerVat, setCustomerVat] = useState('');
+  const [customerBp, setCustomerBp] = useState('');
+  const [shipTo, setShipTo] = useState('');
+  const [accountCode, setAccountCode] = useState('GRA0001');
+  const [quoteDate, setQuoteDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [validUntil, setValidUntil] = useState(() => new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+  const [currency, setCurrency] = useState<'USD' | 'ZiG'>('USD');
+  const [orderRef, setOrderRef] = useState('');
+  const [deliveryNoteRef, setDeliveryNoteRef] = useState('');
+  const [invoiceRef, setInvoiceRef] = useState('');
+  const [notes, setNotes] = useState('');
+  const [showBankEditor, setShowBankEditor] = useState(false);
+  const [banking, setBanking] = useState<QuotationBankingDetails>(DEFAULT_BANKING_DETAILS);
+
+  const [draftLines, setDraftLines] = useState<DraftLine[]>(() => [makeEmptyDraftLine()]);
+  const [openCatalogRowKey, setOpenCatalogRowKey] = useState<string | null>(null);
+  const [catalogQuery, setCatalogQuery] = useState('');
+
+  // Price memory map (code -> last unit price)
+  const [priceMemory, setPriceMemory] = useState<Record<string, number>>(() => {
+    try {
+      const saved = localStorage.getItem(PRICE_MEMORY_STORAGE_KEY);
+      return saved ? { ...SEED_PRICES, ...JSON.parse(saved) } : { ...SEED_PRICES };
+    } catch {
+      return { ...SEED_PRICES };
+    }
+  });
+
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const [qRes, fRes, cRes] = await Promise.all([
+        supabase.from('crm_quotations').select('*').order('created_at', { ascending: false }).limit(400),
+        supabase.from('formulations').select('id, code, name, sage_code').neq('status', 'archived').order('name'),
+        supabase
+          .from('crm_customers')
+          .select('id, legal_name, trading_name, sage_customer_code, primary_phone, account_balance, credit_limit, on_hold')
+          .order('legal_name')
+          .limit(2000),
+      ]);
+
+      const custList = ((cRes.data || []) as CrmCustomerRow[]);
+      setCustomers(custList);
+      const custById = new Map(custList.map((c) => [c.id, c]));
+
+      if (fRes.data) {
+        // Deduplicate formulations by sage_code / code so each SKU appears cleanly once
+        const seen = new Set<string>();
+        const uniqueFeeds: Array<{ id: string; code: string; name: string; sage_code: string | null }> = [];
+        for (const f of fRes.data as Array<{ id: string; code: string; name: string; sage_code: string | null }>) {
+          const key = String(f.sage_code || f.code || f.id).trim().toUpperCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          uniqueFeeds.push(f);
+        }
+        setFeedProducts(uniqueFeeds);
+      }
+
+      if (qRes.data) {
+        const recentPrices: Record<string, number> = {};
+        const normalized = (qRes.data as any[]).map((raw): QuotationRecord => {
+          const linkedCust = raw.customer_id ? custById.get(raw.customer_id) : undefined;
+          const resolvedName =
+            raw.customer_name ||
+            linkedCust?.trading_name ||
+            linkedCust?.legal_name ||
+            'Walk-In Customer';
+          const resolvedPhone = raw.customer_phone ?? linkedCust?.primary_phone ?? '';
+          const resolvedAccount = raw.account_code || linkedCust?.sage_customer_code || 'GRA0001';
+          const lines: QuotationLineItem[] = Array.isArray(raw.lines) ? raw.lines : [];
+          for (const l of lines) {
+            const codeKey = String(l.item_code || '').trim().toUpperCase();
+            if (codeKey && Number(l.unit_price) > 0 && recentPrices[codeKey] === undefined) {
+              recentPrices[codeKey] = Number(l.unit_price);
+            }
+          }
+          return {
+            id: raw.id,
+            quote_number: raw.quote_number,
+            revision: Number(raw.revision || 1),
+            customer_id: raw.customer_id || null,
+            customer_name: resolvedName,
+            customer_phone: resolvedPhone,
+            customer_vat_number: raw.customer_vat_number || '',
+            customer_bp_number: raw.customer_bp_number || '',
+            ship_to: raw.ship_to || resolvedName,
+            account_code: resolvedAccount,
+            quote_date: raw.quote_date || (raw.created_at ? String(raw.created_at).slice(0, 10) : null),
+            order_reference: raw.order_reference || '',
+            delivery_note_ref: raw.delivery_note_ref || '',
+            invoice_ref: raw.invoice_ref || '',
+            currency: raw.currency || 'USD',
+            subtotal: Number(raw.subtotal || 0),
+            tax_total: Number(raw.tax_total || 0),
+            discount_amount: Number(raw.discount_amount || 0),
+            discount_pct: Number(raw.discount_pct || 0),
+            total_amount: Number(raw.total_amount || 0),
+            rep_id: raw.rep_id || null,
+            rep_name: raw.rep_name || 'Merchandiser',
+            status: raw.status || 'approved',
+            credit_check_status: raw.credit_check_status || 'passed',
+            credit_override_reason: raw.credit_override_reason || null,
+            valid_until: raw.valid_until || null,
+            notes: raw.notes || '',
+            lines,
+            banking_details: raw.banking_details || DEFAULT_BANKING_DETAILS,
+            created_at: raw.created_at,
+          };
+        });
+        setQuotations(normalized);
+        if (Object.keys(recentPrices).length > 0) {
+          setPriceMemory((prev) => ({ ...SEED_PRICES, ...recentPrices, ...prev }));
+        }
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not load quotations');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  // Unified catalog: Chicks + All Finished Feeds + Equipment & Vet Meds
+  const unifiedCatalog = useMemo<CatalogItem[]>(() => {
+    const items: CatalogItem[] = [];
+    for (const s of STATIC_SALES_ITEMS) {
+      if (s.category === 'Chicks') {
+        items.push({ ...s, key: `static-${s.item_code}` });
+      }
+    }
+    for (const f of feedProducts) {
+      const code = String(f.sage_code || f.code).trim().toUpperCase();
+      items.push({
+        key: `feed-${f.id}`,
+        item_code: code,
+        description: f.name,
+        category: 'Finished Feeds',
+        unit: '',
+        formulation_id: f.id,
+        default_price: SEED_PRICES[code],
+      });
+    }
+    for (const s of STATIC_SALES_ITEMS) {
+      if (s.category !== 'Chicks') {
+        items.push({ ...s, key: `static-${s.item_code}` });
+      }
+    }
+    return items;
+  }, [feedProducts]);
+
+  const filteredCatalog = useMemo(() => {
+    const q = catalogQuery.trim().toLowerCase();
+    if (!q) return unifiedCatalog.slice(0, 80);
+    const qNorm = stripLeadingZerosInCode(q);
+    return unifiedCatalog
+      .filter(
+        (c) =>
+          c.item_code.toLowerCase().includes(q) ||
+          c.description.toLowerCase().includes(q) ||
+          stripLeadingZerosInCode(c.item_code).includes(qNorm)
+      )
+      .slice(0, 60);
+  }, [unifiedCatalog, catalogQuery]);
+
+  const selectedCustomer = useMemo(
+    () => (customerMode === 'account' && selectedCustomerId ? customers.find((c) => c.id === selectedCustomerId) || null : null),
+    [customerMode, selectedCustomerId, customers]
+  );
+
+  // Live totals calculation
+  const computedDraft = useMemo(() => {
+    let subtotal = 0;
+    let discountAmount = 0;
+    let taxTotal = 0;
+    let maxDiscPct = 0;
+
+    const evaluated = draftLines.map((l) => {
+      const qty = Math.max(0, Number(l.quantity_raw || 0));
+      const price = Math.max(0, Number(l.unit_price_raw || 0));
+      const discPct = Math.max(0, Math.min(100, Number(l.discount_pct_raw || 0)));
+      const vatPct = Math.max(0, Math.min(100, Number(l.vat_pct_raw || 0)));
+      const gross = qty * price;
+      const lineDisc = gross * (discPct / 100);
+      const afterDisc = gross - lineDisc;
+      const lineTax = afterDisc * (vatPct / 100);
+      const lineTotal = afterDisc + lineTax;
+      if (qty > 0 && (l.item_code.trim() || l.description.trim())) {
+        subtotal += gross;
+        discountAmount += lineDisc;
+        taxTotal += lineTax;
+        if (discPct > maxDiscPct) maxDiscPct = discPct;
+      }
+      return { ...l, qty, price, discPct, vatPct, lineTotal };
+    });
+
+    const grandTotal = Math.max(0, subtotal + taxTotal - discountAmount);
+    return {
+      evaluated,
+      subtotal: Math.round(subtotal * 100) / 100,
+      discountAmount: Math.round(discountAmount * 100) / 100,
+      taxTotal: Math.round(taxTotal * 100) / 100,
+      grandTotal: Math.round(grandTotal * 100) / 100,
+      maxDiscPct,
+    };
+  }, [draftLines]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setCustomerMode('walkin');
+    setSelectedCustomerId('');
+    setCustomerSearch('');
+    setCustomerName('');
+    setCustomerPhone('');
+    setCustomerVat('');
+    setCustomerBp('');
+    setShipTo('');
+    setAccountCode('GRA0001');
+    setQuoteDate(new Date().toISOString().slice(0, 10));
+    setValidUntil(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+    setCurrency('USD');
+    setOrderRef('');
+    setDeliveryNoteRef('');
+    setInvoiceRef('');
+    setNotes('');
+    setBanking(DEFAULT_BANKING_DETAILS);
+    setShowBankEditor(false);
+    setDraftLines([makeEmptyDraftLine()]);
+    setOpenCatalogRowKey(null);
+    setCatalogQuery('');
+  };
+
+  const openNewQuote = () => {
+    resetForm();
+    setShowForm(true);
+  };
+
+  const openEditOrDuplicate = (q: QuotationRecord, duplicate = false) => {
+    setEditingId(duplicate ? null : q.id);
+    if (q.customer_id) {
+      setCustomerMode('account');
+      setSelectedCustomerId(q.customer_id);
+      setCustomerSearch(q.customer_name);
+    } else {
+      setCustomerMode('walkin');
+      setSelectedCustomerId('');
+      setCustomerSearch('');
+    }
+    setCustomerName(q.customer_name || '');
+    setCustomerPhone(q.customer_phone || '');
+    setCustomerVat(q.customer_vat_number || '');
+    setCustomerBp(q.customer_bp_number || '');
+    setShipTo(q.ship_to || q.customer_name || '');
+    setAccountCode(q.account_code || 'GRA0001');
+    setQuoteDate(duplicate ? new Date().toISOString().slice(0, 10) : q.quote_date || new Date().toISOString().slice(0, 10));
+    setValidUntil(q.valid_until || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+    setCurrency((q.currency as 'USD' | 'ZiG') || 'USD');
+    setOrderRef(duplicate ? '' : q.order_reference || '');
+    setDeliveryNoteRef(duplicate ? '' : q.delivery_note_ref || '');
+    setInvoiceRef(duplicate ? '' : q.invoice_ref || '');
+    setNotes(q.notes || '');
+    setBanking({ ...DEFAULT_BANKING_DETAILS, ...(q.banking_details || {}) });
+    setDraftLines(
+      (q.lines || []).length > 0
+        ? q.lines.map((l) => ({
+            rowKey: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            formulation_id: l.formulation_id || null,
+            item_code: l.item_code || '',
+            description: l.description || '',
+            quantity_raw: String(l.quantity ?? ''),
+            unit: l.unit || '',
+            unit_price_raw: String(l.unit_price ?? ''),
+            discount_pct_raw: String(l.discount_pct ?? 0),
+            vat_pct_raw: String(l.vat_pct ?? 0),
+          }))
+        : [makeEmptyDraftLine()]
+    );
+    setShowForm(true);
+  };
+
+  const applyCatalogItemToRow = (rowKey: string, item: CatalogItem) => {
+    const remembered = priceMemory[item.item_code.toUpperCase()] ?? item.default_price;
+    setDraftLines((prev) =>
+      prev.map((row) =>
+        row.rowKey !== rowKey
+          ? row
+          : {
+              ...row,
+              formulation_id: item.formulation_id,
+              item_code: item.item_code,
+              description: item.description,
+              unit: item.unit,
+              unit_price_raw: row.unit_price_raw || (remembered !== undefined ? String(remembered) : ''),
+            }
+      )
+    );
+    setOpenCatalogRowKey(null);
+    setCatalogQuery('');
+  };
+
+  const nextQuotationNumber = () => {
+    const year = new Date().getFullYear();
+    const prefix = `QTN-${year}-`;
+    let maxSeq = 0;
+    for (const q of quotations) {
+      if (q.quote_number.startsWith(prefix)) {
+        const n = parseInt(q.quote_number.slice(prefix.length), 10);
+        if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+      }
+    }
+    return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
+  };
+
+  const handleSaveQuotation = async (e: FormEvent, openPrintAfter = true) => {
+    e.preventDefault();
+    const finalCustomerName = (
+      customerMode === 'account' && selectedCustomer
+        ? selectedCustomer.trading_name || selectedCustomer.legal_name
+        : customerName
+    ).trim();
+
+    if (!finalCustomerName) {
+      toast.error('Enter or select the customer name.');
+      return;
+    }
+
+    const validLines: QuotationLineItem[] = [];
+    for (const l of computedDraft.evaluated) {
+      const hasContent = l.item_code.trim() || l.description.trim() || l.quantity_raw.trim();
+      if (!hasContent) continue;
+      if (!l.description.trim() && !l.item_code.trim()) {
+        toast.error('Every line must have an item selected or description entered.');
+        return;
+      }
+      if (!(l.qty > 0)) {
+        toast.error(`Enter a quantity greater than zero for ${l.description || l.item_code}.`);
+        return;
+      }
+      if (l.price < 0 || l.unit_price_raw.trim() === '') {
+        toast.error(`Enter a unit price for ${l.description || l.item_code}.`);
+        return;
+      }
+      validLines.push({
+        formulation_id: l.formulation_id,
+        item_code: l.item_code.trim().toUpperCase() || 'ITEM',
+        description: l.description.trim() || l.item_code.trim().toUpperCase(),
+        quantity: Math.round(l.qty * 100) / 100,
+        unit: l.unit.trim(),
+        unit_price: Math.round(l.price * 100) / 100,
+        discount_pct: l.discPct,
+        vat_pct: l.vatPct,
+        line_total: Math.round(l.lineTotal * 100) / 100,
+      });
+    }
+
+    if (validLines.length === 0) {
+      toast.error('Add at least one item with quantity and price.');
+      return;
+    }
+
+    // Credit & discount policy check
+    const bal = Number(selectedCustomer?.account_balance || 0);
+    const lim = selectedCustomer?.credit_limit != null ? Number(selectedCustomer.credit_limit) : null;
+    const creditBlocked =
+      customerMode === 'account' &&
+      Boolean(selectedCustomer && (selectedCustomer.on_hold || (lim !== null && lim > 0 && bal + computedDraft.grandTotal > lim)));
+    const discountNeedsReview = computedDraft.maxDiscPct > 5 && !isFinanceOrAdmin;
+    const needsApproval = creditBlocked || discountNeedsReview;
+
+    setSaving(true);
+    try {
+      // Update local smart price memory
+      const updatedMemory = { ...priceMemory };
+      for (const vl of validLines) {
+        if (vl.item_code && vl.unit_price > 0) {
+          updatedMemory[vl.item_code.toUpperCase()] = vl.unit_price;
+        }
+      }
+      setPriceMemory(updatedMemory);
+      try {
+        localStorage.setItem(PRICE_MEMORY_STORAGE_KEY, JSON.stringify(updatedMemory));
+      } catch {
+        /* ignore storage quota */
+      }
+
+      const finalPhone = (
+        customerPhone.trim() ||
+        (selectedCustomer?.primary_phone ? String(selectedCustomer.primary_phone).trim() : '')
+      );
+      const finalAccount = (
+        accountCode.trim() ||
+        selectedCustomer?.sage_customer_code ||
+        'GRA0001'
+      ).toUpperCase();
+      const repLabel = profile?.full_name || user?.email?.split('@')[0] || 'Merchandiser';
+
+      const payload: Record<string, any> = {
+        customer_id: customerMode === 'account' && selectedCustomerId ? selectedCustomerId : null,
+        customer_name: finalCustomerName,
+        customer_phone: finalPhone || null,
+        customer_vat_number: customerVat.trim() || null,
+        customer_bp_number: customerBp.trim() || null,
+        ship_to: (shipTo.trim() || finalCustomerName),
+        account_code: finalAccount,
+        quote_date: quoteDate || new Date().toISOString().slice(0, 10),
+        order_reference: orderRef.trim() || null,
+        delivery_note_ref: deliveryNoteRef.trim() || null,
+        invoice_ref: invoiceRef.trim() || null,
+        currency,
+        discount_pct: computedDraft.maxDiscPct,
+        subtotal: computedDraft.subtotal,
+        tax_total: computedDraft.taxTotal,
+        discount_amount: computedDraft.discountAmount,
+        total_amount: computedDraft.grandTotal,
+        valid_until: validUntil || null,
+        notes: notes.trim() || null,
+        lines: validLines,
+        banking_details: banking,
+        status: needsApproval ? 'pending_credit_approval' : 'approved',
+        credit_check_status: creditBlocked ? 'blocked' : discountNeedsReview ? 'discount_review' : 'passed',
+      };
+
+      let savedRow: any = null;
+      if (editingId) {
+        const existing = quotations.find((q) => q.id === editingId);
+        const { data, error } = await supabase
+          .from('crm_quotations')
+          .update({
+            ...payload,
+            revision: Number(existing?.revision || 1) + 1,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', editingId)
+          .select('*')
+          .single();
+        if (error) throw error;
+        savedRow = data;
+        toast.success(`Updated Quotation ${savedRow.quote_number}`);
+      } else {
+        const quoteNumber = nextQuotationNumber();
+        const { data, error } = await supabase
+          .from('crm_quotations')
+          .insert({
+            ...payload,
+            quote_number: quoteNumber,
+            rep_id: user?.id || null,
+            rep_name: repLabel,
+          })
+          .select('*')
+          .single();
+        if (error) throw error;
+        savedRow = data;
+        toast.success(
+          needsApproval
+            ? `Quotation ${quoteNumber} saved — sent to Finance for approval`
+            : `Quotation ${quoteNumber} created!`
+        );
+      }
+
+      setShowForm(false);
+      await loadData(true);
+
+      if (openPrintAfter && savedRow) {
+        setPrintQuote({
+          id: savedRow.id,
+          quote_number: savedRow.quote_number,
+          customer_name: finalCustomerName,
+          customer_phone: finalPhone,
+          customer_vat_number: customerVat.trim(),
+          customer_bp_number: customerBp.trim(),
+          ship_to: shipTo.trim() || finalCustomerName,
+          account_code: finalAccount,
+          quote_date: payload.quote_date,
+          order_reference: payload.order_reference,
+          delivery_note_ref: payload.delivery_note_ref,
+          invoice_ref: payload.invoice_ref,
+          currency,
+          subtotal: computedDraft.subtotal,
+          tax_total: computedDraft.taxTotal,
+          discount_amount: computedDraft.discountAmount,
+          total_amount: computedDraft.grandTotal,
+          rep_name: savedRow.rep_name || repLabel,
+          notes: payload.notes,
+          lines: validLines,
+          banking_details: banking,
+          created_at: savedRow.created_at,
+        });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save quotation');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleFinanceApprove = async (q: QuotationRecord) => {
+    if (!isFinanceOrAdmin) return;
+    const { error } = await supabase
+      .from('crm_quotations')
+      .update({
+        status: 'approved',
+        credit_check_status: q.credit_check_status === 'blocked' ? 'override_approved' : 'passed',
+        approved_by: user?.id || null,
+        approved_at: new Date().toISOString(),
+      })
+      .eq('id', q.id);
+    if (error) return toast.error(error.message);
+    toast.success(`Approved ${q.quote_number}`);
+    void loadData(true);
+  };
+
+  const handleAdminDelete = async (q: QuotationRecord) => {
+    if (!isAdmin) return;
+    if (!window.confirm(`Delete quotation ${q.quote_number} (${q.customer_name})? This cannot be undone.`)) return;
+    const { error } = await supabase.from('crm_quotations').delete().eq('id', q.id);
+    if (error) return toast.error(error.message);
+    toast.success(`Deleted ${q.quote_number}`);
+    void loadData(true);
+  };
+
+  const handleShareWhatsApp = (q: QuotationRecord) => {
+    const rawPhone = (q.customer_phone || '').replace(/[^\d]/g, '');
+    const intl = rawPhone.startsWith('0') ? `263${rawPhone.slice(1)}` : rawPhone;
+    const msg = encodeURIComponent(buildWhatsAppQuoteMessage(q));
+    window.open(intl ? `https://wa.me/${intl}?text=${msg}` : `https://wa.me/?text=${msg}`, '_blank', 'noopener');
+  };
+
+  const filteredQuotes = useMemo(() => {
+    return quotations.filter((q) => {
+      if (tabFilter === 'mine' && q.rep_id !== user?.id) return false;
+      if (tabFilter === 'approved' && q.status !== 'approved' && q.status !== 'converted') return false;
+      if (tabFilter === 'pending_credit_approval' && q.status !== 'pending_credit_approval') return false;
+      const s = search.trim().toLowerCase();
+      if (!s) return true;
+      const itemMatch = (q.lines || []).some(
+        (l) => l.item_code?.toLowerCase().includes(s) || l.description?.toLowerCase().includes(s)
+      );
+      return (
+        q.quote_number.toLowerCase().includes(s) ||
+        q.customer_name.toLowerCase().includes(s) ||
+        (q.customer_phone || '').toLowerCase().includes(s) ||
+        (q.account_code || '').toLowerCase().includes(s) ||
+        (q.rep_name || '').toLowerCase().includes(s) ||
+        itemMatch
+      );
+    });
+  }, [quotations, tabFilter, search, user?.id]);
+
+  const stats = useMemo(() => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayCount = quotations.filter(
+      (q) => (q.quote_date || String(q.created_at || '').slice(0, 10)) === todayStr
+    ).length;
+    const pendingCount = quotations.filter((q) => q.status === 'pending_credit_approval').length;
+    const myCount = quotations.filter((q) => q.rep_id === user?.id).length;
+    const totalUsd = quotations
+      .filter((q) => (q.currency || 'USD') === 'USD')
+      .reduce((s, q) => s + Number(q.total_amount || 0), 0);
+    return { total: quotations.length, todayCount, pendingCount, myCount, totalUsd };
+  }, [quotations, user?.id]);
+
+  return (
+    <div className="space-y-4 p-1 sm:p-4 lg:p-6 max-w-[1600px] mx-auto">
+      {/* Executive Navy Hero */}
+      <section className="relative overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-[#0a1829] via-[#0d2137] to-[#0b2336] text-white shadow-xl shadow-slate-950/15">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-teal-500/10 blur-3xl" />
+        <div className="pointer-events-none absolute -left-16 bottom-0 h-44 w-44 rounded-full bg-[#f39200]/10 blur-3xl" />
+
+        <div className="relative flex flex-wrap items-center justify-between gap-4 px-5 py-4 lg:px-6">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                Merchandiser &amp; Sales Desk
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-teal-400/30 bg-teal-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
+                <ShieldCheck className="h-3 w-3" /> Official Hyperfeeds Quotation &amp; PDF
+              </span>
+            </div>
+            <h1 className="mt-1.5 text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+              Customer Quotations
+            </h1>
+            <p className="mt-0.5 max-w-2xl text-xs text-slate-300">
+              Raise official Hyperfeeds quotations for Feeds, Day-Old Chicks, Vet Meds &amp; Poultry Equipment — print/save PDF or send directly via WhatsApp.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+            <button
+              type="button"
+              onClick={openNewQuote}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-4 py-2 text-xs font-extrabold text-white shadow-md shadow-amber-950/30 hover:bg-[#d98100]"
+            >
+              <Plus className="h-4 w-4" /> Raise Quotation
+            </button>
+          </div>
+        </div>
+
+        <div className="relative grid grid-cols-2 lg:grid-cols-4 border-t border-white/10 bg-white/[0.03]">
+          <div className="px-5 py-3 border-r border-b lg:border-b-0 border-white/10">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Quotations</p>
+            <p className="mt-0.5 text-xl font-extrabold tabular-nums text-white">{stats.total}</p>
+          </div>
+          <div className="px-5 py-3 lg:border-r border-b lg:border-b-0 border-white/10">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Raised Today</p>
+            <p className="mt-0.5 text-xl font-extrabold tabular-nums text-teal-300">{stats.todayCount}</p>
+          </div>
+          <div className="px-5 py-3 border-r border-white/10">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pending Finance Review</p>
+            <p className="mt-0.5 text-xl font-extrabold tabular-nums text-amber-300">{stats.pendingCount}</p>
+          </div>
+          <div className="px-5 py-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Quoted Value (USD)</p>
+            <p className="mt-0.5 font-mono text-xl font-extrabold tabular-nums text-emerald-300">
+              ${stats.totalUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Filter & Search Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
+          {[
+            { k: 'all', l: `All (${quotations.length})` },
+            { k: 'mine', l: `My Quotes (${stats.myCount})` },
+            { k: 'approved', l: 'Approved' },
+            { k: 'pending_credit_approval', l: `Finance Review (${stats.pendingCount})` },
+          ].map((t) => (
+            <button
+              key={t.k}
+              type="button"
+              onClick={() => setTabFilter(t.k as any)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                tabFilter === t.k ? 'bg-[#0a1829] text-white shadow-2xs' : 'text-slate-600 hover:bg-white'
+              }`}
+            >
+              {t.l}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search QTN#, customer, phone, SKU, rep..."
+            className="w-full rounded-xl border border-slate-300 bg-slate-50/70 pl-8 pr-3 py-1.5 text-xs font-medium outline-none focus:border-teal-600 focus:bg-white"
+          />
+        </div>
+      </div>
+
+      {/* Quotations Table */}
+      {loading && quotations.length === 0 ? (
+        <div className="space-y-2">
+          {[0, 1, 2].map((n) => (
+            <div key={n} className="h-16 animate-pulse rounded-2xl border border-slate-200 bg-white p-4" />
+          ))}
+        </div>
+      ) : filteredQuotes.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
+          <FileText className="mx-auto h-10 w-10 text-slate-300" />
+          <p className="mt-3 text-sm font-extrabold text-slate-700">No quotations found</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Click <strong>Raise Quotation</strong> to generate an official Hyperfeeds customer quote.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Desktop Executive Table */}
+          <div className="hidden lg:block overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#0a1829] text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                  <th className="px-4 py-3">Quotation #</th>
+                  <th className="px-4 py-3">Customer &amp; Contact</th>
+                  <th className="px-4 py-3">Account</th>
+                  <th className="px-4 py-3">Items</th>
+                  <th className="px-4 py-3 text-right">Grand Total</th>
+                  <th className="px-4 py-3">Prepared By</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {filteredQuotes.map((q) => {
+                  const canEdit = isFinanceOrAdmin || q.rep_id === user?.id;
+                  return (
+                    <tr key={q.id} className="transition-colors hover:bg-slate-50/90">
+                      <td className="px-4 py-3 align-middle whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setPrintQuote(q)}
+                          className="font-mono text-sm font-extrabold text-[#0a1829] hover:text-teal-700 hover:underline"
+                        >
+                          {q.quote_number}
+                        </button>
+                        <p className="mt-0.5 text-[11px] text-slate-400">
+                          {safeDateDisplay(q.quote_date || q.created_at)}
+                          {q.revision > 1 ? ` · Rev ${q.revision}` : ''}
+                        </p>
+                      </td>
+
+                      <td className="px-4 py-3 align-middle">
+                        <p className="font-bold text-slate-900">{q.customer_name}</p>
+                        {q.customer_phone && (
+                          <p className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-slate-500">
+                            <Phone className="h-3 w-3 text-slate-400" /> {q.customer_phone}
+                          </p>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 align-middle whitespace-nowrap">
+                        <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700">
+                          {q.account_code || 'GRA0001'}
+                        </span>
+                      </td>
+
+                      <td className="px-4 py-3 align-middle">
+                        <button
+                          type="button"
+                          onClick={() => setPrintQuote(q)}
+                          className="text-left font-semibold text-slate-700 hover:text-teal-700"
+                        >
+                          {q.lines.length} {q.lines.length === 1 ? 'item' : 'items'}
+                          {q.lines[0] && (
+                            <span className="block text-[11px] font-normal text-slate-400 truncate max-w-[210px]">
+                              {q.lines.map((l) => l.item_code).join(', ')}
+                            </span>
+                          )}
+                        </button>
+                      </td>
+
+                      <td className="px-4 py-3 align-middle text-right whitespace-nowrap">
+                        <span className="font-mono text-sm font-extrabold text-teal-700">
+                          {fmtCurrency(q.total_amount, q.currency || 'USD')}
+                        </span>
+                        {q.discount_pct > 0 && (
+                          <span className="block font-mono text-[10px] text-amber-700">-{q.discount_pct}% disc</span>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 align-middle whitespace-nowrap text-slate-600 font-medium">
+                        {q.rep_name || 'Merchandiser'}
+                      </td>
+
+                      <td className="px-4 py-3 align-middle whitespace-nowrap">
+                        {q.status === 'pending_credit_approval' ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-800">
+                            Finance Review
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700">
+                            Approved
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 align-middle text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {q.status === 'pending_credit_approval' && isFinanceOrAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => void handleFinanceApprove(q)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-sky-700"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setPrintQuote(q)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#0a1829] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#132942]"
+                            title="Preview & Print Official Hyperfeeds Quotation"
+                          >
+                            <Printer className="h-3.5 w-3.5 text-amber-400" /> Print / PDF
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleShareWhatsApp(q)}
+                            className="inline-flex items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100"
+                            title="Send on WhatsApp"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5" />
+                          </button>
+
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => openEditOrDuplicate(q, false)}
+                              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
+                              title="Edit quotation"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => openEditOrDuplicate(q, true)}
+                            className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
+                            title="Duplicate quotation"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => void handleAdminDelete(q)}
+                              className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50/70 p-1.5 text-rose-600 hover:bg-rose-100"
+                              title="Delete quotation (Admin only)"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile Cards for Field Merchandisers */}
+          <div className="lg:hidden space-y-2.5">
+            {filteredQuotes.map((q) => (
+              <div key={q.id} className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setPrintQuote(q)}
+                      className="font-mono text-sm font-extrabold text-[#0a1829] hover:text-teal-700"
+                    >
+                      {q.quote_number}
+                    </button>
+                    <p className="text-xs font-bold text-slate-900 mt-0.5">{q.customer_name}</p>
+                    {q.customer_phone && <p className="font-mono text-[11px] text-slate-500">{q.customer_phone}</p>}
+                  </div>
+                  <div className="text-right">
+                    <p className="font-mono text-sm font-extrabold text-teal-700">
+                      {fmtCurrency(q.total_amount, q.currency || 'USD')}
+                    </p>
+                    <p className="text-[11px] text-slate-400">{q.lines.length} item(s)</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <span className="text-[11px] text-slate-400">
+                    {safeDateDisplay(q.quote_date || q.created_at)} · {q.rep_name}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPrintQuote(q)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#0a1829] px-2.5 py-1.5 text-[11px] font-bold text-white"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-amber-400" /> View / PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleShareWhatsApp(q)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Raise / Edit Quotation Modal */}
+      {showForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/65 sm:p-3 backdrop-blur-xs"
+          onClick={() => !saving && setShowForm(false)}
+        >
+          <div
+            className="flex h-[96dvh] sm:h-auto sm:max-h-[94vh] w-full sm:max-w-5xl flex-col overflow-hidden bg-white sm:rounded-2xl border border-slate-200 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="shrink-0 bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-5 py-3.5 text-white border-b-2 border-[#f39200] flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold tracking-tight">
+                  {editingId ? 'Edit Hyperfeeds Quotation' : 'Raise New Hyperfeeds Quotation'}
+                </h2>
+                <p className="text-[11px] text-slate-300">
+                  Add Feeds, Day-Old Chicks, Vet Meds or Poultry Equipment — prints in official Hyperfeeds Quotation format.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setShowForm(false)}
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Scrollable Form Body */}
+            <form
+              id="merchandiser-quotation-form"
+              onSubmit={(e) => void handleSaveQuotation(e, true)}
+              className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/70"
+            >
+              {/* Section 1: Customer & Header Boxes */}
+              <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[#0a1829] text-[10px] font-extrabold text-amber-400">
+                      1
+                    </span>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0a1829]">
+                      Customer &amp; Quotation Details
+                    </h3>
+                  </div>
+
+                  {/* Mode Switch: Walk-in / Cash Farmer vs Registered Sage Account */}
+                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setCustomerMode('walkin')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors ${
+                        customerMode === 'walkin' ? 'bg-[#0a1829] text-white' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <UserRound className="h-3 w-3" /> Walk-In / Cash Farmer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomerMode('account')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors ${
+                        customerMode === 'account' ? 'bg-[#0a1829] text-white' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Users className="h-3 w-3" /> Registered Sage Account
+                    </button>
+                  </div>
+                </div>
+
+                {customerMode === 'account' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                    <div className="sm:col-span-6 relative">
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Search Registered Sage Customer *
+                      </label>
+                      <input
+                        type="text"
+                        value={customerSearch}
+                        onFocus={() => setShowCustomerDropdown(true)}
+                        onBlur={() => setTimeout(() => setShowCustomerDropdown(false), 150)}
+                        onChange={(e) => {
+                          setCustomerSearch(e.target.value);
+                          setShowCustomerDropdown(true);
+                        }}
+                        placeholder="Type customer name or Sage code..."
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                      />
+                      {showCustomerDropdown && (
+                        <div className="absolute left-0 top-full z-40 mt-1 w-full max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                          {customers
+                            .filter((c) => {
+                              const q = customerSearch.trim().toLowerCase();
+                              if (!q) return true;
+                              return (
+                                (c.trading_name || c.legal_name).toLowerCase().includes(q) ||
+                                (c.sage_customer_code || '').toLowerCase().includes(q)
+                              );
+                            })
+                            .slice(0, 40)
+                            .map((c) => {
+                              const disp = c.trading_name || c.legal_name;
+                              return (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    setSelectedCustomerId(c.id);
+                                    setCustomerSearch(disp);
+                                    setCustomerName(disp);
+                                    setCustomerPhone(c.primary_phone || '');
+                                    setShipTo(disp);
+                                    setAccountCode(c.sage_customer_code || 'GRA0001');
+                                    setShowCustomerDropdown(false);
+                                  }}
+                                  className="w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-teal-50"
+                                >
+                                  <span className="font-bold text-slate-900 truncate">{disp}</span>
+                                  <span className="font-mono text-[10.5px] font-semibold text-teal-700 ml-2 shrink-0">
+                                    {c.sage_customer_code || '—'}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Customer Phone
+                      </label>
+                      <input
+                        type="text"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="e.g. 0777550281"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono font-semibold"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Account Code
+                      </label>
+                      <input
+                        type="text"
+                        value={accountCode}
+                        onChange={(e) => setAccountCode(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono font-extrabold uppercase"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                    <div className="sm:col-span-5">
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Customer Full Name (To) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={customerName}
+                        onChange={(e) => {
+                          setCustomerName(e.target.value);
+                          if (!shipTo || shipTo === customerName) setShipTo(e.target.value);
+                        }}
+                        placeholder="e.g. Wayne Musindo"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Phone / WhatsApp Number
+                      </label>
+                      <input
+                        type="text"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="e.g. 0777550281"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Account Code
+                      </label>
+                      <input
+                        type="text"
+                        value={accountCode}
+                        onChange={(e) => setAccountCode(e.target.value)}
+                        placeholder="GRA0001"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono font-extrabold uppercase text-slate-900 focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {selectedCustomer && (
+                  <div
+                    className={`rounded-lg border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                      selectedCustomer.on_hold
+                        ? 'border-rose-300 bg-rose-50 text-rose-900'
+                        : 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-bold">
+                      {selectedCustomer.on_hold ? (
+                        <ShieldAlert className="h-4 w-4 text-rose-600" />
+                      ) : (
+                        <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                      )}
+                      {selectedCustomer.on_hold ? 'Account On Credit Hold (requires Finance approval)' : 'Account Active'}
+                    </span>
+                    <span className="font-mono text-[11px]">
+                      Balance: ${Number(selectedCustomer.account_balance || 0).toLocaleString()} · Limit:{' '}
+                      {selectedCustomer.credit_limit ? `$${Number(selectedCustomer.credit_limit).toLocaleString()}` : 'Cash / Unlimited'}
+                    </span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 pt-1">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Date</label>
+                    <input
+                      type="date"
+                      value={quoteDate}
+                      onChange={(e) => setQuoteDate(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Currency</label>
+                    <select
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value as 'USD' | 'ZiG')}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold"
+                    >
+                      <option value="USD">USD</option>
+                      <option value="ZiG">ZiG</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Ship To</label>
+                    <input
+                      type="text"
+                      value={shipTo}
+                      onChange={(e) => setShipTo(e.target.value)}
+                      placeholder="Same as customer"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Customer VAT #</label>
+                    <input
+                      type="text"
+                      value={customerVat}
+                      onChange={(e) => setCustomerVat(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">BP Number</label>
+                    <input
+                      type="text"
+                      value={customerBp}
+                      onChange={(e) => setCustomerBp(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Order No</label>
+                    <input
+                      type="text"
+                      value={orderRef}
+                      onChange={(e) => setOrderRef(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Section 2: Quotation Products (Chicks, Feeds, Equipment, Vet Meds & Custom) */}
+              <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[#0a1829] text-[10px] font-extrabold text-amber-400">
+                      2
+                    </span>
+                    <div>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0a1829]">
+                        Quoted Products &amp; Pricing
+                      </h3>
+                      <p className="text-[10.5px] text-slate-500">
+                        Search Feeds (e.g. BSC50, RRG05), Chicks (DOC), Equipment (TF3, WF9), Vet Meds (ASHO100, STRINT100), or type any custom item.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDraftLines((prev) => [...prev, makeEmptyDraftLine()])}
+                    className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Line
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {computedDraft.evaluated.map((line, idx) => {
+                    const isPickerOpen = openCatalogRowKey === line.rowKey;
+                    return (
+                      <div
+                        key={line.rowKey}
+                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 grid grid-cols-12 gap-2 items-end"
+                      >
+                        {/* Searchable SKU / Catalog Picker */}
+                        <div className="col-span-12 sm:col-span-3 relative">
+                          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            Item Code #{idx + 1} *
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="text"
+                              value={line.item_code}
+                              onFocus={() => {
+                                setOpenCatalogRowKey(line.rowKey);
+                                setCatalogQuery(line.item_code);
+                              }}
+                              onBlur={() => setTimeout(() => setOpenCatalogRowKey((cur) => (cur === line.rowKey ? null : cur)), 160)}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setDraftLines((prev) =>
+                                  prev.map((r) => (r.rowKey === line.rowKey ? { ...r, item_code: val } : r))
+                                );
+                                setOpenCatalogRowKey(line.rowKey);
+                                setCatalogQuery(val);
+                              }}
+                              placeholder="DOC, BSC50, TF3..."
+                              className="w-full rounded-lg border border-slate-300 bg-white pl-2.5 pr-7 py-1.5 font-mono text-xs font-extrabold uppercase text-slate-900 focus:border-teal-600 focus:outline-none"
+                            />
+                            <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                          </div>
+
+                          {isPickerOpen && (
+                            <div className="absolute left-0 top-full z-40 mt-1 w-80 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                              {filteredCatalog.map((item) => {
+                                const memPrice = priceMemory[item.item_code.toUpperCase()] ?? item.default_price;
+                                return (
+                                  <button
+                                    key={item.key}
+                                    type="button"
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      applyCatalogItemToRow(line.rowKey, item);
+                                    }}
+                                    className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-teal-50"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="font-mono font-extrabold text-[#0a1829]">{item.item_code}</span>
+                                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-500">
+                                          {item.category}
+                                        </span>
+                                      </div>
+                                      <p className="text-[11px] text-slate-700 truncate">{item.description}</p>
+                                    </div>
+                                    {memPrice !== undefined && (
+                                      <span className="shrink-0 font-mono text-[11px] font-bold text-teal-700">
+                                        ${memPrice.toFixed(2)}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                              {filteredCatalog.length === 0 && (
+                                <p className="px-2.5 py-2 text-[11px] text-slate-500">
+                                  Custom code <strong>{line.item_code}</strong> — type description on the right.
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Item Description */}
+                        <div className="col-span-12 sm:col-span-4">
+                          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            Item Description *
+                          </label>
+                          <input
+                            type="text"
+                            value={line.description}
+                            onChange={(e) =>
+                              setDraftLines((prev) =>
+                                prev.map((r) => (r.rowKey === line.rowKey ? { ...r, description: e.target.value } : r))
+                              )
+                            }
+                            placeholder="e.g. Day Old Broiler Chicks / Broiler Starter 50kg"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
+                          />
+                        </div>
+
+                        {/* Qty */}
+                        <div className="col-span-4 sm:col-span-1">
+                          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            Qty *
+                          </label>
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="any"
+                            value={line.quantity_raw}
+                            onChange={(e) =>
+                              setDraftLines((prev) =>
+                                prev.map((r) => (r.rowKey === line.rowKey ? { ...r, quantity_raw: e.target.value } : r))
+                              )
+                            }
+                            placeholder="10"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right font-mono text-xs font-bold text-slate-900"
+                          />
+                        </div>
+
+                        {/* Price (Incl.) */}
+                        <div className="col-span-4 sm:col-span-2">
+                          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            Price ({currency}) *
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={line.unit_price_raw}
+                            onChange={(e) =>
+                              setDraftLines((prev) =>
+                                prev.map((r) => (r.rowKey === line.rowKey ? { ...r, unit_price_raw: e.target.value } : r))
+                              )
+                            }
+                            placeholder="0.00"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right font-mono text-xs font-bold text-slate-900"
+                          />
+                        </div>
+
+                        {/* Disc % */}
+                        <div className="col-span-3 sm:col-span-1">
+                          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            Disc %
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.5"
+                            value={line.discount_pct_raw}
+                            onChange={(e) =>
+                              setDraftLines((prev) =>
+                                prev.map((r) => (r.rowKey === line.rowKey ? { ...r, discount_pct_raw: e.target.value } : r))
+                              )
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-1.5 py-1.5 text-right font-mono text-xs text-slate-700"
+                          />
+                        </div>
+
+                        {/* Line Total + Delete */}
+                        <div className="col-span-1 flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftLines((prev) =>
+                                prev.length <= 1 ? [makeEmptyDraftLine()] : prev.filter((r) => r.rowKey !== line.rowKey)
+                              )
+                            }
+                            className="flex h-[32px] w-[32px] items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
+                            title="Remove line"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        {line.qty > 0 && line.price > 0 && (
+                          <div className="col-span-12 flex items-center justify-end gap-3 text-[11px] font-mono text-slate-600 pt-0.5">
+                            <span>
+                              Line Total:{' '}
+                              <strong className="text-teal-800">{fmtCurrency(line.lineTotal, currency)}</strong>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {computedDraft.maxDiscPct > 5 && !isFinanceOrAdmin && (
+                  <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                    Discount exceeds 5% ({computedDraft.maxDiscPct}%) — quotation will save and flag Finance for approval.
+                  </p>
+                )}
+              </section>
+
+              {/* Section 3: Notes, Banking Details & Totals Strip */}
+              <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                  <div className="sm:col-span-7">
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Quotation Notes / Remarks (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="e.g. Prices valid for 7 days while stocks last."
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-5 flex items-end justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setShowBankEditor((v) => !v)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      <Landmark className="h-3.5 w-3.5 text-teal-600" />
+                      {showBankEditor ? 'Hide Banking Details' : `Banking: ${banking.bank} (${banking.account_number})`}
+                    </button>
+                  </div>
+                </div>
+
+                {showBankEditor && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500">Account Name</label>
+                      <input
+                        value={banking.account_name}
+                        onChange={(e) => setBanking({ ...banking, account_name: e.target.value })}
+                        className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500">Account #</label>
+                      <input
+                        value={banking.account_number}
+                        onChange={(e) => setBanking({ ...banking, account_number: e.target.value })}
+                        className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-mono font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500">Bank</label>
+                      <input
+                        value={banking.bank}
+                        onChange={(e) => setBanking({ ...banking, bank: e.target.value })}
+                        className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500">Branch</label>
+                      <input
+                        value={banking.branch}
+                        onChange={(e) => setBanking({ ...banking, branch: e.target.value })}
+                        className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500">Swift Code</label>
+                      <input
+                        value={banking.swift_code}
+                        onChange={(e) => setBanking({ ...banking, swift_code: e.target.value })}
+                        className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500">Branch Code</label>
+                      <input
+                        value={banking.branch_code}
+                        onChange={(e) => setBanking({ ...banking, branch_code: e.target.value })}
+                        className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0a1829] px-4 py-3 text-white">
+                  <div className="flex flex-wrap items-center gap-4 text-xs">
+                    <span>
+                      Subtotal: <strong className="font-mono">{fmtCurrency(computedDraft.subtotal, currency)}</strong>
+                    </span>
+                    {computedDraft.discountAmount > 0 && (
+                      <span className="text-amber-300">
+                        Discount: <strong className="font-mono">-{fmtCurrency(computedDraft.discountAmount, currency)}</strong>
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-mono text-base font-extrabold text-teal-300">
+                    Grand Total: {fmtCurrency(computedDraft.grandTotal, currency)}
+                  </div>
+                </div>
+              </section>
+            </form>
+
+            {/* Sticky Footer */}
+            <div className="shrink-0 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3">
+              <p className="hidden sm:block text-xs text-slate-500">
+                Saves to live Quotations register and opens the official Hyperfeeds print/PDF sheet.
+              </p>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setShowForm(false)}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="merchandiser-quotation-form"
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#d98100] disabled:opacity-60"
+                >
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
+                  {saving ? 'Saving...' : editingId ? 'Update & Preview Quote' : 'Save & Preview Quote'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Official Hyperfeeds Quotation Preview & Print/PDF Modal */}
+      <QuotationPrintModal
+        quotation={printQuote}
+        open={Boolean(printQuote)}
+        onClose={() => setPrintQuote(null)}
+      />
+    </div>
+  );
+}

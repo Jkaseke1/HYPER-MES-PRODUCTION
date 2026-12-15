@@ -10,6 +10,8 @@ const SYNC_PACKAGING = process.env.SAGE_MASTER_SYNC_PACKAGING === 'true';
 const SYNC_MISSING_ONLY = process.env.SAGE_MASTER_SYNC_MISSING_ONLY === 'true';
 
 function isPackagingItem(item) {
+  const code = String(item.code || '').trim().toUpperCase();
+  if (/^PA(?!RA\d)[A-Z]{1,4}\d+/.test(code)) return true;
   const description = [item.code, item.name, item.description]
     .map((value) => String(value || '').trim().toUpperCase())
     .join(' ');

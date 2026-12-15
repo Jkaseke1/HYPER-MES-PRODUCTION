@@ -17,10 +17,12 @@ const categoryGroups: Record<string, MaterialGroup> = {
   medicine: 'Other supplies', medicines: 'Other supplies', vaccines: 'Other supplies',
 };
 
-export function grnMaterialGroup(material: { name: string; category?: string | null }): MaterialGroup {
+export function grnMaterialGroup(material: { name: string; code?: string; sage_code?: string; category?: string | null }): MaterialGroup {
   const category = normalize(material.category);
   if (Object.prototype.hasOwnProperty.call(categoryGroups, category)) return categoryGroups[category];
   const text = normalize(material.name);
+  const itemCode = String(material.sage_code || material.code || '').trim().toUpperCase();
+  if (/^PA(?!RA\d)[A-Z]{1,4}\d+/i.test(itemCode)) return 'Packaging';
   // Missing/legacy categories fall back to names, never broad SKU prefixes (e.g. PARA500).
   if (/\bpacka(?:d)?g\w*|\bpacking\b|\bbags?\b|\bsacks?\b|\btrays?\b|polyprop|\bwoven\b|\bliners?\b/.test(text)) return 'Packaging';
   if (/\bpre\s*mix(?:es)?\b/.test(text)) return 'Premixes';
@@ -44,7 +46,9 @@ export function isGrnInput(material: { name: string; code: string; sage_code?: s
     && [material.code, material.sage_code].some((code) => code && finishedCodes.has(code.trim().toUpperCase()))) return false;
   if (purchasedBeefCarcassMeal) return true;
   const text = `${material.category || ''} ${material.name}`.toLowerCase();
-  if (/packaging|premix|pre-mix/.test(text)) return true;
+  const itemCode = (material.sage_code?.trim() || material.code.trim()).toUpperCase();
+  const isPackagingCode = /^PA(?!RA\d)[A-Z]{1,4}\d+/i.test(itemCode) || /\bbags?\b|\bsacks?\b/.test(text);
+  if (/packaging|premix|pre-mix/.test(text) || isPackagingCode) return true;
   return !/^(feed|feeds|finished_goods|finished goods)$/i.test(material.category || '')
     && !/finished[ _-]?(goods|feeds?|products?)|\bfeeds\b|\b(pig|broiler|layer|poultry|beef|cattle|rabbit|dog|horse|goat|sheep)\b.*\b(feed|food|meal|pellets?|crumbles?|concentrate|mash|starter|grower|finisher)\b/.test(text);
 }

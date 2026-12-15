@@ -1,0 +1,609 @@
+import { FileText, MessageSquare, Printer, X } from 'lucide-react';
+import { format } from 'date-fns';
+import toast from 'react-hot-toast';
+
+export interface QuotationLineItem {
+  formulation_id?: string | null;
+  item_code: string;
+  description: string;
+  quantity: number;
+  unit?: string;
+  unit_price: number;
+  discount_pct: number;
+  vat_pct?: number;
+  line_total: number;
+}
+
+export interface QuotationBankingDetails {
+  account_name: string;
+  account_number: string;
+  bank: string;
+  branch: string;
+  swift_code: string;
+  branch_code: string;
+}
+
+export const DEFAULT_BANKING_DETAILS: QuotationBankingDetails = {
+  account_name: 'Hyperfeeds Animal Nutrition FCA',
+  account_number: '9140000974691',
+  bank: 'Stanbic',
+  branch: 'Westgate',
+  swift_code: 'SBICZWHXXXX',
+  branch_code: '141012',
+};
+
+export interface PrintableQuotation {
+  id: string;
+  quote_number: string;
+  customer_name: string;
+  customer_phone?: string | null;
+  customer_vat_number?: string | null;
+  customer_bp_number?: string | null;
+  ship_to?: string | null;
+  account_code?: string | null;
+  quote_date?: string | null;
+  order_reference?: string | null;
+  delivery_note_ref?: string | null;
+  invoice_ref?: string | null;
+  currency?: string | null;
+  subtotal: number;
+  tax_total?: number | null;
+  discount_amount: number;
+  total_amount: number;
+  rep_name?: string | null;
+  notes?: string | null;
+  lines: QuotationLineItem[];
+  banking_details?: Partial<QuotationBankingDetails> | null;
+  created_at?: string | null;
+}
+
+const HYPERFEEDS_QUOTE_LOGO_SVG = `<svg viewBox="0 0 260 76" width="205" height="60" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hyperfeeds Animal Nutrition">
+  <path d="M 38 66 C 110 75, 228 69, 252 44 C 258 37, 257 29, 250 24 C 254 31, 251 39, 244 45 C 218 65, 112 71, 38 66 Z" fill="#df6a28"/>
+  <ellipse cx="127" cy="36" rx="122" ry="30" fill="#101850"/>
+  <path d="M 118 19 C 116 12, 113 9, 108 7 C 113 11, 115 15, 116 20 Z" fill="#df6a28"/>
+  <path d="M 121 19 C 122 12, 126 8, 132 6 C 127 11, 124 15, 123 20 Z" fill="#df6a28"/>
+  <text x="126" y="42" text-anchor="middle" font-family="'Arial Black', 'Helvetica Neue', Arial, sans-serif" font-weight="900" font-style="italic" font-size="31" letter-spacing="-0.8">
+    <tspan fill="#ffffff">hyper</tspan><tspan fill="#df6a28">feeds</tspan>
+  </text>
+  <text x="127" y="57" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="8.2" letter-spacing="2.2" fill="#ffffff">ANIMAL NUTRITION</text>
+</svg>`;
+
+function fmtMoney(val: number | null | undefined): string {
+  return Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function fmtDateSlash(val?: string | null): string {
+  if (!val) return format(new Date(), 'dd/MM/yyyy');
+  const d = new Date(val.length === 10 ? `${val}T00:00:00` : val);
+  if (!Number.isFinite(d.getTime())) return format(new Date(), 'dd/MM/yyyy');
+  return format(d, 'dd/MM/yyyy');
+}
+
+function esc(val?: string | null): string {
+  return String(val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function buildWhatsAppQuoteMessage(q: PrintableQuotation): string {
+  const cur = q.currency || 'USD';
+  const lines = (q.lines || []).map(
+    (l) =>
+      `• *${l.item_code || 'ITEM'}* ${l.description}: ${Number(l.quantity || 0)} × ${cur} ${fmtMoney(l.unit_price)}${
+        Number(l.discount_pct || 0) > 0 ? ` (-${l.discount_pct}%)` : ''
+      } = *${cur} ${fmtMoney(l.line_total)}*`
+  );
+  const bank = { ...DEFAULT_BANKING_DETAILS, ...(q.banking_details || {}) };
+  return [
+    `*HYPERFEEDS ANIMAL NUTRITION — QUOTATION*`,
+    `Ref: *${q.quote_number}* · Date: ${fmtDateSlash(q.quote_date || q.created_at)}`,
+    `Customer: *${q.customer_name}*${q.account_code ? ` (${q.account_code})` : ''}`,
+    ``,
+    ...lines,
+    ``,
+    `Subtotal: ${cur} ${fmtMoney(q.subtotal)}`,
+    ...(Number(q.discount_amount || 0) > 0 ? [`Discount: -${cur} ${fmtMoney(q.discount_amount)}`] : []),
+    `*Grand Total (${cur}): ${fmtMoney(q.total_amount)}*`,
+    ``,
+    `*Banking Details:*`,
+    `${bank.account_name} · ${bank.bank} (${bank.branch})`,
+    `Acc #: ${bank.account_number}`,
+    q.rep_name ? `\nPrepared by: ${q.rep_name}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+interface Props {
+  quotation: PrintableQuotation | null;
+  open: boolean;
+  onClose: () => void;
+}
+
+export default function QuotationPrintModal({ quotation, open, onClose }: Props) {
+  if (!open || !quotation) return null;
+
+  const cur = quotation.currency || 'USD';
+  const dateStr = fmtDateSlash(quotation.quote_date || quotation.created_at);
+  const shipTo = quotation.ship_to || quotation.customer_name;
+  const accountCode = quotation.account_code || 'GRA0001';
+  const bank: QuotationBankingDetails = {
+    ...DEFAULT_BANKING_DETAILS,
+    ...(quotation.banking_details || {}),
+  };
+  const taxTotal = Number(quotation.tax_total || 0);
+  const subtotal = Number(quotation.subtotal || 0);
+  const discount = Number(quotation.discount_amount || 0);
+  const totalIncl = subtotal + taxTotal;
+  const grandTotal = Number(quotation.total_amount || Math.max(0, totalIncl - discount));
+  const lines = quotation.lines || [];
+  const isDense = lines.length > 14;
+
+  const handleWhatsApp = () => {
+    const rawPhone = (quotation.customer_phone || '').replace(/[^\d]/g, '');
+    const intl = rawPhone.startsWith('0')
+      ? `263${rawPhone.slice(1)}`
+      : rawPhone.startsWith('263')
+        ? rawPhone
+        : rawPhone;
+    const text = encodeURIComponent(buildWhatsAppQuoteMessage(quotation));
+    const url = intl ? `https://wa.me/${intl}?text=${text}` : `https://wa.me/?text=${text}`;
+    window.open(url, '_blank', 'noopener');
+  };
+
+  const handlePrint = () => {
+    const rowPad = lines.length > 15 ? '3px 4px' : '5px 4px';
+    const fontPx = lines.length > 15 ? '10.5px' : '11.5px';
+    const rowsHtml = lines
+      .map((l) => {
+        const discStr = Number(l.discount_pct || 0) > 0 ? `${Number(l.discount_pct).toFixed(1)}%` : '';
+        const vatStr = Number(l.vat_pct || 0) > 0 ? `${Number(l.vat_pct).toFixed(0)}%` : '';
+        return `
+          <tr>
+            <td style="padding:${rowPad};">${esc(l.item_code)}</td>
+            <td style="padding:${rowPad};">${esc(l.description)}</td>
+            <td style="padding:${rowPad};text-align:right;">${fmtMoney(l.quantity)}</td>
+            <td style="padding:${rowPad};text-align:center;">${esc(l.unit || '')}</td>
+            <td style="padding:${rowPad};text-align:right;">${fmtMoney(l.unit_price)}</td>
+            <td style="padding:${rowPad};text-align:right;">${discStr}</td>
+            <td style="padding:${rowPad};text-align:right;">${vatStr}</td>
+            <td style="padding:${rowPad};text-align:right;">${fmtMoney(l.line_total)}</td>
+          </tr>`;
+      })
+      .join('');
+
+    const html = `<!doctype html>
+<html>
+<head>
+  <title>Quotation ${esc(quotation.quote_number)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 0; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      color: #000000;
+      margin: 0;
+      padding: 12mm 14mm;
+      font-size: ${fontPx};
+      min-height: 297mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .top-header { display: grid; grid-template-columns: 230px 1fr 220px; align-items: start; gap: 10px; }
+    .logo-col { display: flex; flex-direction: column; align-items: center; width: 215px; }
+    .exceeding { font-size: 11px; font-weight: 900; font-style: italic; letter-spacing: 0.02em; margin-top: 2px; color: #000; }
+    .doc-title { font-size: 26px; font-weight: 800; color: #0a146e; padding-top: 2px; }
+    .tax-ids { font-size: 11.5px; padding-top: 24px; line-height: 1.45; }
+    .tax-row { display: flex; justify-content: space-between; max-width: 195px; }
+    .co-block { margin-top: 10px; font-size: 11.5px; line-height: 1.42; }
+    .co-bold { font-weight: 700; }
+    .co-email { color: #0000ee; text-decoration: underline; font-weight: 700; }
+    .cust-to { margin-top: 14px; display: flex; gap: 22px; font-size: 12px; line-height: 1.45; }
+    .cust-meta { margin-top: 22px; font-size: 11.5px; line-height: 1.75; }
+    .cust-meta-row { display: flex; gap: 14px; }
+    .cust-meta-lbl { font-weight: 700; min-width: 82px; }
+    .boxes-grid { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr 1.35fr 1.15fr 1.15fr; gap: 5px; }
+    .box-col { text-align: center; }
+    .box-lbl { font-size: 11.5px; font-weight: 700; margin-bottom: 3px; }
+    .box-val { border: 1.6px solid #000; border-radius: 6px; height: 26px; display: flex; align-items: center; justify-content: center; font-size: 11.5px; padding: 0 6px; overflow: hidden; white-space: nowrap; }
+    table.items { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: ${fontPx}; }
+    table.items th { font-weight: 400; text-decoration: underline; padding: 4px 4px 6px; text-align: left; font-size: 11px; }
+    table.items th.num { text-align: right; }
+    table.items th.ctr { text-align: center; }
+    .bottom-section { margin-top: 24px; display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 24px; align-items: end; page-break-inside: avoid; }
+    .sig-lines { font-size: 11.5px; margin-bottom: 10px; }
+    .sig-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+    .sig-lbl { min-width: 78px; }
+    .sig-dots { flex: 1; max-width: 195px; border-bottom: 1px dotted #000; height: 14px; }
+    .bank-title { font-weight: 700; text-decoration: underline; font-size: 12px; margin-bottom: 5px; }
+    .bank-grid { display: grid; grid-template-columns: 105px 1fr; row-gap: 4px; font-size: 11.5px; font-weight: 700; }
+    .totals-box { font-size: 12px; line-height: 1.65; }
+    .tot-row { display: flex; justify-content: space-between; padding: 1px 0; }
+    .tot-bold { font-weight: 700; }
+    .tot-grand { border-top: 1.5px solid #000; margin-top: 3px; padding-top: 4px; font-weight: 800; font-size: 12.5px; }
+  </style>
+</head>
+<body>
+  <div>
+    <div class="top-header">
+      <div class="logo-col">
+        ${HYPERFEEDS_QUOTE_LOGO_SVG}
+        <div class="exceeding">EXCEEDING YOUR EXPECTATION</div>
+      </div>
+      <div class="doc-title">Quotation</div>
+      <div class="tax-ids">
+        <div class="tax-row"><span>VAT #</span><span>220319760</span></div>
+        <div class="tax-row"><span>TIN #</span><span>2000615810</span></div>
+      </div>
+    </div>
+
+    <div class="co-block">
+      <div class="co-bold">Hyperfeeds Animal Nutrition Pvt Ltd</div>
+      <div>584 Margolis Road,</div>
+      <div>Derbyshire, Waterfalls</div>
+      <div>Harare, Zimbabwe</div>
+      <div class="co-bold">0775631153 / 0780047201</div>
+      <div class="co-email">hyperfeeds@hyperfeeds.co.zw</div>
+    </div>
+
+    <div class="cust-to">
+      <div style="font-weight:700;">To</div>
+      <div>
+        <div style="font-weight:700;">${esc(quotation.customer_name)}</div>
+        ${quotation.customer_phone ? `<div>${esc(quotation.customer_phone)}</div>` : ''}
+      </div>
+    </div>
+
+    <div class="cust-meta">
+      <div class="cust-meta-row"><span class="cust-meta-lbl">VAT #</span><span>${esc(quotation.customer_vat_number || '')}</span></div>
+      <div class="cust-meta-row"><span class="cust-meta-lbl">BP Number</span><span>${esc(quotation.customer_bp_number || '')}</span></div>
+      <div class="cust-meta-row"><span class="cust-meta-lbl">Ship To</span><span>${esc(shipTo)}</span></div>
+    </div>
+
+    <div class="boxes-grid">
+      <div class="box-col"><div class="box-lbl">Account</div><div class="box-val">${esc(accountCode)}</div></div>
+      <div class="box-col"><div class="box-lbl">Date</div><div class="box-val">${esc(dateStr)}</div></div>
+      <div class="box-col"><div class="box-lbl">Order No</div><div class="box-val">${esc(quotation.order_reference || '')}</div></div>
+      <div class="box-col"><div class="box-lbl">Delivery Note</div><div class="box-val">${esc(quotation.delivery_note_ref || '')}</div></div>
+      <div class="box-col"><div class="box-lbl">Invoice #</div><div class="box-val">${esc(quotation.invoice_ref || quotation.quote_number)}</div></div>
+    </div>
+
+    <table class="items">
+      <thead>
+        <tr>
+          <th style="width:13%;">Item Code</th>
+          <th style="width:37%;">Item Description</th>
+          <th class="num" style="width:11%;">Quantity</th>
+          <th class="ctr" style="width:7%;">Unit</th>
+          <th class="num" style="width:11%;">Price (Incl.)</th>
+          <th class="num" style="width:6%;">Disc</th>
+          <th class="num" style="width:5%;">VAT</th>
+          <th class="num" style="width:10%;">Total (Incl)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml}
+      </tbody>
+    </table>
+    ${quotation.notes ? `<div style="margin-top:10px;font-size:11px;color:#334155;"><strong>Notes:</strong> ${esc(quotation.notes)}</div>` : ''}
+  </div>
+
+  <div class="bottom-section">
+    <div>
+      <div class="sig-lines">
+        <div class="sig-row"><span class="sig-lbl">Received by</span><span class="sig-dots"></span></div>
+        <div class="sig-row"><span class="sig-lbl">Date</span><span class="sig-dots"></span></div>
+        <div class="sig-row"><span class="sig-lbl">Signed</span><span class="sig-dots"></span></div>
+      </div>
+      <div class="bank-title">Banking Details:</div>
+      <div class="bank-grid">
+        <span>Account Name:</span><span>${esc(bank.account_name)}</span>
+        <span>Account #:</span><span>${esc(bank.account_number)}</span>
+        <span>Bank:</span><span>${esc(bank.bank)}</span>
+        <span>Branch:</span><span>${esc(bank.branch)}</span>
+        <span>Swift Code:</span><span>${esc(bank.swift_code)}</span>
+        <span>Branch Code:</span><span>${esc(bank.branch_code)}</span>
+      </div>
+    </div>
+
+    <div class="totals-box">
+      <div class="tot-row" style="margin-bottom:12px;"><span>Subtotal (${esc(cur)})</span><span>${fmtMoney(subtotal)}</span></div>
+      <div class="tot-row"><span>Tax Total</span><span>${fmtMoney(taxTotal)}</span></div>
+      <div class="tot-row tot-bold"><span>Total (Incl) (${esc(cur)})</span><span>${fmtMoney(totalIncl)}</span></div>
+      <div class="tot-row"><span>Discount</span><span>${fmtMoney(discount)}</span></div>
+      <div class="tot-row tot-grand"><span>Grand Total (${esc(cur)})</span><span>${fmtMoney(grandTotal)}</span></div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const existing = document.getElementById('hyperfeeds-quotation-print-frame');
+    if (existing) existing.remove();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'hyperfeeds-quotation-print-frame';
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document;
+    if (!doc || !iframe.contentWindow) {
+      toast.error('Could not open print preview');
+      return;
+    }
+    doc.open();
+    doc.write(html);
+    doc.close();
+    setTimeout(() => {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    }, 220);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-3 bg-slate-950/65 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[96vh] flex flex-col overflow-hidden border border-slate-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Action Bar */}
+        <div className="shrink-0 bg-[#0a1829] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#f39200]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-1.5 bg-teal-500/20 rounded-lg border border-teal-400/30 text-teal-300 shrink-0">
+              <FileText className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-sm leading-tight truncate">
+                Official Hyperfeeds Quotation · {quotation.quote_number}
+              </h3>
+              <p className="text-[10.5px] text-slate-300 truncate">
+                {quotation.customer_name} · {cur} {fmtMoney(grandTotal)}
+                {quotation.rep_name ? ` · Prepared by ${quotation.rep_name}` : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleWhatsApp}
+              className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-extrabold shadow-sm transition-all"
+              title="Share formatted quotation on WhatsApp"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              WhatsApp
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="inline-flex items-center gap-1.5 bg-[#f39200] hover:bg-[#d98100] text-white px-3.5 py-1.5 rounded-lg text-xs font-extrabold shadow-sm transition-all"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Print / Save PDF
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Visual Sheet Preview Matching Uploaded Official Hyperfeeds Quotation */}
+        <div className="flex-1 min-h-0 overflow-y-auto bg-slate-100/80 p-3 sm:p-4">
+          <div className="mx-auto max-w-[780px] bg-white shadow-md border border-slate-200 px-6 py-5 text-black">
+            {/* Top Logo + Quotation Title + VAT/TIN */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+              <div className="sm:col-span-4 flex flex-col items-center sm:items-start">
+                <div className="flex flex-col items-center">
+                  <div
+                    className="leading-none [&>svg]:w-[180px] [&>svg]:h-[52px]"
+                    dangerouslySetInnerHTML={{ __html: HYPERFEEDS_QUOTE_LOGO_SVG }}
+                  />
+                  <p className="text-[10px] font-black italic tracking-wide text-black mt-0.5">
+                    EXCEEDING YOUR EXPECTATION
+                  </p>
+                </div>
+              </div>
+              <div className="sm:col-span-4">
+                <h1 className="text-2xl font-extrabold text-[#0a146e] tracking-tight">Quotation</h1>
+              </div>
+              <div className="sm:col-span-4 text-xs sm:pt-4 space-y-0.5">
+                <div className="flex justify-between max-w-[190px] sm:ml-auto">
+                  <span className="text-slate-700">VAT #</span>
+                  <span className="font-mono font-semibold">220319760</span>
+                </div>
+                <div className="flex justify-between max-w-[190px] sm:ml-auto">
+                  <span className="text-slate-700">TIN #</span>
+                  <span className="font-mono font-semibold">2000615810</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Company Details & Customer Block */}
+            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div className="leading-snug space-y-0.5">
+                <p className="font-bold">Hyperfeeds Animal Nutrition Pvt Ltd</p>
+                <p>584 Margolis Road,</p>
+                <p>Derbyshire, Waterfalls</p>
+                <p>Harare, Zimbabwe</p>
+                <p className="font-bold">0775631153 / 0780047201</p>
+                <p className="font-bold text-blue-700 underline">hyperfeeds@hyperfeeds.co.zw</p>
+
+                <div className="pt-2.5 flex gap-5">
+                  <span className="font-bold">To</span>
+                  <div>
+                    <p className="font-bold">{quotation.customer_name}</p>
+                    {quotation.customer_phone && <p>{quotation.customer_phone}</p>}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col justify-end space-y-1 text-xs">
+                <div className="flex gap-3">
+                  <span className="font-bold w-20">VAT #</span>
+                  <span>{quotation.customer_vat_number || ''}</span>
+                </div>
+                <div className="flex gap-3">
+                  <span className="font-bold w-20">BP Number</span>
+                  <span>{quotation.customer_bp_number || ''}</span>
+                </div>
+                <div className="flex gap-3">
+                  <span className="font-bold w-20">Ship To</span>
+                  <span>{shipTo}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* 5 Rounded Meta Boxes */}
+            <div className="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-center text-[11px]">
+              <div>
+                <div className="font-bold mb-0.5">Account</div>
+                <div className="border-[1.5px] border-black rounded-md h-6 flex items-center justify-center px-2 font-mono">
+                  {accountCode}
+                </div>
+              </div>
+              <div>
+                <div className="font-bold mb-0.5">Date</div>
+                <div className="border-[1.5px] border-black rounded-md h-6 flex items-center justify-center px-2 font-mono">
+                  {dateStr}
+                </div>
+              </div>
+              <div>
+                <div className="font-bold mb-0.5">Order No</div>
+                <div className="border-[1.5px] border-black rounded-md h-6 flex items-center justify-center px-2 font-mono truncate">
+                  {quotation.order_reference || ''}
+                </div>
+              </div>
+              <div>
+                <div className="font-bold mb-0.5">Delivery Note</div>
+                <div className="border-[1.5px] border-black rounded-md h-6 flex items-center justify-center px-2 font-mono truncate">
+                  {quotation.delivery_note_ref || ''}
+                </div>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <div className="font-bold mb-0.5">Invoice #</div>
+                <div className="border-[1.5px] border-black rounded-md h-6 flex items-center justify-center px-2 font-mono truncate">
+                  {quotation.invoice_ref || quotation.quote_number}
+                </div>
+              </div>
+            </div>
+
+            {/* Items Table */}
+            <div className="mt-2 overflow-x-auto">
+              <table className={`w-full border-collapse ${isDense ? 'text-[11px]' : 'text-xs'}`}>
+                <thead>
+                  <tr className="text-left">
+                    <th className="py-1 pr-2 font-normal underline w-24">Item Code</th>
+                    <th className="py-1 px-2 font-normal underline">Item Description</th>
+                    <th className="py-1 px-2 font-normal underline text-right w-20">Quantity</th>
+                    <th className="py-1 px-1 font-normal underline text-center w-12">Unit</th>
+                    <th className="py-1 px-2 font-normal underline text-right w-22">Price (Incl.)</th>
+                    <th className="py-1 px-1 font-normal underline text-right w-12">Disc</th>
+                    <th className="py-1 px-1 font-normal underline text-right w-12">VAT</th>
+                    <th className="py-1 pl-2 font-normal underline text-right w-24">Total (Incl)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.map((l, idx) => (
+                    <tr key={`${l.item_code}-${idx}`} className="hover:bg-slate-50/70">
+                      <td className="py-0.5 pr-2 font-mono">{l.item_code}</td>
+                      <td className="py-0.5 px-2">{l.description}</td>
+                      <td className="py-0.5 px-2 text-right font-mono">{fmtMoney(l.quantity)}</td>
+                      <td className="py-0.5 px-1 text-center text-[10.5px] text-slate-600">{l.unit || ''}</td>
+                      <td className="py-0.5 px-2 text-right font-mono">{fmtMoney(l.unit_price)}</td>
+                      <td className="py-0.5 px-1 text-right font-mono">
+                        {Number(l.discount_pct || 0) > 0 ? `${l.discount_pct}%` : ''}
+                      </td>
+                      <td className="py-0.5 px-1 text-right font-mono">
+                        {Number(l.vat_pct || 0) > 0 ? `${l.vat_pct}%` : ''}
+                      </td>
+                      <td className="py-0.5 pl-2 text-right font-mono">{fmtMoney(l.line_total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {quotation.notes && (
+              <p className="mt-2 text-[11px] text-slate-600">
+                <strong>Notes:</strong> {quotation.notes}
+              </p>
+            )}
+
+            {/* Bottom Banking Details & Totals */}
+            <div className="mt-5 pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-6 items-end text-xs">
+              <div className="sm:col-span-7 space-y-2">
+                <div className="space-y-1.5 text-[11px] max-w-[270px]">
+                  <div className="flex items-baseline gap-2">
+                    <span className="w-20">Received by</span>
+                    <span className="flex-1 border-b border-dotted border-black h-3.5" />
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="w-20">Date</span>
+                    <span className="flex-1 border-b border-dotted border-black h-3.5" />
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="w-20">Signed</span>
+                    <span className="flex-1 border-b border-dotted border-black h-3.5" />
+                  </div>
+                </div>
+
+                <div className="pt-1">
+                  <p className="font-bold underline mb-1">Banking Details:</p>
+                  <div className="grid grid-cols-[100px_1fr] gap-y-0.5 text-[11px] font-bold">
+                    <span>Account Name:</span>
+                    <span>{bank.account_name}</span>
+                    <span>Account #:</span>
+                    <span className="font-mono">{bank.account_number}</span>
+                    <span>Bank:</span>
+                    <span>{bank.bank}</span>
+                    <span>Branch:</span>
+                    <span>{bank.branch}</span>
+                    <span>Swift Code:</span>
+                    <span className="font-mono">{bank.swift_code}</span>
+                    <span>Branch Code:</span>
+                    <span className="font-mono">{bank.branch_code}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="sm:col-span-5 space-y-1 text-xs">
+                <div className="flex justify-between pb-2">
+                  <span>Subtotal ({cur})</span>
+                  <span className="font-mono">{fmtMoney(subtotal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Tax Total</span>
+                  <span className="font-mono">{fmtMoney(taxTotal)}</span>
+                </div>
+                <div className="flex justify-between font-bold">
+                  <span>Total (Incl) ({cur})</span>
+                  <span className="font-mono">{fmtMoney(totalIncl)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Discount</span>
+                  <span className="font-mono">{fmtMoney(discount)}</span>
+                </div>
+                <div className="flex justify-between border-t-[1.5px] border-black pt-1 font-extrabold text-[13px]">
+                  <span>Grand Total ({cur})</span>
+                  <span className="font-mono">{fmtMoney(grandTotal)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

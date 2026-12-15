@@ -1,4 +1,5 @@
 import { DragEvent, FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import CustomerHealthDashboard from '../components/crm/CustomerHealthDashboard';
 import { buildRhythms, internationalPhone, reorderMessage, reorderReminders, smsLink, whatsappLink, type ReorderReminder, type Rhythm } from '../lib/crmReorder';
 import { Activity, AlertTriangle, ArrowRight, BadgeDollarSign, CalendarDays, CheckCircle2, FileText, GripVertical, ListChecks, Mail, MapPin, MessageSquare, Phone, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Target, Trash2, TrendingUp, Truck, UserRound, Users, X } from 'lucide-react';
@@ -829,7 +830,8 @@ function QuotationsBoard({quotations,customers,name,isFinanceOrAdmin,onNew,onApp
       <option value="converted">Converted to Order</option>
      </select>
      <div className="relative flex-1 sm:w-56"><Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"/><input value={qSearch} onChange={e=>setQSearch(e.target.value)} placeholder="Search quote # or rep..." className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-8 pr-3 text-xs outline-none focus:border-teal-600 focus:bg-white"/></div>
-     <button onClick={onNew} className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 px-3.5 py-2 text-xs font-bold text-white"><Plus className="h-4 w-4"/>New quotation</button>
+     <button onClick={onNew} className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 px-3.5 py-2 text-xs font-bold text-white"><Plus className="h-4 w-4"/>Quick quote</button>
+     <Link to="/quotations" className="inline-flex items-center gap-1.5 rounded-lg bg-[#f39200] hover:bg-[#d98100] px-3.5 py-2 text-xs font-extrabold text-white"><FileText className="h-4 w-4"/>Official Print &amp; Merchandiser Hub</Link>
     </div>
    </div>
    <div className="hidden md:block overflow-x-auto">

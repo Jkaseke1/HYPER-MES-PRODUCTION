@@ -72,6 +72,7 @@ const InboundTransportPage = lazy(() => import('./pages/InboundTransportPage'));
 const MaintenanceProcurementPage = lazy(() => import('./pages/MaintenanceProcurementPage'));
 const SoldTonnagePage = lazy(() => import('./pages/SoldTonnagePage'));
 const CRMPage = lazy(() => import('./pages/CRMPage'));
+const QuotationsPage = lazy(() => import('./pages/QuotationsPage'));
 const IntakeMovementReportPage = lazy(() => import('./pages/IntakeMovementReportPage'));
 const BulkRMPositionReportPage = lazy(() => import('./pages/BulkRMPositionReportPage'));
 import { canAccessPath, defaultPathForRole } from './lib/roleAccess';
@@ -209,6 +210,7 @@ export default function App() {
               <Route path="payroll/history" element={<PaymentHistoryPage />} />
               <Route path="plant-integrations" element={<PlantIntegrationHubPage />} />
               <Route path="management-reporting" element={<ManagementReportingPage />} />
+              <Route path="quotations" element={<QuotationsPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

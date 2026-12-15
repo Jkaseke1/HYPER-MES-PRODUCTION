@@ -329,6 +329,7 @@ export default function ProductionNoticeModal({
   const [producedBy, setProducedBy] = useState('');
   const [batchNumber, setBatchNumber] = useState('');
   const [mfpNumber, setMfpNumber] = useState('');
+  const [editingKgCell, setEditingKgCell] = useState<{ idx: number; raw: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -915,13 +916,56 @@ export default function ProductionNoticeModal({
                             </td>
                             <td className="border-r border-slate-200 px-1 py-1 text-right">
                               <input
-                                type="number"
-                                min={0}
-                                step="0.001"
-                                value={Number(r.baseQty.toFixed(3))}
-                                onChange={(e) => updateRowBaseQty(idx, Number(e.target.value) || 0)}
-                                className="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] font-bold text-slate-900 shadow-2xs hover:border-teal-500 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 focus:outline-none"
-                                title="Click to edit KG/Mix"
+                                type="text"
+                                inputMode="decimal"
+                                data-kg-mix-idx={idx}
+                                value={editingKgCell?.idx === idx ? editingKgCell.raw : String(Number(r.baseQty.toFixed(3)))}
+                                onFocus={(e) => {
+                                  setEditingKgCell({ idx, raw: String(Number(r.baseQty.toFixed(3))) });
+                                  requestAnimationFrame(() => e.target.select());
+                                }}
+                                onBlur={() => {
+                                  if (editingKgCell?.idx === idx) {
+                                    const parsed = parseFloat(editingKgCell.raw);
+                                    updateRowBaseQty(idx, Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
+                                    setEditingKgCell(null);
+                                  }
+                                }}
+                                onChange={(e) => {
+                                  const raw = e.target.value.replace(/[^0-9.]/g, '');
+                                  setEditingKgCell({ idx, raw });
+                                  const parsed = parseFloat(raw);
+                                  if (Number.isFinite(parsed) && parsed >= 0) {
+                                    updateRowBaseQty(idx, parsed);
+                                  } else if (raw === '') {
+                                    updateRowBaseQty(idx, 0);
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                                    e.preventDefault();
+                                    const nextInput = document.querySelector<HTMLInputElement>(
+                                      `input[data-kg-mix-idx="${idx + 1}"]`
+                                    );
+                                    if (nextInput) {
+                                      nextInput.focus();
+                                      nextInput.select();
+                                    } else {
+                                      e.currentTarget.blur();
+                                    }
+                                  } else if (e.key === 'ArrowUp') {
+                                    e.preventDefault();
+                                    const prevInput = document.querySelector<HTMLInputElement>(
+                                      `input[data-kg-mix-idx="${idx - 1}"]`
+                                    );
+                                    if (prevInput) {
+                                      prevInput.focus();
+                                      prevInput.select();
+                                    }
+                                  }
+                                }}
+                                className="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] font-bold text-slate-900 shadow-2xs hover:border-teal-500 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 focus:outline-none [appearance:textfield]"
+                                title="Enter KG/Mix — press Enter or Down Arrow to move to next row"
                               />
                             </td>
                             {Array.from({ length: displayMixCols }, (_, i) => {

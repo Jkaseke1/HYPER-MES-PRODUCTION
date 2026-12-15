@@ -121,6 +121,7 @@ const navGroups: NavGroup[] = [
     label: 'Customer Management',
     icon: Users,
     items: [
+      { to: '/quotations', icon: FileText, label: 'Quotations' },
       { to: '/crm', icon: Users, label: 'CRM & Customers' },
     ],
   },
@@ -204,11 +205,18 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
 
   const normalizedQuery = query.trim().toLowerCase();
   const showProductionNotices = canAccessProductionNotices(profile);
+  const isMerchandiserOnly = String(profile?.role || '').trim().toLowerCase() === 'merchandiser';
   const visibleGroups = useMemo(() => {
-    const groups = navGroups.map((group) => ({
-      ...group,
-      items: group.items.filter((item) => item.to !== '/production-notices' || showProductionNotices),
-    }));
+    const groups = navGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => {
+          if (item.to === '/production-notices' && !showProductionNotices) return false;
+          if (isMerchandiserOnly) return canAccessPath(profile?.role, item.to, profile);
+          return true;
+        }),
+      }))
+      .filter((group) => group.items.length > 0);
     if (!normalizedQuery) return groups;
     return groups
       .map((group) => ({
@@ -216,7 +224,7 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
         items: group.items.filter((item) => item.label.toLowerCase().includes(normalizedQuery)),
       }))
       .filter((group) => group.items.length > 0);
-  }, [normalizedQuery, showProductionNotices]);
+  }, [normalizedQuery, showProductionNotices, isMerchandiserOnly, profile]);
   const initials = (profile?.full_name || profile?.email || 'U').split(' ').map((s: string) => s[0]).join('').slice(0, 2).toUpperCase();
 
   return (
