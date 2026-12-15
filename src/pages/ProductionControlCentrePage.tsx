@@ -673,10 +673,10 @@ export default function ProductionControlCentrePage() {
               {latestStockTake ? `Latest: ${latestStockTake.take_number} (${latestStockTake.status})` : 'Start a live Sage RM stock take with PD cross-check and USD variance.'}
             </p>
           </Link>
-          <Link to="/rm-stock-dashboard" className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs hover:border-teal-300 hover:shadow-md transition-all">
+          <Link to="/reports/stock-movement-drs" className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs hover:border-teal-300 hover:shadow-md transition-all">
             <Clock3 className="h-6 w-6 text-sky-600" />
-            <h3 className="mt-3 text-base font-extrabold text-slate-900">Stock Dashboard (DRS)</h3>
-            <p className="mt-1 text-xs text-slate-500">Daily RM opening, receipts, issues, physical stock, and Sage variances.</p>
+            <h3 className="mt-3 text-base font-extrabold text-slate-900">Stock In/Out (DRS)</h3>
+            <p className="mt-1 text-xs text-slate-500">Live DRS summary of stock received (GRV), going out (IST), daily matrices, and Sage variances.</p>
           </Link>
           <Link to="/reports/bulk-rm-position" className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs hover:border-teal-300 hover:shadow-md transition-all">
             <Factory className="h-6 w-6 text-amber-600" />

@@ -139,6 +139,7 @@ const navGroups: NavGroup[] = [
       { to: '/reports/process-loss', icon: BarChart3Icon2, label: 'Process Loss & Yield' },
       { to: '/reports/raw-materials', icon: PackageIcon2, label: 'Raw Materials' },
       { to: '/reports/intake-movement', icon: Scale, label: 'Intake & Movement' },
+      { to: '/reports/stock-movement-drs', icon: ArrowRightLeft, label: 'Stock In/Out (DRS)' },
       { to: '/reports/bulk-rm-position', icon: ClipboardList, label: 'Bulk RM Position' },
       // Reconciliation
       { to: '/reconciliation', icon: FileCheck, label: 'Reconciliation' },
