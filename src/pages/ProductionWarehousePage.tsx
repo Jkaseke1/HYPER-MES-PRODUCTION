@@ -1050,51 +1050,101 @@ export default function ProductionWarehousePage() {
           )
           .sort((a, b) => a.name.localeCompare(b.name));
         const selectedMat = materialSettings.find((m) => m.id === editMaterialId);
+        const parsedQty = Number(editQuantity);
+        const hasChange =
+          editMaterialId !== editingTransferLine.raw_material_id ||
+          (Number.isFinite(parsedQty) && Math.abs(parsedQty - Number(editingTransferLine.quantity)) > 0.0001);
+        const quickReasons = ['Wrong material picked', 'Weighbridge / scale correction', 'IST entry typo'];
+
         return (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="edit-ist-line-title">
-            <div className="w-full max-w-lg overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
-              <div className="flex items-start justify-between border-b border-slate-200 bg-slate-950 px-5 py-4 text-white">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-teal-300">Admin IST Correction</p>
-                  <h2 id="edit-ist-line-title" className="mt-0.5 text-base font-bold">Edit Material / Quantity</h2>
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="edit-ist-line-title">
+            <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl shadow-slate-950/30">
+              {/* Sleek Modern Header */}
+              <div className="relative overflow-hidden border-b border-slate-800 bg-gradient-to-r from-[#0a1829] via-[#0e223a] to-[#0a1d30] px-6 py-4 text-white">
+                <div className="pointer-events-none absolute -right-12 -top-12 h-32 w-32 rounded-full bg-teal-500/15 blur-2xl" />
+                <div className="relative flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-teal-400/30 bg-teal-500/15 text-teal-300">
+                      <Pencil className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-teal-300">
+                          Admin IST Correction
+                        </span>
+                        <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-200">
+                          {editingTransferLine.transfer_number}
+                        </span>
+                      </div>
+                      <h2 id="edit-ist-line-title" className="mt-0.5 text-base font-extrabold tracking-tight text-white">
+                        Swap Raw Material or Adjust Quantity
+                      </h2>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditingTransferLine(null)}
+                    disabled={savingTransferEdit}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-slate-300 transition hover:bg-white/15 hover:text-white"
+                    aria-label="Close edit modal"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setEditingTransferLine(null)}
-                  disabled={savingTransferEdit}
-                  className="text-slate-400 hover:text-white"
-                  aria-label="Close edit modal"
-                >
-                  <X className="h-5 w-5" />
-                </button>
               </div>
 
-              <div className="space-y-4 p-5 text-xs">
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-amber-900">
-                  <p className="font-bold">
-                    Current line: {editingTransferLine.raw_materials?.name || 'Material'}{' '}
-                    <span className="font-mono">({editingTransferLine.raw_materials?.code})</span>
-                  </p>
-                  <p className="mt-0.5 font-mono text-[11px] text-amber-800">
-                    {editingTransferLine.transfer_number} · {Number(editingTransferLine.quantity).toLocaleString()} {editingTransferLine.unit} · Awaiting PD receipt
-                  </p>
+              <div className="space-y-4 p-5 sm:p-6 text-xs">
+                {/* Live Before -> After Comparison Pill */}
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                  <div className="rounded-lg border border-rose-200/80 bg-white px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500">Current Line</span>
+                    <p className="mt-0.5 font-bold text-slate-800 truncate">
+                      {editingTransferLine.raw_materials?.name || 'Material'}
+                    </p>
+                    <p className="font-mono text-[11px] text-slate-500">
+                      {editingTransferLine.raw_materials?.code} · {Number(editingTransferLine.quantity).toLocaleString()} {editingTransferLine.unit}
+                    </p>
+                  </div>
+
+                  <div className="flex justify-center">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-200/80 text-slate-600 font-bold">
+                      →
+                    </span>
+                  </div>
+
+                  <div className={`rounded-lg border px-3 py-2 transition ${hasChange ? 'border-teal-300 bg-teal-50/70' : 'border-slate-200 bg-white'}`}>
+                    <span className={`text-[10px] font-bold uppercase tracking-wider ${hasChange ? 'text-teal-700' : 'text-slate-400'}`}>
+                      Updated Line
+                    </span>
+                    <p className="mt-0.5 font-bold text-slate-900 truncate">
+                      {selectedMat?.name || editingTransferLine.raw_materials?.name || 'Select material'}
+                    </p>
+                    <p className="font-mono text-[11px] font-semibold text-teal-800">
+                      {selectedMat?.sage_code || selectedMat?.code || editingTransferLine.raw_materials?.code} ·{' '}
+                      {Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty.toLocaleString() : '—'} {selectedMat?.unit || editingTransferLine.unit}
+                    </p>
+                  </div>
                 </div>
 
+                {/* Searchable Material Picker */}
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Search &amp; Select Correct Raw Material *</label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="font-bold text-slate-700">Correct Raw Material *</label>
+                    <span className="text-[11px] text-slate-400">{filteredMaterials.length} available</span>
+                  </div>
                   <div className="relative mb-2">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                     <input
                       type="text"
                       value={editMaterialSearch}
                       onChange={(e) => setEditMaterialSearch(e.target.value)}
-                      placeholder="Type code or name (e.g. MCP0001, Mono Calcium...)"
-                      className="w-full rounded-lg border border-slate-300 pl-8 pr-3 py-2 text-xs outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                      placeholder="Search code or name (e.g. MCP0001, Mono Calcium...)"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 py-2.5 text-xs font-medium text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/15"
                     />
                   </div>
-                  <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
+                  <div className="max-h-44 overflow-y-auto rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
                     {filteredMaterials.length === 0 ? (
-                      <p className="p-3 text-center text-slate-400">No matching raw materials</p>
+                      <p className="p-4 text-center text-slate-400">No matching raw materials found</p>
                     ) : (
                       filteredMaterials.slice(0, 60).map((m) => {
                         const isSelected = m.id === editMaterialId;
@@ -1103,12 +1153,23 @@ export default function ProductionWarehousePage() {
                             key={m.id}
                             type="button"
                             onClick={() => setEditMaterialId(m.id)}
-                            className={`flex w-full items-center justify-between px-3 py-2 text-left transition ${
-                              isSelected ? 'bg-teal-50 text-teal-900 font-bold' : 'hover:bg-slate-50 text-slate-700'
+                            className={`flex w-full items-center justify-between px-3.5 py-2.5 text-left transition ${
+                              isSelected
+                                ? 'bg-teal-50/90 text-teal-950 font-bold'
+                                : 'hover:bg-slate-50 text-slate-700'
                             }`}
                           >
-                            <span className="truncate pr-2">{m.name}</span>
-                            <span className="shrink-0 font-mono text-[11px] text-teal-700">
+                            <span className="flex items-center gap-2 truncate pr-2">
+                              {isSelected ? (
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-600" />
+                              ) : (
+                                <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-slate-300" />
+                              )}
+                              <span className="truncate">{m.name}</span>
+                            </span>
+                            <span className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-bold ${
+                              isSelected ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-600'
+                            }`}>
                               {m.sage_code || m.code}
                             </span>
                           </button>
@@ -1116,56 +1177,78 @@ export default function ProductionWarehousePage() {
                       })
                     )}
                   </div>
-                  {selectedMat && (
-                    <p className="mt-1.5 text-[11px] font-semibold text-teal-700">
-                      Selected: {selectedMat.name} ({selectedMat.sage_code || selectedMat.code})
-                    </p>
-                  )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Quantity & Audit Reason */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Quantity ({selectedMat?.unit || editingTransferLine.unit}) *</label>
+                    <label className="block font-bold text-slate-700 mb-1.5">
+                      Quantity ({selectedMat?.unit || editingTransferLine.unit}) *
+                    </label>
                     <input
                       type="number"
                       step="any"
                       min="0.0001"
                       value={editQuantity}
                       onChange={(e) => setEditQuantity(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs font-bold outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm font-extrabold text-slate-900 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/15"
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Reason for Correction</label>
+                    <label className="block font-bold text-slate-700 mb-1.5">Reason for Audit Trail</label>
                     <input
                       type="text"
                       value={editReason}
                       onChange={(e) => setEditReason(e.target.value)}
                       placeholder="e.g. Wrong material picked (MCP not AMC)"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-medium text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/15"
                     />
                   </div>
                 </div>
+
+                {/* Quick Reason Chips */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Quick reason:</span>
+                  {quickReasons.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setEditReason(r)}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                        editReason === r
+                          ? 'border-teal-500 bg-teal-50 text-teal-800'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="flex justify-end gap-2.5 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
-                <button
-                  type="button"
-                  onClick={() => setEditingTransferLine(null)}
-                  disabled={savingTransferEdit}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSaveTransferLineEdit()}
-                  disabled={savingTransferEdit}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
-                >
-                  {savingTransferEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                  Save Correction
-                </button>
+              <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/80 px-6 py-4">
+                <p className="text-[11px] text-slate-500">
+                  Buffer reservation updates atomically · Sage untouched until PD receipt.
+                </p>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setEditingTransferLine(null)}
+                    disabled={savingTransferEdit}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveTransferLineEdit()}
+                    disabled={savingTransferEdit || !hasChange}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
+                  >
+                    {savingTransferEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                    Save Correction
+                  </button>
+                </div>
               </div>
             </div>
           </div>

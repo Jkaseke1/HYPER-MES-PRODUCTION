@@ -62,7 +62,7 @@ BEGIN
     SELECT 1
     FROM public.sync_log
     WHERE event_type = 'material_transfer_to_production'
-      AND (payload->>'transfer_id') = p_transfer_id::text
+      AND reference_id = p_transfer_id
       AND status IN ('pending', 'processing', 'success', 'retry')
   ) THEN
     RAISE EXCEPTION 'This transfer line is already queued or posted to Sage and cannot be edited here';
