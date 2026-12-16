@@ -16,6 +16,7 @@ const { handleChickBookingSageSync, handleChickSalesRefresh } = require('./chick
 const { syncSageStock, syncFinishedGoodsStock } = require('./sageStockSync');
 const { syncRawMaterials } = require('./syncMasterData');
 const { syncPendingTransportersFromSage } = require('./syncTransportersFromSage');
+const { syncSagePriceLists } = require('./syncSagePriceLists');
 
 const DEFAULT_POLL_INTERVAL_MS = 10000;
 const MINIMUM_POLL_INTERVAL_MS = 5000;
@@ -41,6 +42,23 @@ const TRANSPORTER_SYNC_INTERVAL_MS = Number.isFinite(configuredTransporterSyncIn
   ? Math.max(configuredTransporterSyncInterval, 5 * 60 * 1000)
   : 15 * 60 * 1000;
 const CRM_CUSTOMER_SYNC_ENABLED = process.env.SAGE_CRM_CUSTOMER_SYNC_ENABLED === 'true';
+const PRICE_LIST_SYNC_ENABLED = process.env.SAGE_PRICE_LIST_SYNC_ENABLED !== 'false';
+const configuredPriceListSyncInterval = Number(process.env.SAGE_PRICE_LIST_SYNC_INTERVAL_MS);
+const PRICE_LIST_SYNC_INTERVAL_MS = Number.isFinite(configuredPriceListSyncInterval)
+  ? Math.max(configuredPriceListSyncInterval, 5 * 60 * 1000)
+  : 30 * 60 * 1000;
+let priceListSyncInFlight = false;
+async function refreshSagePriceLists(reason) {
+  if (priceListSyncInFlight) return;
+  priceListSyncInFlight = true;
+  try {
+    await syncSagePriceLists();
+  } catch (err) {
+    console.warn(`Sage price list sync (${reason}) failed: ${err.message}`);
+  } finally {
+    priceListSyncInFlight = false;
+  }
+}
 const configuredCrmCustomerSyncInterval = Number(process.env.SAGE_CRM_CUSTOMER_SYNC_INTERVAL_MS);
 const CRM_CUSTOMER_SYNC_INTERVAL_MS = Number.isFinite(configuredCrmCustomerSyncInterval)
   ? Math.max(configuredCrmCustomerSyncInterval, 6 * 60 * 60 * 1000)
@@ -919,6 +937,9 @@ async function startWorker() {
   if (TRANSPORTER_SYNC_ENABLED && !DRY_RUN) {
     void refreshPendingTransporters('startup reconciliation');
   }
+  if (PRICE_LIST_SYNC_ENABLED && !DRY_RUN && !TARGETED_STOCK_SYNC_ONLY) {
+    void refreshSagePriceLists('startup selling price pull');
+  }
 
   if (supabaseHost === 'appyuqxetlphuxfybmus.supabase.co') {
     const { startAdaptiveQueuePolling } = require('./lib/adaptiveQueuePoller');
@@ -939,6 +960,9 @@ async function startWorker() {
   }
   if (CRM_CUSTOMER_SYNC_ENABLED && !DRY_RUN) {
     setInterval(() => { refreshCrmCustomers('scheduled incremental pull'); }, CRM_CUSTOMER_SYNC_INTERVAL_MS);
+  }
+  if (PRICE_LIST_SYNC_ENABLED && !DRY_RUN && !TARGETED_STOCK_SYNC_ONLY) {
+    setInterval(() => { refreshSagePriceLists('scheduled selling price refresh'); }, PRICE_LIST_SYNC_INTERVAL_MS);
   }
 }
 

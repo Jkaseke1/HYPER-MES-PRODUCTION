@@ -403,64 +403,65 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
         <div className="flex-1 min-h-0 overflow-y-auto bg-slate-100/80 p-3 sm:p-4">
           <div className="mx-auto max-w-[780px] bg-white shadow-md border border-slate-200 px-6 py-5 text-black">
             {/* Top Logo + Quotation Title + VAT/TIN */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center pb-2 border-b border-slate-200">
               <div className="sm:col-span-4 flex flex-col items-center sm:items-start">
                 <div className="flex flex-col items-center">
                   <div
-                    className="leading-none [&>svg]:w-[180px] [&>svg]:h-[52px]"
+                    className="leading-none [&>svg]:w-[175px] [&>svg]:h-[50px]"
                     dangerouslySetInnerHTML={{ __html: HYPERFEEDS_QUOTE_LOGO_SVG }}
                   />
-                  <p className="text-[10px] font-black italic tracking-wide text-black mt-0.5">
+                  <p className="text-[9.5px] font-black italic tracking-wide text-black mt-0.5">
                     EXCEEDING YOUR EXPECTATION
                   </p>
                 </div>
               </div>
-              <div className="sm:col-span-4">
+              <div className="sm:col-span-4 text-center">
                 <h1 className="text-2xl font-extrabold text-[#0a146e] tracking-tight">Quotation</h1>
               </div>
-              <div className="sm:col-span-4 text-xs sm:pt-4 space-y-0.5">
-                <div className="flex justify-between max-w-[190px] sm:ml-auto">
-                  <span className="text-slate-700">VAT #</span>
-                  <span className="font-mono font-semibold">220319760</span>
+              <div className="sm:col-span-4 text-xs space-y-0.5">
+                <div className="flex justify-between max-w-[180px] sm:ml-auto">
+                  <span className="text-slate-600 font-semibold">VAT #</span>
+                  <span className="font-mono font-bold">220319760</span>
                 </div>
-                <div className="flex justify-between max-w-[190px] sm:ml-auto">
-                  <span className="text-slate-700">TIN #</span>
-                  <span className="font-mono font-semibold">2000615810</span>
+                <div className="flex justify-between max-w-[180px] sm:ml-auto">
+                  <span className="text-slate-600 font-semibold">TIN #</span>
+                  <span className="font-mono font-bold">2000615810</span>
                 </div>
               </div>
             </div>
 
-            {/* Company Details & Customer Block */}
-            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div className="leading-snug space-y-0.5">
-                <p className="font-bold">Hyperfeeds Animal Nutrition Pvt Ltd</p>
-                <p>584 Margolis Road,</p>
-                <p>Derbyshire, Waterfalls</p>
-                <p>Harare, Zimbabwe</p>
-                <p className="font-bold">0775631153 / 0780047201</p>
-                <p className="font-bold text-blue-700 underline">hyperfeeds@hyperfeeds.co.zw</p>
+            {/* Company Details */}
+            <div className="mt-2.5 text-xs leading-snug space-y-0.5">
+              <p className="font-bold">Hyperfeeds Animal Nutrition Pvt Ltd</p>
+              <p>584 Margolis Road, Derbyshire, Waterfalls, Harare, Zimbabwe</p>
+              <p className="font-bold">
+                0775631153 / 0780047201 <span className="mx-1.5 text-slate-400">·</span>{' '}
+                <span className="text-blue-700 underline">hyperfeeds@hyperfeeds.co.zw</span>
+              </p>
+            </div>
 
-                <div className="pt-2.5 flex gap-5">
-                  <span className="font-bold">To</span>
-                  <div>
-                    <p className="font-bold">{quotation.customer_name}</p>
-                    {quotation.customer_phone && <p>{quotation.customer_phone}</p>}
-                  </div>
+            {/* Customer Block — Left (To) & Right (VAT / BP / Ship To) aligned on exact same baseline */}
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-12 gap-4 items-start rounded-lg border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs">
+              <div className="sm:col-span-6 flex items-start gap-4">
+                <span className="font-bold text-slate-600 w-10 shrink-0">To</span>
+                <div className="min-w-0">
+                  <p className="font-extrabold text-slate-900">{quotation.customer_name}</p>
+                  {quotation.customer_phone && <p className="font-mono text-[11px] text-slate-600 mt-0.5">{quotation.customer_phone}</p>}
                 </div>
               </div>
 
-              <div className="flex flex-col justify-end space-y-1 text-xs">
-                <div className="flex gap-3">
-                  <span className="font-bold w-20">VAT #</span>
-                  <span>{quotation.customer_vat_number || ''}</span>
+              <div className="sm:col-span-6 space-y-1 text-xs">
+                <div className="grid grid-cols-[84px_1fr] gap-2">
+                  <span className="font-bold text-slate-600">VAT #</span>
+                  <span className="font-mono">{quotation.customer_vat_number || '—'}</span>
                 </div>
-                <div className="flex gap-3">
-                  <span className="font-bold w-20">BP Number</span>
-                  <span>{quotation.customer_bp_number || ''}</span>
+                <div className="grid grid-cols-[84px_1fr] gap-2">
+                  <span className="font-bold text-slate-600">BP Number</span>
+                  <span className="font-mono">{quotation.customer_bp_number || '—'}</span>
                 </div>
-                <div className="flex gap-3">
-                  <span className="font-bold w-20">Ship To</span>
-                  <span>{shipTo}</span>
+                <div className="grid grid-cols-[84px_1fr] gap-2">
+                  <span className="font-bold text-slate-600">Ship To</span>
+                  <span className="font-semibold text-slate-900">{shipTo}</span>
                 </div>
               </div>
             </div>
@@ -500,35 +501,45 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
             </div>
 
             {/* Items Table */}
-            <div className="mt-2 overflow-x-auto">
-              <table className={`w-full border-collapse ${isDense ? 'text-[11px]' : 'text-xs'}`}>
+            <div className="mt-3 overflow-x-auto">
+              <table className={`w-full table-fixed border-collapse ${isDense ? 'text-[11px]' : 'text-xs'}`}>
+                <colgroup>
+                  <col style={{ width: '13%' }} />
+                  <col style={{ width: '33%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '7%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '6%' }} />
+                  <col style={{ width: '5%' }} />
+                  <col style={{ width: '12%' }} />
+                </colgroup>
                 <thead>
-                  <tr className="text-left">
-                    <th className="py-1 pr-2 font-normal underline w-24">Item Code</th>
-                    <th className="py-1 px-2 font-normal underline">Item Description</th>
-                    <th className="py-1 px-2 font-normal underline text-right w-20">Quantity</th>
-                    <th className="py-1 px-1 font-normal underline text-center w-12">Unit</th>
-                    <th className="py-1 px-2 font-normal underline text-right w-22">Price (Incl.)</th>
-                    <th className="py-1 px-1 font-normal underline text-right w-12">Disc</th>
-                    <th className="py-1 px-1 font-normal underline text-right w-12">VAT</th>
-                    <th className="py-1 pl-2 font-normal underline text-right w-24">Total (Incl)</th>
+                  <tr className="border-b border-black">
+                    <th className="py-1.5 pr-2 text-left font-bold">Item Code</th>
+                    <th className="py-1.5 px-2 text-left font-bold">Item Description</th>
+                    <th className="py-1.5 px-2 text-right font-bold">Quantity</th>
+                    <th className="py-1.5 px-1 text-center font-bold">Unit</th>
+                    <th className="py-1.5 px-2 text-right font-bold">Price (Incl.)</th>
+                    <th className="py-1.5 px-1 text-right font-bold">Disc</th>
+                    <th className="py-1.5 px-1 text-right font-bold">VAT</th>
+                    <th className="py-1.5 pl-2 text-right font-bold">Total (Incl)</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-slate-100">
                   {lines.map((l, idx) => (
                     <tr key={`${l.item_code}-${idx}`} className="hover:bg-slate-50/70">
-                      <td className="py-0.5 pr-2 font-mono">{l.item_code}</td>
-                      <td className="py-0.5 px-2">{l.description}</td>
-                      <td className="py-0.5 px-2 text-right font-mono">{fmtMoney(l.quantity)}</td>
-                      <td className="py-0.5 px-1 text-center text-[10.5px] text-slate-600">{l.unit || ''}</td>
-                      <td className="py-0.5 px-2 text-right font-mono">{fmtMoney(l.unit_price)}</td>
-                      <td className="py-0.5 px-1 text-right font-mono">
+                      <td className="py-1.5 pr-2 font-mono font-semibold truncate">{l.item_code}</td>
+                      <td className="py-1.5 px-2">{l.description}</td>
+                      <td className="py-1.5 px-2 text-right font-mono tabular-nums">{fmtMoney(l.quantity)}</td>
+                      <td className="py-1.5 px-1 text-center text-[10.5px] text-slate-600">{l.unit || ''}</td>
+                      <td className="py-1.5 px-2 text-right font-mono tabular-nums">{fmtMoney(l.unit_price)}</td>
+                      <td className="py-1.5 px-1 text-right font-mono tabular-nums">
                         {Number(l.discount_pct || 0) > 0 ? `${l.discount_pct}%` : ''}
                       </td>
-                      <td className="py-0.5 px-1 text-right font-mono">
+                      <td className="py-1.5 px-1 text-right font-mono tabular-nums">
                         {Number(l.vat_pct || 0) > 0 ? `${l.vat_pct}%` : ''}
                       </td>
-                      <td className="py-0.5 pl-2 text-right font-mono">{fmtMoney(l.line_total)}</td>
+                      <td className="py-1.5 pl-2 text-right font-mono font-semibold tabular-nums">{fmtMoney(l.line_total)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -578,26 +589,26 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
                 </div>
               </div>
 
-              <div className="sm:col-span-5 space-y-1 text-xs">
-                <div className="flex justify-between pb-2">
-                  <span>Subtotal ({cur})</span>
-                  <span className="font-mono">{fmtMoney(subtotal)}</span>
+              <div className="sm:col-span-5 space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-700">Subtotal ({cur})</span>
+                  <span className="font-mono tabular-nums">{fmtMoney(subtotal)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Tax Total</span>
-                  <span className="font-mono">{fmtMoney(taxTotal)}</span>
+                  <span className="text-slate-700">Tax Total</span>
+                  <span className="font-mono tabular-nums">{fmtMoney(taxTotal)}</span>
                 </div>
                 <div className="flex justify-between font-bold">
                   <span>Total (Incl) ({cur})</span>
-                  <span className="font-mono">{fmtMoney(totalIncl)}</span>
+                  <span className="font-mono tabular-nums">{fmtMoney(totalIncl)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Discount</span>
-                  <span className="font-mono">{fmtMoney(discount)}</span>
+                  <span className="text-slate-700">Discount</span>
+                  <span className="font-mono tabular-nums">{fmtMoney(discount)}</span>
                 </div>
-                <div className="flex justify-between border-t-[1.5px] border-black pt-1 font-extrabold text-[13px]">
+                <div className="flex justify-between border-t-[1.5px] border-b-2 border-black py-1.5 font-extrabold text-[13px]">
                   <span>Grand Total ({cur})</span>
-                  <span className="font-mono">{fmtMoney(grandTotal)}</span>
+                  <span className="font-mono tabular-nums">{fmtMoney(grandTotal)}</span>
                 </div>
               </div>
             </div>

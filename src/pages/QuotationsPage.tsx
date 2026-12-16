@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -18,14 +18,12 @@ import {
   ShieldCheck,
   Trash2,
   Truck,
-  Upload,
   UserRound,
   Users,
   X,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
-import * as XLSX from 'xlsx';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import QuotationPrintModal, {
@@ -201,7 +199,18 @@ export default function QuotationsPage() {
   const [currency, setCurrency] = useState<'USD' | 'ZiG'>('USD');
   const [usdToZigRate, setUsdToZigRate] = useState<number>(27.0);
   const [convertingQuoteId, setConvertingQuoteId] = useState<string | null>(null);
-  const priceFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [sagePrices, setSagePrices] = useState<
+    Array<{
+      price_list_id: number;
+      price_list_name: string;
+      item_code: string;
+      description: string | null;
+      excl_price: number;
+      incl_price: number;
+      currency: string;
+    }>
+  >([]);
+  const [selectedPriceListId, setSelectedPriceListId] = useState<number>(30); // Default: Sage 30 = USD
   const [orderRef, setOrderRef] = useState('');
   const [deliveryNoteRef, setDeliveryNoteRef] = useState('');
   const [invoiceRef, setInvoiceRef] = useState('');
@@ -226,7 +235,7 @@ export default function QuotationsPage() {
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [qRes, fRes, cRes, fxRes, sageFgRes] = await Promise.all([
+      const [qRes, fRes, cRes, fxRes, sagePriceRes] = await Promise.all([
         supabase.from('crm_quotations').select('*').order('created_at', { ascending: false }).limit(400),
         supabase.from('formulations').select('id, code, name, sage_code').neq('status', 'archived').order('name'),
         supabase
@@ -241,9 +250,10 @@ export default function QuotationsPage() {
           .limit(1)
           .maybeSingle(),
         supabase
-          .from('sage_stock_balances')
-          .select('sage_code, average_unit_cost')
-          .eq('warehouse_id', 17),
+          .from('sage_selling_prices')
+          .select('price_list_id, price_list_name, item_code, description, excl_price, incl_price, currency')
+          .order('price_list_id', { ascending: true })
+          .limit(5000),
       ]);
 
       if (!fxRes.error && fxRes.data && Number((fxRes.data as any).rate) > 0) {
@@ -251,12 +261,20 @@ export default function QuotationsPage() {
       }
 
       const sageRefPrices: Record<string, number> = {};
-      if (!sageFgRes.error && Array.isArray(sageFgRes.data)) {
-        for (const row of sageFgRes.data as any[]) {
-          const code = String(row.sage_code || '').trim().toUpperCase();
-          const cost = Number(row.average_unit_cost || 0);
-          if (code && cost > 0) {
-            sageRefPrices[code] = Math.round(cost * 100) / 100;
+      if (!sagePriceRes.error && Array.isArray(sagePriceRes.data)) {
+        const cleaned = (sagePriceRes.data as any[]).map((r) => ({
+          price_list_id: Number(r.price_list_id),
+          price_list_name: String(r.price_list_name || `List ${r.price_list_id}`),
+          item_code: String(r.item_code || '').trim().toUpperCase(),
+          description: r.description ? String(r.description) : null,
+          excl_price: Number(r.excl_price || 0),
+          incl_price: Number(r.incl_price || 0),
+          currency: String(r.currency || 'USD'),
+        }));
+        setSagePrices(cleaned);
+        for (const row of cleaned) {
+          if (row.price_list_id === 30 && row.incl_price > 0) {
+            sageRefPrices[row.item_code] = row.incl_price;
           }
         }
       }
@@ -502,10 +520,43 @@ export default function QuotationsPage() {
     setShowForm(true);
   };
 
+  // Available live Sage Price Lists + active lookup map for the selected price list
+  const sagePriceListOptions = useMemo(() => {
+    const byId = new Map<number, { id: number; name: string; currency: string; count: number }>();
+    for (const p of sagePrices) {
+      const existing = byId.get(p.price_list_id);
+      if (existing) existing.count += 1;
+      else byId.set(p.price_list_id, { id: p.price_list_id, name: p.price_list_name, currency: p.currency, count: 1 });
+    }
+    const preferredOrder = [30, 38, 29, 37, 52, 53, 43, 44, 32, 31, 33, 54];
+    return Array.from(byId.values()).sort((a, b) => {
+      const ia = preferredOrder.indexOf(a.id);
+      const ib = preferredOrder.indexOf(b.id);
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+      return a.name.localeCompare(b.name);
+    });
+  }, [sagePrices]);
+
+  const activeSagePriceMap = useMemo(() => {
+    const map = new Map<string, { incl: number; excl: number; vatPct: number }>();
+    for (const p of sagePrices) {
+      if (p.price_list_id !== selectedPriceListId) continue;
+      const incl = p.incl_price > 0 ? p.incl_price : p.excl_price;
+      const excl = p.excl_price > 0 ? p.excl_price : incl;
+      const vatPct = excl > 0 && incl > excl + 0.005 ? Math.round(((incl - excl) / excl) * 1000) / 10 : 0;
+      map.set(p.item_code, { incl, excl, vatPct });
+    }
+    return map;
+  }, [sagePrices, selectedPriceListId]);
+
   const applyCatalogItemToRow = (rowKey: string, item: CatalogItem) => {
-    const baseUsd = priceMemory[item.item_code.toUpperCase()] ?? item.default_price;
+    const codeKey = item.item_code.toUpperCase();
+    const liveSage = activeSagePriceMap.get(codeKey);
+    const baseUsd = priceMemory[codeKey] ?? item.default_price;
     const resolvedPrice =
-      baseUsd !== undefined
+      liveSage !== undefined
+        ? liveSage.incl
+        : baseUsd !== undefined
         ? currency === 'ZiG'
           ? Math.round(baseUsd * usdToZigRate * 100) / 100
           : baseUsd
@@ -520,7 +571,8 @@ export default function QuotationsPage() {
               item_code: item.item_code,
               description: item.description,
               unit: item.unit,
-              unit_price_raw: row.unit_price_raw || (resolvedPrice !== undefined ? String(resolvedPrice) : ''),
+              unit_price_raw: resolvedPrice !== undefined ? String(resolvedPrice) : row.unit_price_raw,
+              vat_pct_raw: liveSage ? String(liveSage.vatPct) : row.vat_pct_raw,
             }
       )
     );
@@ -528,8 +580,41 @@ export default function QuotationsPage() {
     setCatalogQuery('');
   };
 
+  const handlePriceListChange = (nextListId: number) => {
+    setSelectedPriceListId(nextListId);
+    const meta = sagePriceListOptions.find((l) => l.id === nextListId);
+    if (meta) {
+      setCurrency(meta.currency === 'ZiG' ? 'ZiG' : 'USD');
+    }
+    const nextMap = new Map<string, { incl: number; excl: number; vatPct: number }>();
+    for (const p of sagePrices) {
+      if (p.price_list_id !== nextListId) continue;
+      const incl = p.incl_price > 0 ? p.incl_price : p.excl_price;
+      const excl = p.excl_price > 0 ? p.excl_price : incl;
+      const vatPct = excl > 0 && incl > excl + 0.005 ? Math.round(((incl - excl) / excl) * 1000) / 10 : 0;
+      nextMap.set(p.item_code, { incl, excl, vatPct });
+    }
+    setDraftLines((prev) =>
+      prev.map((row) => {
+        const hit = nextMap.get(row.item_code.trim().toUpperCase());
+        if (!hit) return row;
+        return {
+          ...row,
+          unit_price_raw: String(hit.incl),
+          vat_pct_raw: String(hit.vatPct),
+        };
+      })
+    );
+  };
+
   const handleCurrencySwitch = (nextCur: 'USD' | 'ZiG') => {
     if (nextCur === currency) return;
+    // If live Sage has the matching default list (30 = USD, 29 = ZiG), switch directly to that Sage list
+    const targetListId = nextCur === 'ZiG' ? 29 : 30;
+    if (sagePriceListOptions.some((l) => l.id === targetListId)) {
+      handlePriceListChange(targetListId);
+      return;
+    }
     const rate = usdToZigRate > 0 ? usdToZigRate : 27;
     const factor = nextCur === 'ZiG' ? rate : 1 / rate;
     setDraftLines((prev) =>
@@ -543,42 +628,6 @@ export default function QuotationsPage() {
       })
     );
     setCurrency(nextCur);
-  };
-
-  const handleImportPriceList = async (file: File) => {
-    try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: '' });
-      const imported: Record<string, number> = {};
-      for (const r of rows) {
-        const entries = Object.entries(r);
-        const codeEntry = entries.find(([k]) => /code|sku|item/i.test(k));
-        const priceEntry = entries.find(([k]) => /price|usd|selling|rate/i.test(k));
-        const code = String(codeEntry?.[1] || '').trim().toUpperCase();
-        const rawPrice = String(priceEntry?.[1] || '').replace(/[^0-9.]/g, '');
-        const price = parseFloat(rawPrice);
-        if (code && Number.isFinite(price) && price > 0) {
-          imported[code] = Math.round(price * 100) / 100;
-        }
-      }
-      const count = Object.keys(imported).length;
-      if (count === 0) {
-        toast.error('No valid Code & Price columns found in file. Use columns like "Code" and "Price".');
-        return;
-      }
-      const merged = { ...priceMemory, ...imported };
-      setPriceMemory(merged);
-      try {
-        localStorage.setItem(PRICE_MEMORY_STORAGE_KEY, JSON.stringify(merged));
-      } catch {
-        /* ignore */
-      }
-      toast.success(`Imported ${count} official SKU prices into the Quotation catalog!`);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to read price list file');
-    }
   };
 
   const handleConvertToDispatch = async (q: QuotationRecord) => {
@@ -956,26 +1005,11 @@ export default function QuotationsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={priceFileInputRef}
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleImportPriceList(file);
-                e.target.value = '';
-              }}
-            />
-            {isFinanceOrAdmin && (
-              <button
-                type="button"
-                onClick={() => priceFileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-400/30 bg-teal-500/15 px-3 py-2 text-xs font-bold text-teal-200 hover:bg-teal-500/25"
-                title="Import official Hyperfeeds Excel/CSV price list (Code & Price columns)"
-              >
-                <Upload className="h-3.5 w-3.5" /> Import Price List
-              </button>
+            {sagePriceListOptions.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-teal-400/30 bg-teal-500/15 px-3 py-2 text-[11px] font-bold text-teal-200">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Live Sage Prices ({sagePriceListOptions.length} lists)
+              </span>
             )}
             <button
               type="button"
@@ -1522,6 +1556,24 @@ export default function QuotationsPage() {
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
                     />
                   </div>
+                  {sagePriceListOptions.length > 0 && (
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-teal-700">
+                        Sage Price List
+                      </label>
+                      <select
+                        value={selectedPriceListId}
+                        onChange={(e) => handlePriceListChange(Number(e.target.value))}
+                        className="w-full rounded-lg border border-teal-300 bg-teal-50/50 px-2 py-1.5 text-xs font-bold text-slate-900"
+                      >
+                        {sagePriceListOptions.map((pl) => (
+                          <option key={pl.id} value={pl.id}>
+                            {pl.name} ({pl.currency})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div>
                     <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       Currency {currency === 'ZiG' ? `(1:${usdToZigRate})` : ''}
