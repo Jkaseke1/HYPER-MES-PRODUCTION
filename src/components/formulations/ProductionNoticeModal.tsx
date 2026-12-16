@@ -73,6 +73,7 @@ const BULK_NOTICE_NAME_PATTERNS = [
   /wheat\s*(bran|straw)|\bwb\b/i, /rice\s*bran|\brb\b/i, /\bsorghum\b/i, /mol+as+es/i, /hay\s*bales?/i,
   /cotton\s*(hulls?|cake)/i, /lucerne/i, /maltculms?/i, /thin\s*corn/i, /limestone|l-s-f/i,
   /magnesium\s*oxide/i, /mono\s*calcium\s*phosphate|\bmcp\b/i, /calcium\s*oxide/i, /salt\s*(fine|coarse|course)|\bsaf\b/i,
+  /recycl/i,
 ];
 
 function isNoticeBulkMaterial(row: { name?: string | null; code?: string | null; isPremix?: boolean }): boolean {
@@ -193,34 +194,18 @@ export function printProductionNoticeWindow(
       return `<td style="border:1.5px solid #0f172a;height:23px;padding:2px 1px;text-align:center;vertical-align:middle;${isActive ? 'background:#fefce8;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:11px;height:11px;border:1.5px solid #0f172a;border-radius:2px;background:#fff;"></span>' : ''}</td>`;
     }).join('');
 
-    const bulkRows = activeRows.filter((r) => isNoticeBulkMaterial(r));
-    const premixRows = activeRows.filter((r) => !isNoticeBulkMaterial(r));
-    const bulkTotal = bulkRows.reduce((s, r) => s + Number(r.baseQty || 0), 0);
-    const premixTotal = premixRows.reduce((s, r) => s + Number(r.baseQty || 0), 0);
-
-    const renderPrintRow = (r: NoticeIngredientRow) => `
+    const orderedPrintRows = sortNoticeBulksFirst(activeRows);
+    const rowsHtml = orderedPrintRows
+      .map(
+        (r) => `
           <tr>
             <td style="padding:4px 5px;border:1px solid #475569;font-weight:700;font-size:10px;">${getProductionNoticeIngredientLabel(r.name, r.code, r.displayLabel)}</td>
             <td style="padding:4px 5px;border:1px solid #475569;text-align:right;font-family:monospace;font-weight:700;font-size:10px;">${Number(r.baseQty.toFixed(3))}</td>
             ${mixCells}
             <td style="padding:4px 5px;border:1px solid #475569;background:#ffffff;"></td>
-          </tr>`;
-
-    const emptyMixCells = Array.from({ length: MIXES_PER_PAGE }, () => `<td style="border:1px solid #475569;"></td>`).join('');
-    const totalCols = MIXES_PER_PAGE + 3;
-
-    const rowsHtml = [
-      bulkRows.length > 0
-        ? `<tr style="background:#e2e8f0 !important;"><td colspan="${totalCols}" style="padding:4px 6px;border:1px solid #0f172a;font-weight:800;font-size:9.5px;text-transform:uppercase;letter-spacing:0.05em;color:#0f172a;background:#e2e8f0 !important;">BULK RAW MATERIALS</td></tr>` +
-          bulkRows.map(renderPrintRow).join('') +
-          `<tr style="background:#f1f5f9 !important;font-weight:800;"><td style="padding:4px 5px;border:1px solid #475569;font-size:9.5px;text-transform:uppercase;background:#f1f5f9 !important;">Bulks Subtotal</td><td style="padding:4px 5px;border:1px solid #475569;text-align:right;font-family:monospace;font-size:10px;background:#f1f5f9 !important;">${bulkTotal.toFixed(2)}</td>${emptyMixCells}<td style="border:1px solid #475569;background:#f1f5f9 !important;"></td></tr>`
-        : '',
-      premixRows.length > 0
-        ? `<tr style="background:#fef3c7 !important;"><td colspan="${totalCols}" style="padding:4px 6px;border:1px solid #0f172a;font-weight:800;font-size:9.5px;text-transform:uppercase;letter-spacing:0.05em;color:#78350f;background:#fef3c7 !important;">MACRO PACKS / PREMIXES</td></tr>` +
-          premixRows.map(renderPrintRow).join('') +
-          `<tr style="background:#fffbeb !important;font-weight:800;"><td style="padding:4px 5px;border:1px solid #475569;font-size:9.5px;text-transform:uppercase;color:#78350f;background:#fffbeb !important;">Macro Packs / Premixes Subtotal</td><td style="padding:4px 5px;border:1px solid #475569;text-align:right;font-family:monospace;font-size:10px;color:#78350f;background:#fffbeb !important;">${premixTotal.toFixed(2)}</td>${emptyMixCells}<td style="border:1px solid #475569;background:#fffbeb !important;"></td></tr>`
-        : '',
-    ].join('');
+          </tr>`
+      )
+      .join('');
 
     return `
       <table>
@@ -937,8 +922,6 @@ export default function ProductionNoticeModal({
                             if (isNoticeBulkMaterial(r)) bulkIndexes.push(i);
                             else premixIndexes.push(i);
                           });
-                          const bulkSubTotal = bulkIndexes.reduce((s, i) => s + Number(rows[i]?.baseQty || 0), 0);
-                          const premixSubTotal = premixIndexes.reduce((s, i) => s + Number(rows[i]?.baseQty || 0), 0);
                           const orderedIndexes = [...bulkIndexes, ...premixIndexes];
                           const navPosByIdx = new Map<number, number>();
                           orderedIndexes.forEach((rowIdx, navPos) => navPosByIdx.set(rowIdx, navPos));
@@ -1075,36 +1058,10 @@ export default function ProductionNoticeModal({
                           };
 
                           return (
-                            <>
-                              {bulkIndexes.length > 0 && (
-                                <Fragment>
-                                  <tr className="bg-slate-200/80 border-y border-slate-300">
-                                    <td colSpan={2} className="px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-800">
-                                      Bulk Raw Materials ({bulkIndexes.length})
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right font-mono text-[10px] font-extrabold text-slate-800">
-                                      {bulkSubTotal.toFixed(2)}
-                                    </td>
-                                    <td colSpan={displayMixCols + 1} className="bg-slate-200/50" />
-                                  </tr>
-                                  {bulkIndexes.map(renderEditableRow)}
-                                </Fragment>
-                              )}
-                              {premixIndexes.length > 0 && (
-                                <Fragment>
-                                  <tr className="bg-amber-100/80 border-y border-amber-300">
-                                    <td colSpan={2} className="px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-900">
-                                      Macro Packs / Premixes ({premixIndexes.length})
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right font-mono text-[10px] font-extrabold text-amber-900">
-                                      {premixSubTotal.toFixed(2)}
-                                    </td>
-                                    <td colSpan={displayMixCols + 1} className="bg-amber-100/50" />
-                                  </tr>
-                                  {premixIndexes.map(renderEditableRow)}
-                                </Fragment>
-                              )}
-                            </>
+                            <Fragment>
+                              {bulkIndexes.map(renderEditableRow)}
+                              {premixIndexes.map(renderEditableRow)}
+                            </Fragment>
                           );
                         })()}
 
