@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileText, Loader2, Plus, Printer, RotateCcw, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../lib/supabase';
@@ -59,6 +59,38 @@ interface Props {
 const STANDARD_MIX_KG = 1000;
 const DEFAULT_MIX_COLS = 25;
 const PRESET_BATCHES = [1000, 2000, 3000, 5000, 10000];
+
+const BULK_NOTICE_CODE_PREFIXES = [
+  'BCM', 'POR', 'POU', 'SOS', 'FFS', 'LFS', 'SOB', 'COS', 'CSM', 'SUC', 'SUN', 'SUS', 'SES',
+  'CGM', 'COG', 'MAY', 'MAW', 'MEM', 'MIL', 'MAB', 'WHB', 'RIB', 'SOR', 'MOL', 'HAY', 'COH',
+  'CCF', 'LUC', 'MAL', 'THC', 'WHS', 'SSP', 'LIF', 'LIG', 'MGO', 'MCP', 'CAO', 'SAS', 'SAC',
+];
+
+const BULK_NOTICE_NAME_PATTERNS = [
+  /beef\s*carcas/i, /pou?l?try\s*render/i, /solvent\s*soya/i, /full\s*fat\s*soya/i, /low\s*fat\s*soya/i,
+  /soya\s*beans?/i, /cotton\s*seed/i, /cottonseed/i, /sunflower/i, /sesame/i, /congluten|corn\s*gluten/i,
+  /maize\s*(yellow|white|bran|meal)/i, /yellow\s*maize|white\s*maize|mealie\s*meal|\bzw\b/i, /\bmillet\b/i,
+  /wheat\s*(bran|straw)|\bwb\b/i, /rice\s*bran|\brb\b/i, /\bsorghum\b/i, /mol+as+es/i, /hay\s*bales?/i,
+  /cotton\s*(hulls?|cake)/i, /lucerne/i, /maltculms?/i, /thin\s*corn/i, /limestone|l-s-f/i,
+  /magnesium\s*oxide/i, /mono\s*calcium\s*phosphate|\bmcp\b/i, /calcium\s*oxide/i, /salt\s*(fine|coarse|course)|\bsaf\b/i,
+];
+
+function isNoticeBulkMaterial(row: { name?: string | null; code?: string | null; isPremix?: boolean }): boolean {
+  const name = String(row.name || '').trim();
+  const code = String(row.code || '').trim().toUpperCase();
+  if (/premix|pre-mix|macro\s*pack|maxipack|salinomycin|methionine|lysine|choline|vitamin|enzyme|binder|phytase|threonine|tryptophan/i.test(name)) {
+    return false;
+  }
+  if (BULK_NOTICE_CODE_PREFIXES.some((prefix) => code.startsWith(prefix))) return true;
+  if (BULK_NOTICE_NAME_PATTERNS.some((rx) => rx.test(name))) return true;
+  return false;
+}
+
+function sortNoticeBulksFirst<T extends { name?: string | null; code?: string | null; isPremix?: boolean }>(list: T[]): T[] {
+  const bulks = list.filter((r) => isNoticeBulkMaterial(r));
+  const premixes = list.filter((r) => !isNoticeBulkMaterial(r));
+  return [...bulks, ...premixes];
+}
 
 function isPackagingMaterial(name?: string | null, code?: string | null, unit?: string | null): boolean {
   const n = String(name || '').trim().toUpperCase();
@@ -161,15 +193,34 @@ export function printProductionNoticeWindow(
       return `<td style="border:1.5px solid #0f172a;height:23px;padding:2px 1px;text-align:center;vertical-align:middle;${isActive ? 'background:#fefce8;' : 'background:#f8fafc;'}">${isActive ? '<span style="display:inline-block;width:11px;height:11px;border:1.5px solid #0f172a;border-radius:2px;background:#fff;"></span>' : ''}</td>`;
     }).join('');
 
-    const rowsHtml = activeRows
-      .map((r) => `
+    const bulkRows = activeRows.filter((r) => isNoticeBulkMaterial(r));
+    const premixRows = activeRows.filter((r) => !isNoticeBulkMaterial(r));
+    const bulkTotal = bulkRows.reduce((s, r) => s + Number(r.baseQty || 0), 0);
+    const premixTotal = premixRows.reduce((s, r) => s + Number(r.baseQty || 0), 0);
+
+    const renderPrintRow = (r: NoticeIngredientRow) => `
           <tr>
             <td style="padding:4px 5px;border:1px solid #475569;font-weight:700;font-size:10px;">${getProductionNoticeIngredientLabel(r.name, r.code, r.displayLabel)}</td>
             <td style="padding:4px 5px;border:1px solid #475569;text-align:right;font-family:monospace;font-weight:700;font-size:10px;">${Number(r.baseQty.toFixed(3))}</td>
             ${mixCells}
             <td style="padding:4px 5px;border:1px solid #475569;background:#ffffff;"></td>
-          </tr>`)
-      .join('');
+          </tr>`;
+
+    const emptyMixCells = Array.from({ length: MIXES_PER_PAGE }, () => `<td style="border:1px solid #475569;"></td>`).join('');
+    const totalCols = MIXES_PER_PAGE + 3;
+
+    const rowsHtml = [
+      bulkRows.length > 0
+        ? `<tr style="background:#e2e8f0 !important;"><td colspan="${totalCols}" style="padding:4px 6px;border:1px solid #0f172a;font-weight:800;font-size:9.5px;text-transform:uppercase;letter-spacing:0.05em;color:#0f172a;background:#e2e8f0 !important;">BULK RAW MATERIALS</td></tr>` +
+          bulkRows.map(renderPrintRow).join('') +
+          `<tr style="background:#f1f5f9 !important;font-weight:800;"><td style="padding:4px 5px;border:1px solid #475569;font-size:9.5px;text-transform:uppercase;background:#f1f5f9 !important;">Bulks Subtotal</td><td style="padding:4px 5px;border:1px solid #475569;text-align:right;font-family:monospace;font-size:10px;background:#f1f5f9 !important;">${bulkTotal.toFixed(2)}</td>${emptyMixCells}<td style="border:1px solid #475569;background:#f1f5f9 !important;"></td></tr>`
+        : '',
+      premixRows.length > 0
+        ? `<tr style="background:#fef3c7 !important;"><td colspan="${totalCols}" style="padding:4px 6px;border:1px solid #0f172a;font-weight:800;font-size:9.5px;text-transform:uppercase;letter-spacing:0.05em;color:#78350f;background:#fef3c7 !important;">MACRO PACKS / PREMIXES</td></tr>` +
+          premixRows.map(renderPrintRow).join('') +
+          `<tr style="background:#fffbeb !important;font-weight:800;"><td style="padding:4px 5px;border:1px solid #475569;font-size:9.5px;text-transform:uppercase;color:#78350f;background:#fffbeb !important;">Macro Packs / Premixes Subtotal</td><td style="padding:4px 5px;border:1px solid #475569;text-align:right;font-family:monospace;font-size:10px;color:#78350f;background:#fffbeb !important;">${premixTotal.toFixed(2)}</td>${emptyMixCells}<td style="border:1px solid #475569;background:#fffbeb !important;"></td></tr>`
+        : '',
+    ].join('');
 
     return `
       <table>
@@ -433,13 +484,13 @@ export default function ProductionNoticeModal({
       if (!active) return;
       if (initialNotice && Array.isArray(initialNotice.ingredients_snapshot) && initialNotice.ingredients_snapshot.length > 0) {
         setTargetBatchQty(Number(initialNotice.target_batch_qty) || STANDARD_MIX_KG);
-        setRows(initialNotice.ingredients_snapshot);
+        setRows(sortNoticeBulksFirst(initialNotice.ingredients_snapshot));
         setIsFormulaChanged(Boolean(initialNotice.is_formula_changed));
         setChangeSummary(initialNotice.change_summary || '');
         setNotes(initialNotice.notes || '');
       } else {
         setTargetBatchQty(STANDARD_MIX_KG);
-        setRows(initialRows);
+        setRows(sortNoticeBulksFirst(initialRows));
         setIsFormulaChanged(false);
         setChangeSummary('');
         setNotes(formulation.description || '');
@@ -879,131 +930,183 @@ export default function ProductionNoticeModal({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {rows.map((r, idx) => (
-                          <tr key={r.raw_material_id} className={r.isPremix ? 'bg-amber-50/35 hover:bg-amber-50/60 group' : 'odd:bg-white even:bg-slate-50/40 hover:bg-teal-50/20 group'}>
-                            <td className="border-r border-slate-200 px-1.5 py-1">
-                              <div className="relative flex items-center justify-between rounded border border-slate-200 bg-slate-50/70 px-1.5 py-0.5 hover:border-teal-500 hover:bg-white transition-colors">
-                                <span className="font-mono text-[10px] font-bold text-slate-800 truncate">{r.code}</span>
-                                <span className="ml-1 text-[9px] text-slate-400 shrink-0">▾</span>
-                                <select
-                                  value={r.raw_material_id}
-                                  onChange={(e) => changeRowMaterial(idx, e.target.value)}
-                                  title={`Swap material (${r.code} — ${r.name})`}
-                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                                >
-                                  {!availableMaterials.some((m) => m.id === r.raw_material_id) && (
-                                    <option value={r.raw_material_id}>{r.code} — {r.name}</option>
-                                  )}
-                                  {availableMaterials.map((m) => {
-                                    const floorCode = getProductionNoticeIngredientLabel(m.name, m.code);
-                                    return (
-                                      <option key={m.id} value={m.id}>
-                                        {m.code} — {m.name}{floorCode !== m.name ? ` (${floorCode})` : ''}
-                                      </option>
-                                    );
-                                  })}
-                                </select>
-                              </div>
-                            </td>
-                            <td className="border-r border-slate-200 px-2 py-1.5 font-semibold text-slate-900">
-                              <div className="flex items-center justify-between gap-1">
-                                <input
-                                  type="text"
-                                  value={r.displayLabel ?? getProductionNoticeIngredientLabel(r.name, r.code)}
-                                  onChange={(e) => updateRowLabel(idx, e.target.value)}
-                                  title={`Actual material: ${r.name} — click to edit floor code for print`}
-                                  className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-900 hover:border-teal-500 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 focus:outline-none"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => removeRow(idx)}
-                                  title={`Remove ${r.name} from notice`}
-                                  className="rounded p-0.5 text-rose-400 hover:bg-rose-50 hover:text-rose-600 transition-colors shrink-0"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                            <td className="border-r border-slate-200 px-1 py-1 text-right">
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                data-kg-mix-idx={idx}
-                                value={editingKgCell?.idx === idx ? editingKgCell.raw : String(Number(r.baseQty.toFixed(3)))}
-                                onFocus={(e) => {
-                                  setEditingKgCell({ idx, raw: String(Number(r.baseQty.toFixed(3))) });
-                                  requestAnimationFrame(() => e.target.select());
-                                }}
-                                onBlur={() => {
-                                  if (editingKgCell?.idx === idx) {
-                                    const parsed = parseFloat(editingKgCell.raw);
-                                    updateRowBaseQty(idx, Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
-                                    setEditingKgCell(null);
-                                  }
-                                }}
-                                onChange={(e) => {
-                                  const raw = e.target.value.replace(/[^0-9.]/g, '');
-                                  setEditingKgCell({ idx, raw });
-                                  const parsed = parseFloat(raw);
-                                  if (Number.isFinite(parsed) && parsed >= 0) {
-                                    updateRowBaseQty(idx, parsed);
-                                  } else if (raw === '') {
-                                    updateRowBaseQty(idx, 0);
-                                  }
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === 'ArrowDown') {
-                                    e.preventDefault();
-                                    const nextInput = document.querySelector<HTMLInputElement>(
-                                      `input[data-kg-mix-idx="${idx + 1}"]`
-                                    );
-                                    if (nextInput) {
-                                      nextInput.focus();
-                                      nextInput.select();
-                                    } else {
-                                      e.currentTarget.blur();
-                                    }
-                                  } else if (e.key === 'ArrowUp') {
-                                    e.preventDefault();
-                                    const prevInput = document.querySelector<HTMLInputElement>(
-                                      `input[data-kg-mix-idx="${idx - 1}"]`
-                                    );
-                                    if (prevInput) {
-                                      prevInput.focus();
-                                      prevInput.select();
-                                    }
-                                  }
-                                }}
-                                className="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] font-bold text-slate-900 shadow-2xs hover:border-teal-500 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 focus:outline-none [appearance:textfield]"
-                                title="Enter KG/Mix — press Enter or Down Arrow to move to next row"
-                              />
-                            </td>
-                            {Array.from({ length: displayMixCols }, (_, i) => {
-                              const isActive = i < activeMixCols;
-                              const isDone = Boolean(checkedMixes[i]);
-                              return (
-                                <td
-                                  key={i}
-                                  onClick={() => isActive && setCheckedMixes((prev) => ({ ...prev, [i]: !prev[i] }))}
-                                  className={`border-r border-slate-200 text-center align-middle transition-colors ${
-                                    isActive
-                                      ? isDone
-                                        ? 'cursor-pointer bg-emerald-50/80 text-emerald-700 font-black'
-                                        : 'cursor-pointer bg-white hover:bg-teal-50/40'
-                                      : 'bg-slate-50/70'
-                                  }`}
-                                >
-                                  {isActive && (
-                                    isDone
-                                      ? <span className="text-[11px] font-black text-emerald-600">✓</span>
-                                      : <span className="inline-block h-3 w-3 rounded-[2px] border border-slate-300" />
-                                  )}
+                        {(() => {
+                          const bulkIndexes: number[] = [];
+                          const premixIndexes: number[] = [];
+                          rows.forEach((r, i) => {
+                            if (isNoticeBulkMaterial(r)) bulkIndexes.push(i);
+                            else premixIndexes.push(i);
+                          });
+                          const bulkSubTotal = bulkIndexes.reduce((s, i) => s + Number(rows[i]?.baseQty || 0), 0);
+                          const premixSubTotal = premixIndexes.reduce((s, i) => s + Number(rows[i]?.baseQty || 0), 0);
+                          const orderedIndexes = [...bulkIndexes, ...premixIndexes];
+                          const navPosByIdx = new Map<number, number>();
+                          orderedIndexes.forEach((rowIdx, navPos) => navPosByIdx.set(rowIdx, navPos));
+
+                          const renderEditableRow = (idx: number) => {
+                            const r = rows[idx];
+                            const navPos = navPosByIdx.get(idx) ?? idx;
+                            const isBulk = isNoticeBulkMaterial(r);
+                            return (
+                              <tr key={r.raw_material_id} className={!isBulk ? 'bg-amber-50/35 hover:bg-amber-50/60 group' : 'odd:bg-white even:bg-slate-50/40 hover:bg-teal-50/20 group'}>
+                                <td className="border-r border-slate-200 px-1.5 py-1">
+                                  <div className="relative flex items-center justify-between rounded border border-slate-200 bg-slate-50/70 px-1.5 py-0.5 hover:border-teal-500 hover:bg-white transition-colors">
+                                    <span className="font-mono text-[10px] font-bold text-slate-800 truncate">{r.code}</span>
+                                    <span className="ml-1 text-[9px] text-slate-400 shrink-0">▾</span>
+                                    <select
+                                      value={r.raw_material_id}
+                                      onChange={(e) => changeRowMaterial(idx, e.target.value)}
+                                      title={`Swap material (${r.code} — ${r.name})`}
+                                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                                    >
+                                      {!availableMaterials.some((m) => m.id === r.raw_material_id) && (
+                                        <option value={r.raw_material_id}>{r.code} — {r.name}</option>
+                                      )}
+                                      {availableMaterials.map((m) => {
+                                        const floorCode = getProductionNoticeIngredientLabel(m.name, m.code);
+                                        return (
+                                          <option key={m.id} value={m.id}>
+                                            {m.code} — {m.name}{floorCode !== m.name ? ` (${floorCode})` : ''}
+                                          </option>
+                                        );
+                                      })}
+                                    </select>
+                                  </div>
                                 </td>
-                              );
-                            })}
-                            <td className="px-2 py-1 text-right bg-white" />
-                          </tr>
-                        ))}
+                                <td className="border-r border-slate-200 px-2 py-1.5 font-semibold text-slate-900">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <input
+                                      type="text"
+                                      value={r.displayLabel ?? getProductionNoticeIngredientLabel(r.name, r.code)}
+                                      onChange={(e) => updateRowLabel(idx, e.target.value)}
+                                      title={`Actual material: ${r.name} — click to edit floor code for print`}
+                                      className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-900 hover:border-teal-500 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => removeRow(idx)}
+                                      title={`Remove ${r.name} from notice`}
+                                      className="rounded p-0.5 text-rose-400 hover:bg-rose-50 hover:text-rose-600 transition-colors shrink-0"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                                <td className="border-r border-slate-200 px-1 py-1 text-right">
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    data-kg-mix-idx={navPos}
+                                    value={editingKgCell?.idx === idx ? editingKgCell.raw : String(Number(r.baseQty.toFixed(3)))}
+                                    onFocus={(e) => {
+                                      setEditingKgCell({ idx, raw: String(Number(r.baseQty.toFixed(3))) });
+                                      requestAnimationFrame(() => e.target.select());
+                                    }}
+                                    onBlur={() => {
+                                      if (editingKgCell?.idx === idx) {
+                                        const parsed = parseFloat(editingKgCell.raw);
+                                        updateRowBaseQty(idx, Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
+                                        setEditingKgCell(null);
+                                      }
+                                    }}
+                                    onChange={(e) => {
+                                      const raw = e.target.value.replace(/[^0-9.]/g, '');
+                                      setEditingKgCell({ idx, raw });
+                                      const parsed = parseFloat(raw);
+                                      if (Number.isFinite(parsed) && parsed >= 0) {
+                                        updateRowBaseQty(idx, parsed);
+                                      } else if (raw === '') {
+                                        updateRowBaseQty(idx, 0);
+                                      }
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                                        e.preventDefault();
+                                        const nextInput = document.querySelector<HTMLInputElement>(
+                                          `input[data-kg-mix-idx="${navPos + 1}"]`
+                                        );
+                                        if (nextInput) {
+                                          nextInput.focus();
+                                          nextInput.select();
+                                        } else {
+                                          e.currentTarget.blur();
+                                        }
+                                      } else if (e.key === 'ArrowUp') {
+                                        e.preventDefault();
+                                        const prevInput = document.querySelector<HTMLInputElement>(
+                                          `input[data-kg-mix-idx="${navPos - 1}"]`
+                                        );
+                                        if (prevInput) {
+                                          prevInput.focus();
+                                          prevInput.select();
+                                        }
+                                      }
+                                    }}
+                                    className="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] font-bold text-slate-900 shadow-2xs hover:border-teal-500 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 focus:outline-none [appearance:textfield]"
+                                    title="Enter KG/Mix — press Enter or Down Arrow to move to next row"
+                                  />
+                                </td>
+                                {Array.from({ length: displayMixCols }, (_, i) => {
+                                  const isActive = i < activeMixCols;
+                                  const isDone = Boolean(checkedMixes[i]);
+                                  return (
+                                    <td
+                                      key={i}
+                                      onClick={() => isActive && setCheckedMixes((prev) => ({ ...prev, [i]: !prev[i] }))}
+                                      className={`border-r border-slate-200 text-center align-middle transition-colors ${
+                                        isActive
+                                          ? isDone
+                                            ? 'cursor-pointer bg-emerald-50/80 text-emerald-700 font-black'
+                                            : 'cursor-pointer bg-white hover:bg-teal-50/40'
+                                          : 'bg-slate-50/70'
+                                      }`}
+                                    >
+                                      {isActive && (
+                                        isDone
+                                          ? <span className="text-[11px] font-black text-emerald-600">✓</span>
+                                          : <span className="inline-block h-3 w-3 rounded-[2px] border border-slate-300" />
+                                      )}
+                                    </td>
+                                  );
+                                })}
+                                <td className="px-2 py-1 text-right bg-white" />
+                              </tr>
+                            );
+                          };
+
+                          return (
+                            <>
+                              {bulkIndexes.length > 0 && (
+                                <Fragment>
+                                  <tr className="bg-slate-200/80 border-y border-slate-300">
+                                    <td colSpan={2} className="px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-800">
+                                      Bulk Raw Materials ({bulkIndexes.length})
+                                    </td>
+                                    <td className="px-2 py-1.5 text-right font-mono text-[10px] font-extrabold text-slate-800">
+                                      {bulkSubTotal.toFixed(2)}
+                                    </td>
+                                    <td colSpan={displayMixCols + 1} className="bg-slate-200/50" />
+                                  </tr>
+                                  {bulkIndexes.map(renderEditableRow)}
+                                </Fragment>
+                              )}
+                              {premixIndexes.length > 0 && (
+                                <Fragment>
+                                  <tr className="bg-amber-100/80 border-y border-amber-300">
+                                    <td colSpan={2} className="px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-900">
+                                      Macro Packs / Premixes ({premixIndexes.length})
+                                    </td>
+                                    <td className="px-2 py-1.5 text-right font-mono text-[10px] font-extrabold text-amber-900">
+                                      {premixSubTotal.toFixed(2)}
+                                    </td>
+                                    <td colSpan={displayMixCols + 1} className="bg-amber-100/50" />
+                                  </tr>
+                                  {premixIndexes.map(renderEditableRow)}
+                                </Fragment>
+                              )}
+                            </>
+                          );
+                        })()}
 
                         {/* TOTAL Row */}
                         <tr className="border-t-2 border-slate-800 bg-slate-100 font-mono font-extrabold text-slate-900">
