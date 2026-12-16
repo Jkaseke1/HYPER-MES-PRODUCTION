@@ -1,6 +1,7 @@
 import { FileText, MessageSquare, Printer, X } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
+import jsPDF from 'jspdf';
 
 export interface QuotationLineItem {
   formulation_id?: string | null;
@@ -116,6 +117,298 @@ export function buildWhatsAppQuoteMessage(q: PrintableQuotation): string {
     .join('\n');
 }
 
+export function generateQuotationPdfFile(q: PrintableQuotation): { file: File; filename: string; doc: jsPDF } {
+  const cur = q.currency || 'USD';
+  const dateStr = fmtDateSlash(q.quote_date || q.created_at);
+  const shipTo = q.ship_to || q.customer_name;
+  const accountCode = q.account_code || 'GRA0001';
+  const bank: QuotationBankingDetails = { ...DEFAULT_BANKING_DETAILS, ...(q.banking_details || {}) };
+  const taxTotal = Number(q.tax_total || 0);
+  const subtotal = Number(q.subtotal || 0);
+  const discount = Number(q.discount_amount || 0);
+  const totalIncl = subtotal + taxTotal;
+  const grandTotal = Number(q.total_amount || Math.max(0, totalIncl - discount));
+  const lines = q.lines || [];
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = 210;
+  const margin = 14;
+  const contentW = pageW - margin * 2;
+
+  // Brand Oval Header Badge (Hyperfeeds Navy + Orange)
+  doc.setFillColor(223, 106, 40);
+  doc.ellipse(margin + 27, 22.5, 25, 8.2, 'F');
+  doc.setFillColor(16, 24, 80);
+  doc.ellipse(margin + 26, 21.5, 24.5, 7.6, 'F');
+  doc.setFont('helvetica', 'bolditalic');
+  doc.setFontSize(13.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text('hyper', margin + 12.5, 22.8);
+  doc.setTextColor(223, 106, 40);
+  doc.text('feeds', margin + 26.8, 22.8);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text('ANIMAL NUTRITION', margin + 26, 26.3, { align: 'center' });
+  doc.setFont('helvetica', 'bolditalic');
+  doc.setFontSize(6.8);
+  doc.setTextColor(15, 23, 42);
+  doc.text('EXCEEDING YOUR EXPECTATION', margin + 26, 33.5, { align: 'center' });
+
+  // Center Title
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(20);
+  doc.setTextColor(10, 20, 110);
+  doc.text('Quotation', pageW / 2, 23, { align: 'center' });
+
+  // Right VAT / TIN
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('VAT #', pageW - margin - 38, 19);
+  doc.text('TIN #', pageW - margin - 38, 24);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(15, 23, 42);
+  doc.text('220319760', pageW - margin, 19, { align: 'right' });
+  doc.text('2000615810', pageW - margin, 24, { align: 'right' });
+
+  // Divider line
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.35);
+  doc.line(margin, 37, pageW - margin, 37);
+
+  // Company Address
+  let y = 42;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(15, 23, 42);
+  doc.text('Hyperfeeds Animal Nutrition Pvt Ltd', margin, y);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text('584 Margolis Road, Derbyshire, Waterfalls, Harare, Zimbabwe', margin, y + 4.5);
+  doc.setFont('helvetica', 'bold');
+  doc.text('0775631153 / 0780047201  |  hyperfeeds@hyperfeeds.co.zw', margin, y + 9);
+
+  // Boxed Customer Block (Aligned Left & Right)
+  y = 55;
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(margin, y, contentW, 20, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('To', margin + 3.5, y + 6);
+  doc.setTextColor(15, 23, 42);
+  doc.text(q.customer_name || 'Customer', margin + 16, y + 6);
+  if (q.customer_phone) {
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(71, 85, 105);
+    doc.text(q.customer_phone, margin + 16, y + 11);
+  }
+
+  const rightColX = margin + contentW * 0.52;
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(71, 85, 105);
+  doc.text('VAT #', rightColX, y + 6);
+  doc.text('BP Number', rightColX, y + 11.5);
+  doc.text('Ship To', rightColX, y + 17);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(15, 23, 42);
+  doc.text(q.customer_vat_number || '—', rightColX + 24, y + 6);
+  doc.text(q.customer_bp_number || '—', rightColX + 24, y + 11.5);
+  doc.setFont('helvetica', 'bold');
+  doc.text(String(shipTo || '').slice(0, 36), rightColX + 24, y + 17);
+
+  // 5 Rounded Meta Boxes
+  y = 80;
+  const boxes = [
+    { label: 'Account', val: accountCode },
+    { label: 'Date', val: dateStr },
+    { label: 'Order No', val: q.order_reference || '' },
+    { label: 'Delivery Note', val: q.delivery_note_ref || '' },
+    { label: 'Invoice #', val: q.invoice_ref || q.quote_number },
+  ];
+  const gap = 2;
+  const boxW = (contentW - gap * 4) / 5;
+  boxes.forEach((b, idx) => {
+    const bx = margin + idx * (boxW + gap);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(15, 23, 42);
+    doc.text(b.label, bx + boxW / 2, y, { align: 'center' });
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(bx, y + 1.8, boxW, 7, 1.5, 1.5, 'S');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.text(String(b.val || '').slice(0, 18), bx + boxW / 2, y + 6.5, { align: 'center' });
+  });
+
+  // Items Table
+  y = 95;
+  const colX = {
+    code: margin,
+    desc: margin + 24,
+    qty: margin + 106,
+    unit: margin + 118,
+    price: margin + 141,
+    disc: margin + 153,
+    vat: margin + 163,
+    total: pageW - margin,
+  };
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text('Item Code', colX.code, y);
+  doc.text('Item Description', colX.desc, y);
+  doc.text('Quantity', colX.qty, y, { align: 'right' });
+  doc.text('Unit', colX.unit, y, { align: 'center' });
+  doc.text('Price (Incl.)', colX.price, y, { align: 'right' });
+  doc.text('Disc', colX.disc, y, { align: 'right' });
+  doc.text('VAT', colX.vat, y, { align: 'right' });
+  doc.text('Total (Incl)', colX.total, y, { align: 'right' });
+
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.45);
+  doc.line(margin, y + 1.8, pageW - margin, y + 1.8);
+
+  y += 6.5;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  for (const l of lines) {
+    if (y > 220) {
+      doc.addPage();
+      y = 20;
+    }
+    doc.text(String(l.item_code || '').slice(0, 12), colX.code, y);
+    doc.text(String(l.description || '').slice(0, 42), colX.desc, y);
+    doc.text(fmtMoney(l.quantity), colX.qty, y, { align: 'right' });
+    doc.text(String(l.unit || ''), colX.unit, y, { align: 'center' });
+    doc.text(fmtMoney(l.unit_price), colX.price, y, { align: 'right' });
+    doc.text(Number(l.discount_pct || 0) > 0 ? `${l.discount_pct}%` : '', colX.disc, y, { align: 'right' });
+    doc.text(Number(l.vat_pct || 0) > 0 ? `${l.vat_pct}%` : '', colX.vat, y, { align: 'right' });
+    doc.setFont('helvetica', 'bold');
+    doc.text(fmtMoney(l.line_total), colX.total, y, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.setDrawColor(241, 245, 249);
+    doc.setLineWidth(0.2);
+    doc.line(margin, y + 2, pageW - margin, y + 2);
+    y += 6.2;
+  }
+
+  if (q.notes) {
+    y += 3;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text('Notes:', margin, y);
+    doc.setFont('helvetica', 'normal');
+    doc.text(String(q.notes).slice(0, 110), margin + 12, y);
+  }
+
+  // Bottom Section: Received/Sign + Banking (Left) & Totals (Right)
+  const bottomY = Math.max(y + 14, 222);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.3);
+  doc.line(margin, bottomY - 4, pageW - margin, bottomY - 4);
+
+  // Left: Sign-off lines
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(15, 23, 42);
+  ['Received by', 'Date', 'Signed'].forEach((lbl, idx) => {
+    const sy = bottomY + idx * 6.5;
+    doc.text(lbl, margin, sy);
+    doc.setDrawColor(100, 116, 139);
+    doc.line(margin + 22, sy + 0.5, margin + 75, sy + 0.5);
+  });
+
+  // Left: Banking Details
+  const bankY = bottomY + 23;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text('Banking Details:', margin, bankY);
+  const bankRows: Array<[string, string]> = [
+    ['Account Name:', bank.account_name],
+    ['Account #:', bank.account_number],
+    ['Bank:', bank.bank],
+    ['Branch:', bank.branch],
+    ['Swift Code:', bank.swift_code],
+    ['Branch Code:', bank.branch_code],
+  ];
+  doc.setFontSize(8);
+  bankRows.forEach(([k, v], idx) => {
+    const by = bankY + 5 + idx * 4.5;
+    doc.setFont('helvetica', 'bold');
+    doc.text(k, margin, by);
+    doc.setFont('helvetica', 'normal');
+    doc.text(String(v || ''), margin + 26, by);
+  });
+
+  // Right: Totals
+  const totX = margin + contentW * 0.58;
+  const totRows: Array<{ label: string; val: string; bold?: boolean; grand?: boolean }> = [
+    { label: `Subtotal (${cur})`, val: fmtMoney(subtotal) },
+    { label: 'Tax Total', val: fmtMoney(taxTotal) },
+    { label: `Total (Incl) (${cur})`, val: fmtMoney(totalIncl), bold: true },
+    { label: 'Discount', val: fmtMoney(discount) },
+    { label: `Grand Total (${cur})`, val: fmtMoney(grandTotal), bold: true, grand: true },
+  ];
+  totRows.forEach((tr, idx) => {
+    const ty = bottomY + 14 + idx * 7;
+    if (tr.grand) {
+      doc.setDrawColor(15, 23, 42);
+      doc.setLineWidth(0.5);
+      doc.line(totX, ty - 4.5, pageW - margin, ty - 4.5);
+      doc.line(totX, ty + 2, pageW - margin, ty + 2);
+    }
+    doc.setFont('helvetica', tr.bold ? 'bold' : 'normal');
+    doc.setFontSize(tr.grand ? 10 : 8.8);
+    doc.text(tr.label, totX, ty);
+    doc.text(tr.val, pageW - margin, ty, { align: 'right' });
+  });
+
+  const safeQuoteNo = String(q.quote_number || 'Quotation').replace(/[^A-Za-z0-9_-]/g, '_');
+  const filename = `Hyperfeeds-Quotation-${safeQuoteNo}.pdf`;
+  const pdfBlob = doc.output('blob');
+  const file = new File([pdfBlob], filename, { type: 'application/pdf' });
+  return { file, filename, doc };
+}
+
+export async function shareQuotationPdfOnWhatsApp(q: PrintableQuotation): Promise<void> {
+  const { file, filename, doc } = generateQuotationPdfFile(q);
+  const shortNote = `Good day ${q.customer_name}, please find attached your official Hyperfeeds Quotation ${q.quote_number}.`;
+
+  // 1. Mobile & native share-sheet browsers: share the actual PDF file directly into WhatsApp!
+  try {
+    const nav = navigator as any;
+    if (typeof nav.share === 'function' && typeof nav.canShare === 'function' && nav.canShare({ files: [file] })) {
+      await nav.share({
+        title: `Hyperfeeds Quotation ${q.quote_number}`,
+        text: shortNote,
+        files: [file],
+      });
+      return;
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError') return;
+  }
+
+  // 2. Desktop browsers: download the real PDF immediately & open the customer's WhatsApp chat ready to drop/attach
+  doc.save(filename);
+  const rawPhone = (q.customer_phone || '').replace(/[^\d]/g, '');
+  const intl = rawPhone.startsWith('0')
+    ? `263${rawPhone.slice(1)}`
+    : rawPhone.startsWith('263')
+      ? rawPhone
+      : rawPhone;
+  const url = intl
+    ? `https://wa.me/${intl}?text=${encodeURIComponent(shortNote)}`
+    : `https://wa.me/?text=${encodeURIComponent(shortNote)}`;
+  window.open(url, '_blank', 'noopener');
+  toast.success(`PDF saved (${filename}) — attach it in the WhatsApp chat that opened!`);
+}
+
 interface Props {
   quotation: PrintableQuotation | null;
   open: boolean;
@@ -142,15 +435,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
   const isDense = lines.length > 14;
 
   const handleWhatsApp = () => {
-    const rawPhone = (quotation.customer_phone || '').replace(/[^\d]/g, '');
-    const intl = rawPhone.startsWith('0')
-      ? `263${rawPhone.slice(1)}`
-      : rawPhone.startsWith('263')
-        ? rawPhone
-        : rawPhone;
-    const text = encodeURIComponent(buildWhatsAppQuoteMessage(quotation));
-    const url = intl ? `https://wa.me/${intl}?text=${text}` : `https://wa.me/?text=${text}`;
-    window.open(url, '_blank', 'noopener');
+    void shareQuotationPdfOnWhatsApp(quotation);
   };
 
   const handlePrint = () => {

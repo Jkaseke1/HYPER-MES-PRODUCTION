@@ -27,8 +27,8 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import QuotationPrintModal, {
-  buildWhatsAppQuoteMessage,
   DEFAULT_BANKING_DETAILS,
+  shareQuotationPdfOnWhatsApp,
   type PrintableQuotation,
   type QuotationBankingDetails,
   type QuotationLineItem,
@@ -939,10 +939,7 @@ export default function QuotationsPage() {
   };
 
   const handleShareWhatsApp = (q: QuotationRecord) => {
-    const rawPhone = (q.customer_phone || '').replace(/[^\d]/g, '');
-    const intl = rawPhone.startsWith('0') ? `263${rawPhone.slice(1)}` : rawPhone;
-    const msg = encodeURIComponent(buildWhatsAppQuoteMessage(q));
-    window.open(intl ? `https://wa.me/${intl}?text=${msg}` : `https://wa.me/?text=${msg}`, '_blank', 'noopener');
+    void shareQuotationPdfOnWhatsApp(q);
   };
 
   const filteredQuotes = useMemo(() => {
