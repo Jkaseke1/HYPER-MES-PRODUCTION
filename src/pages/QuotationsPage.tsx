@@ -895,6 +895,7 @@ export default function QuotationsPage() {
           ship_to: shipTo.trim() || finalCustomerName,
           account_code: finalAccount,
           quote_date: payload.quote_date,
+          valid_until: payload.valid_until,
           order_reference: payload.order_reference,
           delivery_note_ref: payload.delivery_note_ref,
           invoice_ref: payload.invoice_ref,

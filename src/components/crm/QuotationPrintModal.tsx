@@ -43,6 +43,7 @@ export interface PrintableQuotation {
   ship_to?: string | null;
   account_code?: string | null;
   quote_date?: string | null;
+  valid_until?: string | null;
   order_reference?: string | null;
   delivery_note_ref?: string | null;
   invoice_ref?: string | null;
@@ -148,6 +149,23 @@ async function loadSageLogoDataUrl(): Promise<string | null> {
 
 export function buildWhatsAppQuoteMessage(q: PrintableQuotation): string {
   return `Good day ${q.customer_name}, please find attached your official Hyperfeeds Quotation ${q.quote_number}.`;
+}
+
+function buildQuotationTerms(q: PrintableQuotation): string[] {
+  const cur = (q.currency || 'USD').toUpperCase();
+  const validDateStr = q.valid_until ? fmtDateSlash(q.valid_until) : '';
+  const validityLine = validDateStr
+    ? `1. Validity: This quotation is valid until ${validDateStr} (7 days from date of issue) and is subject to stock availability.`
+    : '1. Validity: This quotation is valid for 7 days from date of issue and is subject to stock availability.';
+  const currencyLine =
+    cur === 'ZIG'
+      ? '2. Currency & Payment: Payable in ZiG at the prevailing bank rate on date of payment. Goods released upon confirmation of cleared funds.'
+      : '2. Currency & Payment: Payable strictly in USD only (cash or FCA USD transfer). Goods released strictly upon confirmation of payment or approved credit terms.';
+  return [
+    validityLine,
+    currencyLine,
+    '3. Pricing & Delivery: Prices are subject to change without prior notice after expiry. Collection ex-Derbyshire Harare unless delivery is specified. E&OE.',
+  ];
 }
 
 export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{ file: File; filename: string; doc: jsPDF }> {
@@ -328,14 +346,14 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
   }
 
   // 7. Bottom Section (Exact Sage positioning)
-  const bottomY = Math.max(ty + 14, 214);
+  const bottomY = Math.max(ty + 12, 194);
 
   // Left: Received by / Date / Signed
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
   ['Received by', 'Date', 'Signed'].forEach((lbl, idx) => {
-    const sy = bottomY + idx * 7;
+    const sy = bottomY + idx * 6.5;
     doc.text(lbl, margin, sy);
     doc.setDrawColor(100, 116, 139);
     doc.setLineWidth(0.25);
@@ -343,9 +361,9 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
   });
 
   // Left: Banking Details
-  const bankY = bottomY + 23;
+  const bankY = bottomY + 21;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.8);
+  doc.setFontSize(8.6);
   doc.text('Banking Details:', margin, bankY);
   doc.setDrawColor(15, 23, 42);
   doc.setLineWidth(0.3);
@@ -359,9 +377,9 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
     ['Swift Code:', bank.swift_code],
     ['Branch Code:', bank.branch_code],
   ];
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.3);
   bankRows.forEach(([k, v], idx) => {
-    const by = bankY + 5.5 + idx * 4.6;
+    const by = bankY + 5.2 + idx * 4.4;
     doc.setFont('helvetica', 'bold');
     doc.text(k, margin, by);
     doc.text(String(v || ''), margin + 32, by);
@@ -389,6 +407,26 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
   doc.setFontSize(10);
   doc.text(`Quotation Total ${cur}`, totX, totY + 19);
   doc.text(fmtMoney(grandTotal), pageW - margin, totY + 19, { align: 'right' });
+
+  // 8. Terms & Conditions Block (Validity, Payable in USD, E&OE)
+  const termsY = Math.min(bankY + 34, pageH - 36);
+  const termsLines = buildQuotationTerms(q);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.3);
+  doc.line(margin, termsY - 3, pageW - margin, termsY - 3);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text('Terms & Conditions:', margin, termsY + 0.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(51, 65, 85);
+  let curTermY = termsY + 4.5;
+  for (const tLine of termsLines) {
+    const wrapped = doc.splitTextToSize(tLine, contentW);
+    doc.text(wrapped, margin, curTermY);
+    curTermY += wrapped.length * 3.5 + 0.8;
+  }
 
   // Bottom subtle rule & footer (Exact Sage style)
   doc.setDrawColor(148, 163, 184);
@@ -465,6 +503,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
   const grandTotal = Number(quotation.total_amount || Math.max(0, totalIncl - discount));
   const lines = quotation.lines || [];
   const isDense = lines.length > 14;
+  const termsLines = buildQuotationTerms(quotation);
 
   const handleWhatsApp = () => {
     void shareQuotationPdfOnWhatsApp(quotation);
@@ -526,7 +565,9 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
     .totals-box { width: 100%; font-size: 11.5px; }
     .tot-row { display: flex; justify-content: space-between; padding: 2.5px 0; font-variant-numeric: tabular-nums; }
     .tot-grand { border-top: 1.5px solid #000; margin-top: 5px; padding-top: 6px; font-weight: 700; font-size: 12.5px; }
-    .footer-bar { margin-top: 18px; border-top: 1px solid #94a3b8; padding-top: 5px; display: flex; justify-content: space-between; font-size: 9.5px; color: #64748b; }
+    .terms-box { margin-top: 14px; border-top: 1px solid #cbd5e1; padding-top: 8px; font-size: 9.8px; color: #334155; line-height: 1.45; }
+    .terms-title { font-weight: 700; color: #0f172a; text-decoration: underline; margin-bottom: 3px; font-size: 10.2px; }
+    .footer-bar { margin-top: 12px; border-top: 1px solid #94a3b8; padding-top: 5px; display: flex; justify-content: space-between; font-size: 9.5px; color: #64748b; }
   </style>
 </head>
 <body>
@@ -625,6 +666,11 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
           <div class="tot-row"><span>Discount</span><span>${fmtMoney(discount)}</span></div>
           <div class="tot-row tot-grand"><span>Quotation Total ${esc(cur)}</span><span>${fmtMoney(grandTotal)}</span></div>
         </div>
+      </div>
+
+      <div class="terms-box">
+        <div class="terms-title">Terms &amp; Conditions:</div>
+        ${termsLines.map((t) => `<div>${esc(t)}</div>`).join('')}
       </div>
 
       <div class="footer-bar">
@@ -951,7 +997,15 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
               </div>
             </div>
 
-            <div className="mt-6 pt-2 border-t border-slate-300 flex justify-between text-[10px] text-slate-500">
+            {/* Terms & Conditions */}
+            <div className="mt-6 pt-3 border-t border-slate-200 text-[10.5px] leading-relaxed text-slate-700 space-y-0.5">
+              <p className="font-bold text-slate-900 underline mb-1">Terms &amp; Conditions:</p>
+              {termsLines.map((line, idx) => (
+                <p key={idx}>{line}</p>
+              ))}
+            </div>
+
+            <div className="mt-4 pt-2 border-t border-slate-300 flex justify-between text-[10px] text-slate-500">
               <span>PlantControl (Registered to HyperFeeds Animal Nutrition Pvt Ltd)</span>
               <span>{format(new Date(), 'dd/MM/yyyy HH:mm:ss')}</span>
             </div>
