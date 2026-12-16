@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
-import { Boxes, Search, RefreshCw, AlertTriangle, Package, Calendar, CheckCircle2, Loader2, Truck, UserRound, X, SlidersHorizontal, Radio, Activity, ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
+import { Boxes, Search, RefreshCw, AlertTriangle, Package, Calendar, CheckCircle2, Loader2, Truck, UserRound, X, SlidersHorizontal, Radio, Activity, ArrowUpRight, ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { transferSyncStatus } from '../lib/transferSyncStatus';
 import { incomingIstDate } from '../lib/incomingIstDate';
@@ -129,6 +129,15 @@ export default function ProductionWarehousePage() {
     'accountant',
     'production_receiver',
   ].includes(profile?.role || '');
+  const canAdminEditIstLine = ['admin', 'administrator', 'md', 'managing_director', 'finance'].includes(
+    String(profile?.role || '').toLowerCase()
+  );
+  const [editingTransferLine, setEditingTransferLine] = useState<PendingTransfer | null>(null);
+  const [editMaterialId, setEditMaterialId] = useState('');
+  const [editMaterialSearch, setEditMaterialSearch] = useState('');
+  const [editQuantity, setEditQuantity] = useState('');
+  const [editReason, setEditReason] = useState('');
+  const [savingTransferEdit, setSavingTransferEdit] = useState(false);
   const [transfers, setTransfers] = useState<TransferRow[]>([]);
   const [balances, setBalances] = useState<Record<string, number>>({});
   const [sageProductionBalances, setSageProductionBalances] = useState<Record<string, { quantity: number; syncedAt: string | null }>>({});
@@ -322,6 +331,52 @@ export default function ProductionWarehousePage() {
         refreshQueued.current = false;
         window.setTimeout(() => void fetchTransfers(true), 150);
       }
+    }
+  }
+
+  function openEditTransferLine(transfer: PendingTransfer) {
+    setEditingTransferLine(transfer);
+    setEditMaterialId(transfer.raw_material_id);
+    setEditMaterialSearch('');
+    setEditQuantity(String(transfer.quantity ?? ''));
+    setEditReason('');
+  }
+
+  async function handleSaveTransferLineEdit() {
+    if (!editingTransferLine) return;
+    const qtyNum = Number(editQuantity);
+    if (!editMaterialId) {
+      toast.error('Please select the correct raw material');
+      return;
+    }
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+      toast.error('Quantity must be greater than zero');
+      return;
+    }
+    setSavingTransferEdit(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user?.id) throw new Error('User not authenticated');
+
+      const { data, error } = await supabase.rpc('admin_edit_buffer_material_transfer', {
+        p_transfer_id: editingTransferLine.id,
+        p_new_raw_material_id: editMaterialId,
+        p_new_quantity: qtyNum,
+        p_edited_by: user.id,
+        p_reason: editReason.trim() || null,
+      });
+
+      if (error) throw error;
+      const result = data as any;
+      toast.success(
+        `Updated IST line to ${result?.new_name || 'material'} (${result?.new_code || ''}) · ${qtyNum.toLocaleString()} kg`
+      );
+      setEditingTransferLine(null);
+      await fetchTransfers(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not update IST transfer line');
+    } finally {
+      setSavingTransferEdit(false);
     }
   }
 
@@ -955,6 +1010,16 @@ export default function ProductionWarehousePage() {
                           <div className="flex shrink-0 items-center gap-2">
                             <span title={lineStage.detail} className={`inline-flex max-w-[118px] truncate border px-2 py-1 text-[10px] font-semibold ${lineStage.className}`}>{lineStage.label}</span>
                             <span className="whitespace-nowrap text-right font-mono text-xs font-bold text-slate-900">{Number(transfer.quantity).toLocaleString()} {transfer.unit}</span>
+                            {canAdminEditIstLine && transfer.status === 'in_buffer' && !sync && (
+                              <button
+                                type="button"
+                                onClick={() => openEditTransferLine(transfer)}
+                                className="inline-flex items-center gap-1 rounded border border-teal-300 bg-teal-50 px-2 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-600 hover:text-white transition-colors"
+                                title="Admin: change material or quantity before PD receipt"
+                              >
+                                <Pencil className="h-3 w-3" /> Edit
+                              </button>
+                            )}
                           </div>
                         </div>
                         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-2 text-xs text-slate-600">
@@ -970,6 +1035,139 @@ export default function ProductionWarehousePage() {
                 </div>
               </div>
             </section>
+          </div>
+        );
+      })()}
+
+      {editingTransferLine && (() => {
+        const q = editMaterialSearch.trim().toLowerCase();
+        const filteredMaterials = materialSettings
+          .filter((m) =>
+            !q ||
+            m.name.toLowerCase().includes(q) ||
+            m.code.toLowerCase().includes(q) ||
+            String(m.sage_code || '').toLowerCase().includes(q)
+          )
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const selectedMat = materialSettings.find((m) => m.id === editMaterialId);
+        return (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="edit-ist-line-title">
+            <div className="w-full max-w-lg overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-start justify-between border-b border-slate-200 bg-slate-950 px-5 py-4 text-white">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-teal-300">Admin IST Correction</p>
+                  <h2 id="edit-ist-line-title" className="mt-0.5 text-base font-bold">Edit Material / Quantity</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingTransferLine(null)}
+                  disabled={savingTransferEdit}
+                  className="text-slate-400 hover:text-white"
+                  aria-label="Close edit modal"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="space-y-4 p-5 text-xs">
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-amber-900">
+                  <p className="font-bold">
+                    Current line: {editingTransferLine.raw_materials?.name || 'Material'}{' '}
+                    <span className="font-mono">({editingTransferLine.raw_materials?.code})</span>
+                  </p>
+                  <p className="mt-0.5 font-mono text-[11px] text-amber-800">
+                    {editingTransferLine.transfer_number} · {Number(editingTransferLine.quantity).toLocaleString()} {editingTransferLine.unit} · Awaiting PD receipt
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Search &amp; Select Correct Raw Material *</label>
+                  <div className="relative mb-2">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={editMaterialSearch}
+                      onChange={(e) => setEditMaterialSearch(e.target.value)}
+                      placeholder="Type code or name (e.g. MCP0001, Mono Calcium...)"
+                      className="w-full rounded-lg border border-slate-300 pl-8 pr-3 py-2 text-xs outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                    />
+                  </div>
+                  <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
+                    {filteredMaterials.length === 0 ? (
+                      <p className="p-3 text-center text-slate-400">No matching raw materials</p>
+                    ) : (
+                      filteredMaterials.slice(0, 60).map((m) => {
+                        const isSelected = m.id === editMaterialId;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setEditMaterialId(m.id)}
+                            className={`flex w-full items-center justify-between px-3 py-2 text-left transition ${
+                              isSelected ? 'bg-teal-50 text-teal-900 font-bold' : 'hover:bg-slate-50 text-slate-700'
+                            }`}
+                          >
+                            <span className="truncate pr-2">{m.name}</span>
+                            <span className="shrink-0 font-mono text-[11px] text-teal-700">
+                              {m.sage_code || m.code}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                  {selectedMat && (
+                    <p className="mt-1.5 text-[11px] font-semibold text-teal-700">
+                      Selected: {selectedMat.name} ({selectedMat.sage_code || selectedMat.code})
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Quantity ({selectedMat?.unit || editingTransferLine.unit}) *</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0.0001"
+                      value={editQuantity}
+                      onChange={(e) => setEditQuantity(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs font-bold outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Reason for Correction</label>
+                    <input
+                      type="text"
+                      value={editReason}
+                      onChange={(e) => setEditReason(e.target.value)}
+                      placeholder="e.g. Wrong material picked (MCP not AMC)"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2.5 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
+                <button
+                  type="button"
+                  onClick={() => setEditingTransferLine(null)}
+                  disabled={savingTransferEdit}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveTransferLineEdit()}
+                  disabled={savingTransferEdit}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                >
+                  {savingTransferEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                  Save Correction
+                </button>
+              </div>
+            </div>
           </div>
         );
       })()}
