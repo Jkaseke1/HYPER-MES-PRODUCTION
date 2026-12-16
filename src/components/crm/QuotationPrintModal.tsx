@@ -449,22 +449,28 @@ export async function shareQuotationPdfOnWhatsApp(q: PrintableQuotation): Promis
   const { file, filename, doc } = await generateQuotationPdfFile(q);
   const shortNote = buildWhatsAppQuoteMessage(q);
 
-  // Mobile / native share sheet: share actual PDF directly into WhatsApp
-  try {
-    const nav = navigator as any;
-    if (typeof nav.share === 'function' && typeof nav.canShare === 'function' && nav.canShare({ files: [file] })) {
-      await nav.share({
-        title: `Hyperfeeds Quotation ${q.quote_number}`,
-        text: shortNote,
-        files: [file],
-      });
-      return;
+  const isMobileDevice =
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
+  // Mobile (iOS / Android): native share sheet lists WhatsApp and attaches the PDF directly
+  if (isMobileDevice) {
+    try {
+      const nav = navigator as any;
+      if (typeof nav.share === 'function' && typeof nav.canShare === 'function' && nav.canShare({ files: [file] })) {
+        await nav.share({
+          title: `Hyperfeeds Quotation ${q.quote_number}`,
+          text: shortNote,
+          files: [file],
+        });
+        return;
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
     }
-  } catch (err: any) {
-    if (err?.name === 'AbortError') return;
   }
 
-  // Desktop: save official PDF & open customer WhatsApp chat
+  // MacBook / Desktop: save official PDF to Downloads and open WhatsApp Desktop app directly
   doc.save(filename);
   const rawPhone = (q.customer_phone || '').replace(/[^\d]/g, '');
   const intl = rawPhone.startsWith('0')
@@ -472,11 +478,23 @@ export async function shareQuotationPdfOnWhatsApp(q: PrintableQuotation): Promis
     : rawPhone.startsWith('263')
       ? rawPhone
       : rawPhone;
-  const url = intl
-    ? `https://wa.me/${intl}?text=${encodeURIComponent(shortNote)}`
-    : `https://wa.me/?text=${encodeURIComponent(shortNote)}`;
-  window.open(url, '_blank', 'noopener');
-  toast.success(`PDF saved (${filename}) — attach it in the WhatsApp chat!`);
+
+  const params = new URLSearchParams();
+  if (intl) params.set('phone', intl);
+  params.set('text', shortNote);
+
+  // Trigger WhatsApp Desktop URI directly (avoids macOS Share Sheet & popup blockers)
+  const appUrl = `whatsapp://send?${params.toString()}`;
+  const link = document.createElement('a');
+  link.href = appUrl;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(() => link.remove(), 500);
+
+  toast.success(`PDF saved (${filename}) & opening WhatsApp Desktop — attach the PDF from Downloads!`, {
+    duration: 6000,
+  });
 }
 
 interface Props {
