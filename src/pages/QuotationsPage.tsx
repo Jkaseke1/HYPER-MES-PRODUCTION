@@ -1,8 +1,11 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Calendar,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Copy,
+  DollarSign,
   Eye,
   FileText,
   Landmark,
@@ -174,7 +177,7 @@ export default function QuotationsPage() {
   const [saving, setSaving] = useState(false);
 
   // Filters
-  const [tabFilter, setTabFilter] = useState<'all' | 'mine' | 'approved' | 'pending_credit_approval'>('all');
+  const [tabFilter, setTabFilter] = useState<'all' | 'mine' | 'approved' | 'converted' | 'pending_credit_approval'>('all');
   const [search, setSearch] = useState('');
 
   // Print Modal
@@ -946,7 +949,8 @@ export default function QuotationsPage() {
   const filteredQuotes = useMemo(() => {
     return quotations.filter((q) => {
       if (tabFilter === 'mine' && q.rep_id !== user?.id) return false;
-      if (tabFilter === 'approved' && q.status !== 'approved' && q.status !== 'converted') return false;
+      if (tabFilter === 'approved' && q.status !== 'approved') return false;
+      if (tabFilter === 'converted' && q.status !== 'converted') return false;
       if (tabFilter === 'pending_credit_approval' && q.status !== 'pending_credit_approval') return false;
       const s = search.trim().toLowerCase();
       if (!s) return true;
@@ -970,129 +974,194 @@ export default function QuotationsPage() {
       (q) => (q.quote_date || String(q.created_at || '').slice(0, 10)) === todayStr
     ).length;
     const pendingCount = quotations.filter((q) => q.status === 'pending_credit_approval').length;
+    const convertedCount = quotations.filter((q) => q.status === 'converted').length;
+    const approvedCount = quotations.filter((q) => q.status === 'approved').length;
     const myCount = quotations.filter((q) => q.rep_id === user?.id).length;
     const totalUsd = quotations
       .filter((q) => (q.currency || 'USD') === 'USD')
       .reduce((s, q) => s + Number(q.total_amount || 0), 0);
-    return { total: quotations.length, todayCount, pendingCount, myCount, totalUsd };
+    const totalZig = quotations
+      .filter((q) => (q.currency || 'USD') === 'ZiG')
+      .reduce((s, q) => s + Number(q.total_amount || 0), 0);
+    return { total: quotations.length, todayCount, pendingCount, convertedCount, approvedCount, myCount, totalUsd, totalZig };
   }, [quotations, user?.id]);
 
-  return (
-    <div className="space-y-4 p-1 sm:p-4 lg:p-6 max-w-[1600px] mx-auto">
-      {/* Executive Navy Hero */}
-      <section className="relative overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-[#0a1829] via-[#0d2137] to-[#0b2336] text-white shadow-xl shadow-slate-950/15">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-teal-500/10 blur-3xl" />
-        <div className="pointer-events-none absolute -left-16 bottom-0 h-44 w-44 rounded-full bg-[#f39200]/10 blur-3xl" />
+  const filteredUsdTotal = useMemo(
+    () =>
+      filteredQuotes
+        .filter((q) => (q.currency || 'USD') === 'USD')
+        .reduce((s, q) => s + Number(q.total_amount || 0), 0),
+    [filteredQuotes]
+  );
 
-        <div className="relative flex flex-wrap items-center justify-between gap-4 px-5 py-4 lg:px-6">
-          <div>
+  return (
+    <div className="space-y-5 p-1 sm:p-4 lg:p-6 max-w-[1600px] mx-auto">
+      {/* Clean Executive Header */}
+      <section className="relative overflow-hidden rounded-2xl border border-slate-800/80 bg-gradient-to-r from-[#0a1829] via-[#0e223a] to-[#0a1d30] text-white shadow-lg shadow-slate-950/10">
+        <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-teal-500/12 blur-3xl" />
+        <div className="pointer-events-none absolute -left-16 bottom-0 h-40 w-40 rounded-full bg-[#f39200]/10 blur-3xl" />
+
+        <div className="relative flex flex-wrap items-center justify-between gap-4 px-5 py-5 lg:px-6">
+          <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
-                Merchandiser &amp; Sales Desk
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-teal-300">
+                <FileText className="h-3.5 w-3.5" /> Merchandiser &amp; Sales Desk
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-teal-400/30 bg-teal-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
-                <ShieldCheck className="h-3 w-3" /> Official Hyperfeeds Quotation &amp; PDF
-              </span>
+              {sagePriceListOptions.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  Sage Live Prices · {sagePriceListOptions.length} lists
+                </span>
+              )}
             </div>
-            <h1 className="mt-1.5 text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+            <h1 className="text-2xl font-extrabold tracking-tight text-white">
               Customer Quotations
             </h1>
-            <p className="mt-0.5 max-w-2xl text-xs text-slate-300">
-              Raise official Hyperfeeds quotations for Feeds, Day-Old Chicks, Vet Meds &amp; Poultry Equipment — print/save PDF or send directly via WhatsApp.
+            <p className="max-w-xl text-xs text-slate-300/90">
+              Raise official Hyperfeeds quotations for Feeds, Day-Old Chicks, Vet Meds &amp; Equipment, share PDFs via WhatsApp, or convert to Dispatch in one click.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {sagePriceListOptions.length > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-xl border border-teal-400/30 bg-teal-500/15 px-3 py-2 text-[11px] font-bold text-teal-200">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Live Sage Prices ({sagePriceListOptions.length} lists)
-              </span>
-            )}
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => void loadData()}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-white/15 disabled:opacity-60"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
             <button
               type="button"
               onClick={openNewQuote}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-4 py-2 text-xs font-extrabold text-white shadow-md shadow-amber-950/30 hover:bg-[#d98100]"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-4 py-2.5 text-xs font-extrabold text-white shadow-md shadow-amber-950/30 transition hover:bg-[#dc8300]"
             >
               <Plus className="h-4 w-4" /> Raise Quotation
             </button>
           </div>
         </div>
-
-        <div className="relative grid grid-cols-2 lg:grid-cols-4 border-t border-white/10 bg-white/[0.03]">
-          <div className="px-5 py-3 border-r border-b lg:border-b-0 border-white/10">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Quotations</p>
-            <p className="mt-0.5 text-xl font-extrabold tabular-nums text-white">{stats.total}</p>
-          </div>
-          <div className="px-5 py-3 lg:border-r border-b lg:border-b-0 border-white/10">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Raised Today</p>
-            <p className="mt-0.5 text-xl font-extrabold tabular-nums text-teal-300">{stats.todayCount}</p>
-          </div>
-          <div className="px-5 py-3 border-r border-white/10">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pending Finance Review</p>
-            <p className="mt-0.5 text-xl font-extrabold tabular-nums text-amber-300">{stats.pendingCount}</p>
-          </div>
-          <div className="px-5 py-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Quoted Value (USD)</p>
-            <p className="mt-0.5 font-mono text-xl font-extrabold tabular-nums text-emerald-300">
-              ${stats.totalUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })}
-            </p>
-          </div>
-        </div>
       </section>
 
-      {/* Filter & Search Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
-          {[
-            { k: 'all', l: `All (${quotations.length})` },
-            { k: 'mine', l: `My Quotes (${stats.myCount})` },
-            { k: 'approved', l: 'Approved' },
-            { k: 'pending_credit_approval', l: `Finance Review (${stats.pendingCount})` },
-          ].map((t) => (
-            <button
-              key={t.k}
-              type="button"
-              onClick={() => setTabFilter(t.k as any)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
-                tabFilter === t.k ? 'bg-[#0a1829] text-white shadow-2xs' : 'text-slate-600 hover:bg-white'
-              }`}
-            >
-              {t.l}
-            </button>
-          ))}
+      {/* Clean Elevated KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Quotations</p>
+            <p className="mt-1 text-2xl font-black tabular-nums text-slate-900">{stats.total}</p>
+            <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+              {stats.convertedCount} converted to dispatch
+            </p>
+          </div>
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+            <FileText className="h-5 w-5" />
+          </div>
         </div>
 
-        <div className="relative w-full sm:w-72">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Raised Today</p>
+            <p className="mt-1 text-2xl font-black tabular-nums text-teal-700">{stats.todayCount}</p>
+            <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+              {format(new Date(), 'dd MMM yyyy')}
+            </p>
+          </div>
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-600">
+            <Calendar className="h-5 w-5" />
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Finance Review</p>
+            <p className={`mt-1 text-2xl font-black tabular-nums ${stats.pendingCount > 0 ? 'text-amber-600' : 'text-slate-900'}`}>
+              {stats.pendingCount}
+            </p>
+            <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+              {stats.pendingCount > 0 ? 'Awaiting credit approval' : 'All quotes cleared'}
+            </p>
+          </div>
+          <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${stats.pendingCount > 0 ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>
+            {stats.pendingCount > 0 ? <Clock className="h-5 w-5" /> : <CheckCircle2 className="h-5 w-5" />}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Quoted Value (USD)</p>
+            <p className="mt-1 font-mono text-2xl font-black tabular-nums text-emerald-700">
+              ${stats.totalUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+            <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+              {stats.totalZig > 0
+                ? `+ ZiG ${stats.totalZig.toLocaleString('en-US', { maximumFractionDigits: 0 })}`
+                : 'Active quotation pipeline'}
+            </p>
+          </div>
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+            <DollarSign className="h-5 w-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* Filter & Search Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2.5 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-1">
+          {[
+            { k: 'all', l: 'All', count: quotations.length },
+            { k: 'mine', l: 'My Quotes', count: stats.myCount },
+            { k: 'approved', l: 'Approved', count: stats.approvedCount },
+            { k: 'converted', l: 'Dispatched', count: stats.convertedCount },
+            { k: 'pending_credit_approval', l: 'Finance Review', count: stats.pendingCount },
+          ].map((t) => {
+            const active = tabFilter === t.k;
+            return (
+              <button
+                key={t.k}
+                type="button"
+                onClick={() => setTabFilter(t.k as any)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                  active
+                    ? 'bg-[#0a1829] text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <span>{t.l}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono font-bold ${
+                    active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {t.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="relative w-full sm:w-80">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search QTN#, customer, phone, SKU, rep..."
-            className="w-full rounded-xl border border-slate-300 bg-slate-50/70 pl-8 pr-3 py-1.5 text-xs font-medium outline-none focus:border-teal-600 focus:bg-white"
+            placeholder="Search HFQN#, customer, phone, SKU, rep..."
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/80 pl-9 pr-3 py-2 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/15"
           />
         </div>
       </div>
 
       {/* Quotations Table */}
       {loading && quotations.length === 0 ? (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {[0, 1, 2].map((n) => (
             <div key={n} className="h-16 animate-pulse rounded-2xl border border-slate-200 bg-white p-4" />
           ))}
         </div>
       ) : filteredQuotes.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
-          <FileText className="mx-auto h-10 w-10 text-slate-300" />
-          <p className="mt-3 text-sm font-extrabold text-slate-700">No quotations found</p>
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-14 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+            <FileText className="h-6 w-6" />
+          </div>
+          <p className="mt-3 text-sm font-extrabold text-slate-800">No quotations match this view</p>
           <p className="mt-1 text-xs text-slate-500">
             Click <strong>Raise Quotation</strong> to generate an official Hyperfeeds customer quote.
           </p>
@@ -1100,177 +1169,231 @@ export default function QuotationsPage() {
       ) : (
         <>
           {/* Desktop Executive Table */}
-          <div className="hidden lg:block overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[#0a1829] text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                  <th className="px-4 py-3">Quotation #</th>
-                  <th className="px-4 py-3">Customer &amp; Contact</th>
-                  <th className="px-4 py-3">Account</th>
-                  <th className="px-4 py-3">Items</th>
-                  <th className="px-4 py-3 text-right">Grand Total</th>
-                  <th className="px-4 py-3">Prepared By</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {filteredQuotes.map((q) => {
-                  const canEdit = isFinanceOrAdmin || q.rep_id === user?.id;
-                  return (
-                    <tr key={q.id} className="transition-colors hover:bg-slate-50/90">
-                      <td className="px-4 py-3 align-middle whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => setPrintQuote(q)}
-                          className="font-mono text-sm font-extrabold text-[#0a1829] hover:text-teal-700 hover:underline"
-                        >
-                          {q.quote_number}
-                        </button>
-                        <p className="mt-0.5 text-[11px] text-slate-400">
-                          {safeDateDisplay(q.quote_date || q.created_at)}
-                          {q.revision > 1 ? ` · Rev ${q.revision}` : ''}
-                        </p>
-                      </td>
-
-                      <td className="px-4 py-3 align-middle">
-                        <p className="font-bold text-slate-900">{q.customer_name}</p>
-                        {q.customer_phone && (
-                          <p className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-slate-500">
-                            <Phone className="h-3 w-3 text-slate-400" /> {q.customer_phone}
-                          </p>
-                        )}
-                      </td>
-
-                      <td className="px-4 py-3 align-middle whitespace-nowrap">
-                        <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700">
-                          {q.account_code || 'GRA0001'}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-3 align-middle">
-                        <button
-                          type="button"
-                          onClick={() => setPrintQuote(q)}
-                          className="text-left font-semibold text-slate-700 hover:text-teal-700"
-                        >
-                          {q.lines.length} {q.lines.length === 1 ? 'item' : 'items'}
-                          {q.lines[0] && (
-                            <span className="block text-[11px] font-normal text-slate-400 truncate max-w-[210px]">
-                              {q.lines.map((l) => l.item_code).join(', ')}
-                            </span>
-                          )}
-                        </button>
-                      </td>
-
-                      <td className="px-4 py-3 align-middle text-right whitespace-nowrap">
-                        <span className="font-mono text-sm font-extrabold text-teal-700">
-                          {fmtCurrency(q.total_amount, q.currency || 'USD')}
-                        </span>
-                        {q.discount_pct > 0 && (
-                          <span className="block font-mono text-[10px] text-amber-700">-{q.discount_pct}% disc</span>
-                        )}
-                      </td>
-
-                      <td className="px-4 py-3 align-middle whitespace-nowrap text-slate-600 font-medium">
-                        {q.rep_name || 'Merchandiser'}
-                      </td>
-
-                      <td className="px-4 py-3 align-middle whitespace-nowrap">
-                        {q.status === 'pending_credit_approval' ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-800">
-                            Finance Review
-                          </span>
-                        ) : q.status === 'converted' ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-extrabold text-indigo-700">
-                            <Truck className="h-3 w-3" /> Converted
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700">
-                            Approved
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="px-4 py-3 align-middle text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          {q.status === 'pending_credit_approval' && isFinanceOrAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => void handleFinanceApprove(q)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-sky-700"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" /> Approve
-                            </button>
-                          )}
-
-                          {q.status === 'approved' && (
-                            <button
-                              type="button"
-                              disabled={convertingQuoteId === q.id}
-                              onClick={() => void handleConvertToDispatch(q)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-teal-700 disabled:opacity-60"
-                              title="1-Click Convert Approved Quotation to Dispatch Order"
-                            >
-                              <Truck className="h-3.5 w-3.5" /> {convertingQuoteId === q.id ? '...' : 'To Dispatch'}
-                            </button>
-                          )}
-
+          <div className="hidden lg:block overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/90 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                    <th className="px-5 py-3.5">Reference</th>
+                    <th className="px-4 py-3.5">Customer &amp; Account</th>
+                    <th className="px-4 py-3.5">Line Items</th>
+                    <th className="px-4 py-3.5 text-right pr-7">Grand Total</th>
+                    <th className="px-4 py-3.5">Prepared By</th>
+                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-5 py-3.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {filteredQuotes.map((q) => {
+                    const canEdit = isFinanceOrAdmin || q.rep_id === user?.id;
+                    const repInitials = (q.rep_name || 'M')
+                      .split(/\s+/)
+                      .map((p) => p[0])
+                      .join('')
+                      .slice(0, 2)
+                      .toUpperCase();
+                    return (
+                      <tr key={q.id} className="group transition-colors hover:bg-slate-50/80">
+                        <td className="px-5 py-3.5 align-middle whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => setPrintQuote(q)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#0a1829] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#132942]"
-                            title="Preview & Print Official Hyperfeeds Quotation"
+                            className="font-mono text-[13px] font-extrabold tracking-tight text-[#0a1829] transition hover:text-teal-700 hover:underline"
                           >
-                            <Printer className="h-3.5 w-3.5 text-amber-400" /> Print / PDF
+                            {q.quote_number}
                           </button>
+                          <p className="mt-0.5 text-[11px] font-medium text-slate-400">
+                            {safeDateDisplay(q.quote_date || q.created_at)}
+                            {q.revision > 1 && (
+                              <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-bold text-slate-500">
+                                Rev {q.revision}
+                              </span>
+                            )}
+                          </p>
+                        </td>
 
+                        <td className="px-4 py-3.5 align-middle">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-900 truncate max-w-[200px]">
+                              {q.customer_name}
+                            </span>
+                            <span className="shrink-0 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                              {q.account_code || 'GRA0001'}
+                            </span>
+                          </div>
+                          {q.customer_phone ? (
+                            <p className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-slate-500">
+                              <Phone className="h-3 w-3 text-slate-400" /> {q.customer_phone}
+                            </p>
+                          ) : (
+                            <p className="mt-0.5 text-[11px] text-slate-400">No phone captured</p>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-3.5 align-middle">
                           <button
                             type="button"
-                            onClick={() => handleShareWhatsApp(q)}
-                            className="inline-flex items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100"
-                            title="Send on WhatsApp"
+                            onClick={() => setPrintQuote(q)}
+                            className="text-left group/items"
                           >
-                            <MessageSquare className="h-3.5 w-3.5" />
+                            <span className="font-bold text-slate-700 group-hover/items:text-teal-700">
+                              {q.lines.length} {q.lines.length === 1 ? 'item' : 'items'}
+                            </span>
+                            {q.lines.length > 0 && (
+                              <div className="mt-1 flex flex-wrap items-center gap-1 max-w-[210px]">
+                                {q.lines.slice(0, 3).map((l, idx) => (
+                                  <span
+                                    key={`${q.id}-sku-${idx}`}
+                                    className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600"
+                                  >
+                                    {l.item_code}
+                                  </span>
+                                ))}
+                                {q.lines.length > 3 && (
+                                  <span className="text-[10px] font-bold text-slate-400">
+                                    +{q.lines.length - 3}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </button>
+                        </td>
 
-                          {canEdit && (
+                        <td className="px-4 py-3.5 align-middle text-right pr-7 whitespace-nowrap">
+                          <span className="font-mono text-sm font-black tabular-nums text-slate-900">
+                            {fmtCurrency(q.total_amount, q.currency || 'USD')}
+                          </span>
+                          {q.discount_pct > 0 && (
+                            <span className="block font-mono text-[10px] font-semibold text-amber-600">
+                              -{q.discount_pct}% discount
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[10px] font-extrabold text-slate-600">
+                              {repInitials}
+                            </span>
+                            <span className="font-semibold text-slate-700">{q.rep_name || 'Merchandiser'}</span>
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                          {q.status === 'pending_credit_approval' ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+                              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                              Finance Review
+                            </span>
+                          ) : q.status === 'converted' ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700">
+                              <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+                              Dispatched
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                              Approved
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="px-5 py-3.5 align-middle text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {q.status === 'pending_credit_approval' && isFinanceOrAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => void handleFinanceApprove(q)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-sky-700"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                              </button>
+                            )}
+
+                            {q.status === 'approved' && (
+                              <button
+                                type="button"
+                                disabled={convertingQuoteId === q.id}
+                                onClick={() => void handleConvertToDispatch(q)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-[11px] font-bold text-teal-800 transition hover:bg-teal-600 hover:text-white hover:border-teal-600 disabled:opacity-60"
+                                title="Convert Approved Quotation to Dispatch Order"
+                              >
+                                <Truck className="h-3.5 w-3.5" /> {convertingQuoteId === q.id ? '...' : 'Dispatch'}
+                              </button>
+                            )}
+
                             <button
                               type="button"
-                              onClick={() => openEditOrDuplicate(q, false)}
-                              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
-                              title="Edit quotation"
+                              onClick={() => setPrintQuote(q)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a1829] px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-[#162d47]"
+                              title="Preview & Print Official Hyperfeeds Quotation"
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              <Printer className="h-3.5 w-3.5 text-amber-400" /> Print / PDF
                             </button>
-                          )}
 
-                          <button
-                            type="button"
-                            onClick={() => openEditOrDuplicate(q, true)}
-                            className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
-                            title="Duplicate quotation"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                          </button>
+                            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => handleShareWhatsApp(q)}
+                                className="p-1.5 text-emerald-600 transition hover:bg-emerald-50"
+                                title="Send PDF on WhatsApp"
+                              >
+                                <MessageSquare className="h-3.5 w-3.5" />
+                              </button>
 
-                          {isAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => void handleAdminDelete(q)}
-                              className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50/70 p-1.5 text-rose-600 hover:bg-rose-100"
-                              title="Delete quotation (Admin only)"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditOrDuplicate(q, false)}
+                                  className="p-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                                  title="Edit quotation"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => openEditOrDuplicate(q, true)}
+                                className="p-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                                title="Duplicate quotation"
+                              >
+                                <Copy className="h-3.5 w-3.5" />
+                              </button>
+
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleAdminDelete(q)}
+                                  className="p-1.5 text-rose-500 transition hover:bg-rose-50 hover:text-rose-700"
+                                  title="Delete quotation (Admin only)"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Table Summary Footer */}
+            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/70 px-5 py-2.5 text-[11px] font-semibold text-slate-500">
+              <span>
+                Showing <strong className="text-slate-800">{filteredQuotes.length}</strong> of{' '}
+                <strong className="text-slate-800">{quotations.length}</strong> quotations
+              </span>
+              <span className="font-mono">
+                Filtered USD Total:{' '}
+                <strong className="text-slate-900">
+                  ${filteredUsdTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </strong>
+              </span>
+            </div>
           </div>
 
           {/* Mobile Cards for Field Merchandisers */}

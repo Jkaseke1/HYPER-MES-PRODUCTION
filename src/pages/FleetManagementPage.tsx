@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import Modal from '../components/ui/Modal';
 import StatCard from '../components/ui/StatCard';
 import type { FleetVehicle, FleetAllocation, FleetMaintenanceRecord, FleetBreakdown, FleetHiredTruck } from '../types/database';
+import HyperfeedsFleetIntelligence, { type LiveDispatchSummary } from '../components/fleet/HyperfeedsFleetIntelligence';
 
 /* ── Fallback Initial Fleet Vehicles Data ── */
 const INITIAL_VEHICLES: FleetVehicle[] = [
@@ -215,7 +216,7 @@ const INITIAL_BREAKDOWNS: FleetBreakdown[] = [
 
 export default function FleetManagementPage() {
   const { profile } = useAuth();
-  const [activeTab, setActiveTab] = useState<'vehicles' | 'allocations' | 'maintenance' | 'breakdowns' | 'hired'>('vehicles');
+  const [activeTab, setActiveTab] = useState<'vehicles' | 'allocations' | 'fuel' | 'compliance' | 'maintenance' | 'breakdowns' | 'hired'>('vehicles');
   const [loading, setLoading] = useState(false);
 
   // Core Datasets
@@ -224,6 +225,8 @@ export default function FleetManagementPage() {
   const [allocations, setAllocations] = useState<FleetAllocation[]>([]);
   const [maintenanceRecords, setMaintenanceRecords] = useState<FleetMaintenanceRecord[]>([]);
   const [breakdowns, setBreakdowns] = useState<FleetBreakdown[]>([]);
+  const [liveDispatches, setLiveDispatches] = useState<LiveDispatchSummary[]>([]);
+  const [inboundTransporters, setInboundTransporters] = useState<any[]>([]);
 
   // Search & Filter
   const [search, setSearch] = useState('');
@@ -295,17 +298,39 @@ export default function FleetManagementPage() {
   async function fetchFleetData() {
     setLoading(true);
     try {
-      const [vRes, aRes, mRes, bRes] = await Promise.all([
+      const [vRes, aRes, mRes, bRes, dRes, tRes] = await Promise.all([
         supabase.from('fleet_vehicles').select('*').order('registration_number'),
         supabase.from('fleet_allocations').select('*, vehicles:fleet_vehicles(registration_number, make_model)').order('created_at', { ascending: false }),
         supabase.from('fleet_maintenance').select('*, vehicles:fleet_vehicles(registration_number, make_model)').order('created_at', { ascending: false }),
         supabase.from('fleet_breakdowns').select('*, vehicles:fleet_vehicles!fleet_breakdowns_vehicle_id_fkey(registration_number, make_model)').order('created_at', { ascending: false }),
+        supabase
+          .from('dispatch_orders')
+          .select('id, dispatch_number, dispatch_date, vehicle_number, driver_name, customer_name, total_weight, status, is_hired_truck, branches(name)')
+          .order('dispatch_date', { ascending: false })
+          .limit(100),
+        supabase.from('inbound_transporters').select('*').order('name'),
       ]);
 
       if (vRes.data && vRes.data.length > 0) setVehicles(vRes.data);
       if (aRes.data && aRes.data.length > 0) setAllocations(aRes.data);
       if (mRes.data && mRes.data.length > 0) setMaintenanceRecords(mRes.data);
       if (bRes.data && bRes.data.length > 0) setBreakdowns(bRes.data);
+      if (dRes.data) {
+        setLiveDispatches(
+          dRes.data.map((d: any) => ({
+            id: d.id,
+            dispatch_number: d.dispatch_number || '—',
+            dispatch_date: d.dispatch_date || '',
+            vehicle_number: d.vehicle_number || 'Unassigned',
+            driver_name: d.driver_name || '—',
+            destination: d.branches?.name || d.customer_name || 'Direct Customer',
+            total_weight: Number(d.total_weight || 0),
+            status: d.status || 'pending',
+            is_hired_truck: Boolean(d.is_hired_truck),
+          })),
+        );
+      }
+      if (tRes.data) setInboundTransporters(tRes.data);
     } catch (err) {
       console.warn('Using local fleet state:', err);
     } finally {
@@ -548,10 +573,12 @@ export default function FleetManagementPage() {
         <div className="flex items-center gap-1 overflow-x-auto scrollbar-thin">
           {[
             { key: 'vehicles', label: 'Fleet Register', icon: Truck, count: totalVehiclesCount },
-            { key: 'allocations', label: 'Truck Allocations & Trips', icon: ArrowRightLeft, count: allocations.length },
+            { key: 'allocations', label: 'Truck Allocations & Trips', icon: ArrowRightLeft, count: allocations.length + liveDispatches.length },
+            { key: 'fuel', label: 'Fuel & Cost Analytics', icon: Fuel, count: vehicles.filter(v => v.ownership === 'owned').length },
+            { key: 'compliance', label: 'Compliance & Pre-Trip', icon: ShieldCheck, count: totalVehiclesCount },
             { key: 'maintenance', label: 'Service & Repairs', icon: Wrench, count: maintenanceRecords.length },
             { key: 'breakdowns', label: 'Breakdown Emergency', icon: AlertTriangle, count: breakdowns.length },
-            { key: 'hired', label: 'Subcontracted Transporters', icon: Building, count: vehicles.filter(v => v.ownership === 'hired').length },
+            { key: 'hired', label: 'Subcontracted Transporters', icon: Building, count: vehicles.filter(v => v.ownership === 'hired').length + inboundTransporters.length },
           ].map(tab => (
             <button
               key={tab.key}
@@ -644,58 +671,179 @@ export default function FleetManagementPage() {
               </div>
             ))}
           </div>
+
+          {inboundTransporters.length > 0 && (
+            <div className="pt-4 border-t border-slate-200 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-black text-slate-900">Registered Inbound &amp; 3rd-Party Hauliers (Weighbridge &amp; Receiving)</h4>
+                  <p className="text-xs text-slate-500">Approved transporters delivering raw materials into Derbyshire.</p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-mono font-bold">
+                  {inboundTransporters.length} Companies
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {inboundTransporters.map((tp: any) => (
+                  <div key={tp.id} className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/70 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 text-xs">{tp.name || tp.company_name || 'Transporter'}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                        {tp.is_active === false ? 'Inactive' : 'Approved'}
+                      </span>
+                    </div>
+                    {tp.contact_person && <p className="text-[11px] text-slate-600">Contact: {tp.contact_person}</p>}
+                    {tp.phone && <p className="text-[11px] font-mono text-slate-500">{tp.phone}</p>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* ── TAB 2: Truck Allocations & Trips ── */}
       {activeTab === 'allocations' && (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="bg-slate-900 text-white px-5 py-4 flex justify-between items-center">
-            <span className="font-bold text-xs uppercase tracking-wider text-teal-400">Active & Historical Fleet Allocations</span>
-            <span className="text-xs font-mono font-bold">{allocations.length} Trips Registered</span>
+        <div className="space-y-5">
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+            <div className="bg-slate-900 text-white px-5 py-4 flex justify-between items-center">
+              <span className="font-bold text-xs uppercase tracking-wider text-teal-400">Active & Historical Fleet Allocations</span>
+              <span className="text-xs font-mono font-bold">{allocations.length} Manual Allocations</span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-100 text-slate-700 font-bold uppercase border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3 text-left">Alloc #</th>
+                    <th className="px-4 py-3 text-left">Truck & Driver</th>
+                    <th className="px-4 py-3 text-left">Destination</th>
+                    <th className="px-4 py-3 text-right">Tonnage</th>
+                    <th className="px-4 py-3 text-right">Fuel Issued</th>
+                    <th className="px-4 py-3 text-center">Dispatch Time</th>
+                    <th className="px-4 py-3 text-center">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 font-medium">
+                  {allocations.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-6 text-center text-slate-400">
+                        No manual truck allocations yet. Use &ldquo;Allocate Truck / Trip&rdquo; above or view live PlantControl Dispatch Orders below.
+                      </td>
+                    </tr>
+                  ) : (
+                    allocations.map(alloc => (
+                      <tr key={alloc.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3 font-mono font-bold text-teal-800">{alloc.allocation_number}</td>
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-slate-900">{alloc.vehicles?.registration_number || 'Truck'}</div>
+                          <div className="text-xs text-slate-500">{alloc.driver_name}</div>
+                        </td>
+                        <td className="px-4 py-3 text-slate-800 font-bold">{alloc.destination}</td>
+                        <td className="px-4 py-3 text-right font-mono font-bold">{alloc.planned_tonnage} T</td>
+                        <td className="px-4 py-3 text-right font-mono text-emerald-700 font-bold">
+                          {alloc.fuel_issued_liters ? `${alloc.fuel_issued_liters} L ($${alloc.fuel_cost_usd})` : '—'}
+                        </td>
+                        <td className="px-4 py-3 text-center text-slate-600">{alloc.dispatch_time}</td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
+                            alloc.status === 'in_transit' ? 'bg-blue-100 text-blue-800' :
+                            alloc.status === 'returned' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'
+                          }`}>
+                            {alloc.status.replace('_', ' ')}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-slate-100 text-slate-700 font-bold uppercase border-b border-slate-200">
-                <tr>
-                  <th className="px-4 py-3 text-left">Alloc #</th>
-                  <th className="px-4 py-3 text-left">Truck & Driver</th>
-                  <th className="px-4 py-3 text-left">Destination</th>
-                  <th className="px-4 py-3 text-right">Tonnage</th>
-                  <th className="px-4 py-3 text-right">Fuel Issued</th>
-                  <th className="px-4 py-3 text-center">Dispatch Time</th>
-                  <th className="px-4 py-3 text-center">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 font-medium">
-                {allocations.map(alloc => (
-                  <tr key={alloc.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono font-bold text-teal-800">{alloc.allocation_number}</td>
-                    <td className="px-4 py-3">
-                      <div className="font-bold text-slate-900">{alloc.vehicles?.registration_number || 'Truck'}</div>
-                      <div className="text-xs text-slate-500">{alloc.driver_name}</div>
-                    </td>
-                    <td className="px-4 py-3 text-slate-800 font-bold">{alloc.destination}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold">{alloc.planned_tonnage} T</td>
-                    <td className="px-4 py-3 text-right font-mono text-emerald-700 font-bold">
-                      {alloc.fuel_issued_liters ? `${alloc.fuel_issued_liters} L ($${alloc.fuel_cost_usd})` : '—'}
-                    </td>
-                    <td className="px-4 py-3 text-center text-slate-600">{alloc.dispatch_time}</td>
-                    <td className="px-4 py-3 text-center">
-                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
-                        alloc.status === 'in_transit' ? 'bg-blue-100 text-blue-800' :
-                        alloc.status === 'returned' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'
-                      }`}>
-                        {alloc.status.replace('_', ' ')}
-                      </span>
-                    </td>
+          {/* Live Outbound Dispatch Trips from PlantControl Dispatch Orders */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+            <div className="bg-teal-950 text-white px-5 py-3.5 flex justify-between items-center">
+              <span className="font-bold text-xs uppercase tracking-wider text-teal-300">
+                Live Outbound Dispatch Trips (Synced from Dispatch Orders)
+              </span>
+              <span className="text-xs font-mono font-bold">{liveDispatches.length} D-Notes</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 font-bold uppercase border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-2.5 text-left">Dispatch #</th>
+                    <th className="px-4 py-2.5 text-left">Date</th>
+                    <th className="px-4 py-2.5 text-left">Truck / Driver</th>
+                    <th className="px-4 py-2.5 text-left">Branch / Destination</th>
+                    <th className="px-4 py-2.5 text-left">Fleet Type</th>
+                    <th className="px-4 py-2.5 text-right">Load (MT)</th>
+                    <th className="px-4 py-2.5 text-center">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-medium">
+                  {liveDispatches.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-6 text-center text-slate-400">
+                        No dispatch trips recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    liveDispatches.map(d => (
+                      <tr key={d.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5 font-mono font-bold text-teal-800">{d.dispatch_number}</td>
+                        <td className="px-4 py-2.5 font-mono text-slate-600">{d.dispatch_date ? d.dispatch_date.slice(0, 10) : '—'}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-bold font-mono text-slate-900">{d.vehicle_number}</div>
+                          <div className="text-[11px] text-slate-500">{d.driver_name}</div>
+                        </td>
+                        <td className="px-4 py-2.5 font-semibold text-slate-800">{d.destination}</td>
+                        <td className="px-4 py-2.5">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            d.is_hired_truck ? 'bg-amber-100 text-amber-800' : 'bg-teal-100 text-teal-800'
+                          }`}>
+                            {d.is_hired_truck ? 'Hired Haulier' : 'Hyperfeeds Own'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">
+                          {(d.total_weight / 1000).toFixed(2)} MT
+                        </td>
+                        <td className="px-4 py-2.5 text-center">
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 text-slate-700">
+                            {d.status.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
+      )}
+
+      {/* ── TAB 2B: Fuel & Cost Analytics ── */}
+      {activeTab === 'fuel' && (
+        <HyperfeedsFleetIntelligence
+          mode="fuel"
+          vehicles={vehicles}
+          maintenanceRecords={maintenanceRecords}
+          liveDispatches={liveDispatches}
+          userId={profile?.id}
+        />
+      )}
+
+      {/* ── TAB 2C: Compliance & Pre-Trip Safety ── */}
+      {activeTab === 'compliance' && (
+        <HyperfeedsFleetIntelligence
+          mode="compliance"
+          vehicles={vehicles}
+          maintenanceRecords={maintenanceRecords}
+          liveDispatches={liveDispatches}
+          userId={profile?.id}
+        />
       )}
 
       {/* ── TAB 3: Service & Maintenance ── */}
@@ -791,6 +939,34 @@ export default function FleetManagementPage() {
               </div>
             ))}
           </div>
+
+          {inboundTransporters.length > 0 && (
+            <div className="pt-4 border-t border-slate-200 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-black text-slate-900">Registered Inbound &amp; 3rd-Party Hauliers (Weighbridge &amp; Receiving)</h4>
+                  <p className="text-xs text-slate-500">Approved transporters delivering raw materials into Derbyshire.</p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-mono font-bold">
+                  {inboundTransporters.length} Companies
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {inboundTransporters.map((tp: any) => (
+                  <div key={tp.id} className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/70 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 text-xs">{tp.name || tp.company_name || 'Transporter'}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                        {tp.is_active === false ? 'Inactive' : 'Approved'}
+                      </span>
+                    </div>
+                    {tp.contact_person && <p className="text-[11px] text-slate-600">Contact: {tp.contact_person}</p>}
+                    {tp.phone && <p className="text-[11px] font-mono text-slate-500">{tp.phone}</p>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -837,6 +1013,34 @@ export default function FleetManagementPage() {
               </div>
             ))}
           </div>
+
+          {inboundTransporters.length > 0 && (
+            <div className="pt-4 border-t border-slate-200 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-black text-slate-900">Registered Inbound &amp; 3rd-Party Hauliers (Weighbridge &amp; Receiving)</h4>
+                  <p className="text-xs text-slate-500">Approved transporters delivering raw materials into Derbyshire.</p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-mono font-bold">
+                  {inboundTransporters.length} Companies
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {inboundTransporters.map((tp: any) => (
+                  <div key={tp.id} className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/70 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 text-xs">{tp.name || tp.company_name || 'Transporter'}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                        {tp.is_active === false ? 'Inactive' : 'Approved'}
+                      </span>
+                    </div>
+                    {tp.contact_person && <p className="text-[11px] text-slate-600">Contact: {tp.contact_person}</p>}
+                    {tp.phone && <p className="text-[11px] font-mono text-slate-500">{tp.phone}</p>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
