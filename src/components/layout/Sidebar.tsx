@@ -101,6 +101,7 @@ const navGroups: NavGroup[] = [
       { to: '/branch-ordering', icon: ClipboardList, label: 'Branch Ordering' },
       { to: '/dispatch', icon: Truck, label: 'Dispatch Orders' },
       { to: '/fleet', icon: Truck, label: 'Fleet & Transport' },
+      { to: '/reports/logistics-stock-movement', icon: BarChart3Icon, label: 'Stock Movement (Date/Batch)' },
     ],
   },
   {

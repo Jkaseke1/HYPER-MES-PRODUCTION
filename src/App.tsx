@@ -76,6 +76,7 @@ const QuotationsPage = lazy(() => import('./pages/QuotationsPage'));
 const IntakeMovementReportPage = lazy(() => import('./pages/IntakeMovementReportPage'));
 const BulkRMPositionReportPage = lazy(() => import('./pages/BulkRMPositionReportPage'));
 const StockMovementDRSPage = lazy(() => import('./pages/StockMovementDRSPage'));
+const LogisticsStockMovementPage = lazy(() => import('./pages/LogisticsStockMovementPage'));
 import { canAccessPath, defaultPathForRole } from './lib/roleAccess';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -177,6 +178,7 @@ export default function App() {
               <Route path="reports/intake-movement" element={<IntakeMovementReportPage />} />
               <Route path="reports/bulk-rm-position" element={<BulkRMPositionReportPage />} />
               <Route path="reports/stock-movement-drs" element={<StockMovementDRSPage />} />
+              <Route path="reports/logistics-stock-movement" element={<LogisticsStockMovementPage />} />
               <Route path="rm-stock-dashboard" element={<RMStockDashboardPage />} />
               <Route path="rm-receipts-matrix" element={<RMReceiptsMatrixPage />} />
               <Route path="rm-issues-matrix" element={<RMIssuesMatrixPage />} />
