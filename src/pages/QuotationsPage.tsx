@@ -642,7 +642,7 @@ export default function QuotationsPage() {
     setConvertingQuoteId(q.id);
     try {
       const todayStr = new Date().toISOString().slice(0, 10);
-      const dispatchNumber = `DN-${q.quote_number.replace(/^QTN-/i, '')}`;
+      const dispatchNumber = `DN-${q.quote_number.replace(/^(HFQN|QTN-)/i, '')}`;
       // Estimate weight from feed lines (default 50kg bag if formulation_id present)
       const feedLines = (q.lines || []).filter((l) => Boolean(l.formulation_id));
       const totalWeightKg = feedLines.reduce((sum, l) => {
@@ -719,12 +719,13 @@ export default function QuotationsPage() {
   };
 
   const nextQuotationNumber = () => {
-    const year = new Date().getFullYear();
-    const prefix = `QTN-${year}-`;
+    const yy = String(new Date().getFullYear()).slice(-2);
+    const prefix = `HFQN${yy}`;
     let maxSeq = 0;
     for (const q of quotations) {
-      if (q.quote_number.startsWith(prefix)) {
-        const n = parseInt(q.quote_number.slice(prefix.length), 10);
+      const code = String(q.quote_number || '').trim().toUpperCase();
+      if (code.startsWith(prefix)) {
+        const n = parseInt(code.slice(prefix.length), 10);
         if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
       }
     }
