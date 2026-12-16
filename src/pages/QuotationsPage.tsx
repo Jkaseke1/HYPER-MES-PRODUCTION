@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -17,12 +17,15 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  Truck,
+  Upload,
   UserRound,
   Users,
   X,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
+import * as XLSX from 'xlsx';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import QuotationPrintModal, {
@@ -196,6 +199,9 @@ export default function QuotationsPage() {
   const [quoteDate, setQuoteDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [validUntil, setValidUntil] = useState(() => new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
   const [currency, setCurrency] = useState<'USD' | 'ZiG'>('USD');
+  const [usdToZigRate, setUsdToZigRate] = useState<number>(27.0);
+  const [convertingQuoteId, setConvertingQuoteId] = useState<string | null>(null);
+  const priceFileInputRef = useRef<HTMLInputElement | null>(null);
   const [orderRef, setOrderRef] = useState('');
   const [deliveryNoteRef, setDeliveryNoteRef] = useState('');
   const [invoiceRef, setInvoiceRef] = useState('');
@@ -220,7 +226,7 @@ export default function QuotationsPage() {
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [qRes, fRes, cRes] = await Promise.all([
+      const [qRes, fRes, cRes, fxRes, sageFgRes] = await Promise.all([
         supabase.from('crm_quotations').select('*').order('created_at', { ascending: false }).limit(400),
         supabase.from('formulations').select('id, code, name, sage_code').neq('status', 'archived').order('name'),
         supabase
@@ -228,7 +234,32 @@ export default function QuotationsPage() {
           .select('id, legal_name, trading_name, sage_customer_code, primary_phone, account_balance, credit_limit, on_hold')
           .order('legal_name')
           .limit(2000),
+        supabase
+          .from('usd_zig_rate_history')
+          .select('rate')
+          .order('effective_date', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from('sage_stock_balances')
+          .select('sage_code, average_unit_cost')
+          .eq('warehouse_id', 17),
       ]);
+
+      if (!fxRes.error && fxRes.data && Number((fxRes.data as any).rate) > 0) {
+        setUsdToZigRate(Number((fxRes.data as any).rate));
+      }
+
+      const sageRefPrices: Record<string, number> = {};
+      if (!sageFgRes.error && Array.isArray(sageFgRes.data)) {
+        for (const row of sageFgRes.data as any[]) {
+          const code = String(row.sage_code || '').trim().toUpperCase();
+          const cost = Number(row.average_unit_cost || 0);
+          if (code && cost > 0) {
+            sageRefPrices[code] = Math.round(cost * 100) / 100;
+          }
+        }
+      }
 
       const custList = ((cRes.data || []) as CrmCustomerRow[]);
       setCustomers(custList);
@@ -299,8 +330,8 @@ export default function QuotationsPage() {
           };
         });
         setQuotations(normalized);
-        if (Object.keys(recentPrices).length > 0) {
-          setPriceMemory((prev) => ({ ...SEED_PRICES, ...recentPrices, ...prev }));
+        if (Object.keys(recentPrices).length > 0 || Object.keys(sageRefPrices).length > 0) {
+          setPriceMemory((prev) => ({ ...sageRefPrices, ...SEED_PRICES, ...recentPrices, ...prev }));
         }
       }
     } catch (err: any) {
@@ -472,7 +503,13 @@ export default function QuotationsPage() {
   };
 
   const applyCatalogItemToRow = (rowKey: string, item: CatalogItem) => {
-    const remembered = priceMemory[item.item_code.toUpperCase()] ?? item.default_price;
+    const baseUsd = priceMemory[item.item_code.toUpperCase()] ?? item.default_price;
+    const resolvedPrice =
+      baseUsd !== undefined
+        ? currency === 'ZiG'
+          ? Math.round(baseUsd * usdToZigRate * 100) / 100
+          : baseUsd
+        : undefined;
     setDraftLines((prev) =>
       prev.map((row) =>
         row.rowKey !== rowKey
@@ -483,12 +520,153 @@ export default function QuotationsPage() {
               item_code: item.item_code,
               description: item.description,
               unit: item.unit,
-              unit_price_raw: row.unit_price_raw || (remembered !== undefined ? String(remembered) : ''),
+              unit_price_raw: row.unit_price_raw || (resolvedPrice !== undefined ? String(resolvedPrice) : ''),
             }
       )
     );
     setOpenCatalogRowKey(null);
     setCatalogQuery('');
+  };
+
+  const handleCurrencySwitch = (nextCur: 'USD' | 'ZiG') => {
+    if (nextCur === currency) return;
+    const rate = usdToZigRate > 0 ? usdToZigRate : 27;
+    const factor = nextCur === 'ZiG' ? rate : 1 / rate;
+    setDraftLines((prev) =>
+      prev.map((row) => {
+        const currentPrice = parseFloat(row.unit_price_raw);
+        if (!Number.isFinite(currentPrice) || currentPrice <= 0) return row;
+        return {
+          ...row,
+          unit_price_raw: String(Math.round(currentPrice * factor * 100) / 100),
+        };
+      })
+    );
+    setCurrency(nextCur);
+  };
+
+  const handleImportPriceList = async (file: File) => {
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: '' });
+      const imported: Record<string, number> = {};
+      for (const r of rows) {
+        const entries = Object.entries(r);
+        const codeEntry = entries.find(([k]) => /code|sku|item/i.test(k));
+        const priceEntry = entries.find(([k]) => /price|usd|selling|rate/i.test(k));
+        const code = String(codeEntry?.[1] || '').trim().toUpperCase();
+        const rawPrice = String(priceEntry?.[1] || '').replace(/[^0-9.]/g, '');
+        const price = parseFloat(rawPrice);
+        if (code && Number.isFinite(price) && price > 0) {
+          imported[code] = Math.round(price * 100) / 100;
+        }
+      }
+      const count = Object.keys(imported).length;
+      if (count === 0) {
+        toast.error('No valid Code & Price columns found in file. Use columns like "Code" and "Price".');
+        return;
+      }
+      const merged = { ...priceMemory, ...imported };
+      setPriceMemory(merged);
+      try {
+        localStorage.setItem(PRICE_MEMORY_STORAGE_KEY, JSON.stringify(merged));
+      } catch {
+        /* ignore */
+      }
+      toast.success(`Imported ${count} official SKU prices into the Quotation catalog!`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to read price list file');
+    }
+  };
+
+  const handleConvertToDispatch = async (q: QuotationRecord) => {
+    if (q.status === 'converted') return;
+    if (
+      !window.confirm(
+        `Convert ${q.quote_number} (${q.customer_name} · ${q.currency || 'USD'} ${q.total_amount.toLocaleString()}) into a pending Dispatch Order?`
+      )
+    ) {
+      return;
+    }
+    setConvertingQuoteId(q.id);
+    try {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const dispatchNumber = `DN-${q.quote_number.replace(/^QTN-/i, '')}`;
+      // Estimate weight from feed lines (default 50kg bag if formulation_id present)
+      const feedLines = (q.lines || []).filter((l) => Boolean(l.formulation_id));
+      const totalWeightKg = feedLines.reduce((sum, l) => {
+        const m = String(l.description || l.item_code || '').match(/(\d+)\s*kg/i) || String(l.item_code || '').match(/(\d+)$/);
+        const bagKg = m ? Math.max(1, Number(m[1])) : 50;
+        return sum + Number(l.quantity || 0) * bagKg;
+      }, 0);
+
+      const { data: createdDispatch, error: dispErr } = await supabase
+        .from('dispatch_orders')
+        .insert({
+          dispatch_number: dispatchNumber,
+          dispatch_type: 'customer_direct',
+          dispatch_date: todayStr,
+          customer_name: q.customer_name,
+          customer_code: q.account_code || 'GRA0001',
+          vat_number: q.customer_vat_number || null,
+          order_number: q.quote_number,
+          delivery_notes: [
+            `Converted from Quotation ${q.quote_number}`,
+            q.ship_to ? `Ship To: ${q.ship_to}` : '',
+            q.customer_phone ? `Phone: ${q.customer_phone}` : '',
+            q.notes || '',
+          ]
+            .filter(Boolean)
+            .join(' | '),
+          status: 'pending',
+          total_weight: totalWeightKg,
+          total_value: q.total_amount,
+          prepared_by: profile?.id || null,
+          ...(q.customer_id ? { crm_customer_id: q.customer_id } : {}),
+        })
+        .select('id, dispatch_number')
+        .single();
+
+      if (dispErr) throw dispErr;
+
+      if (createdDispatch?.id && feedLines.length > 0) {
+        const itemsPayload = feedLines.map((l) => {
+          const m = String(l.description || l.item_code || '').match(/(\d+)\s*kg/i) || String(l.item_code || '').match(/(\d+)$/);
+          const bagKg = m ? Math.max(1, Number(m[1])) : 50;
+          const bags = Number(l.quantity || 0);
+          return {
+            dispatch_order_id: createdDispatch.id,
+            formulation_id: l.formulation_id,
+            batch_number: null,
+            quantity: bags * bagKg,
+            quantity_bags: bags,
+            bag_size_kg: bagKg,
+            unit: 'kg',
+            unit_price: Number(l.unit_price || 0),
+            line_total: Number(l.line_total || 0),
+          };
+        });
+        await supabase.from('dispatch_items').insert(itemsPayload);
+      }
+
+      const { error: updErr } = await supabase
+        .from('crm_quotations')
+        .update({
+          status: 'converted',
+          delivery_note_ref: createdDispatch?.dispatch_number || dispatchNumber,
+        })
+        .eq('id', q.id);
+
+      if (updErr) throw updErr;
+      toast.success(`Converted ${q.quote_number} → Dispatch Order ${createdDispatch?.dispatch_number || dispatchNumber}!`);
+      void loadData(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to convert quotation to Dispatch Order');
+    } finally {
+      setConvertingQuoteId(null);
+    }
   };
 
   const nextQuotationNumber = () => {
@@ -778,6 +956,27 @@ export default function QuotationsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={priceFileInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleImportPriceList(file);
+                e.target.value = '';
+              }}
+            />
+            {isFinanceOrAdmin && (
+              <button
+                type="button"
+                onClick={() => priceFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-400/30 bg-teal-500/15 px-3 py-2 text-xs font-bold text-teal-200 hover:bg-teal-500/25"
+                title="Import official Hyperfeeds Excel/CSV price list (Code & Price columns)"
+              >
+                <Upload className="h-3.5 w-3.5" /> Import Price List
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void loadData()}
@@ -950,6 +1149,10 @@ export default function QuotationsPage() {
                           <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-800">
                             Finance Review
                           </span>
+                        ) : q.status === 'converted' ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-extrabold text-indigo-700">
+                            <Truck className="h-3 w-3" /> Converted
+                          </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700">
                             Approved
@@ -966,6 +1169,18 @@ export default function QuotationsPage() {
                               className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-sky-700"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                            </button>
+                          )}
+
+                          {q.status === 'approved' && (
+                            <button
+                              type="button"
+                              disabled={convertingQuoteId === q.id}
+                              onClick={() => void handleConvertToDispatch(q)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-teal-700 disabled:opacity-60"
+                              title="1-Click Convert Approved Quotation to Dispatch Order"
+                            >
+                              <Truck className="h-3.5 w-3.5" /> {convertingQuoteId === q.id ? '...' : 'To Dispatch'}
                             </button>
                           )}
 
@@ -1308,10 +1523,12 @@ export default function QuotationsPage() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Currency</label>
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Currency {currency === 'ZiG' ? `(1:${usdToZigRate})` : ''}
+                    </label>
                     <select
                       value={currency}
-                      onChange={(e) => setCurrency(e.target.value as 'USD' | 'ZiG')}
+                      onChange={(e) => handleCurrencySwitch(e.target.value as 'USD' | 'ZiG')}
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold"
                     >
                       <option value="USD">USD</option>
