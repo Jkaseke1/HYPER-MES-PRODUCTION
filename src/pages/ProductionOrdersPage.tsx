@@ -84,13 +84,31 @@ interface FinishedGoodsTransferStatus {
 type FinishedGoodsTransferStatusByOrder = Record<string, FinishedGoodsTransferStatus>;
 
 // Helper to normalize raw_materials from array to object
+const isPackagingMaterialItem = (
+  item?: { name?: string | null; code?: string | null; sage_code?: string | null; category?: string | null } | null
+): boolean => {
+  if (!item) return false;
+  const code = String(item.sage_code || item.code || '').trim().toUpperCase();
+  const name = String(item.name || '').trim().toUpperCase();
+  const category = String(item.category || '').trim().toLowerCase();
+  if (category === 'packaging') return true;
+  if (/^PA(?!RA\d)[A-Z]{1,4}\d+/.test(code)) return true;
+  if (/\bPACKAGING\b|\bPACKADGING\b/.test(name)) return true;
+  return false;
+};
+
 const normalizeRawMaterials = (materials: any[]): OrderMaterial[] => {
-  return materials.map(m => ({
-    ...m,
-    raw_materials: Array.isArray(m.raw_materials) && m.raw_materials.length > 0 
-      ? m.raw_materials[0] 
-      : m.raw_materials
-  }));
+  return materials.map(m => {
+    const rm = Array.isArray(m.raw_materials) && m.raw_materials.length > 0
+      ? m.raw_materials[0]
+      : m.raw_materials;
+    const isPkg = isPackagingMaterialItem(rm);
+    return {
+      ...m,
+      unit: isPkg ? 'units' : (m.unit || 'kg'),
+      raw_materials: rm,
+    };
+  });
 }
 
 type TabFilter = 'all' | 'pending' | 'pending_finance' | 'materials_issued' | 'in_progress' | 'completed';
@@ -1041,7 +1059,7 @@ export default function ProductionOrdersPage() {
       planned_qty: Math.round(ing.quantity * scale * 100) / 100, 
       actual_qty: 0, 
       wastage_qty: 0,
-      unit: ing.unit, 
+      unit: (isCountedBomLine(ing) || isPackagingMaterialItem(ing.raw_materials)) ? 'units' : (ing.unit || 'kg'), 
       unit_cost: getLineCost(ing),
       total_cost: Math.round(ing.quantity * scale * getLineCost(ing) * 100) / 100,
       issued: false, 
@@ -1055,8 +1073,8 @@ export default function ProductionOrdersPage() {
       index: idx + 1,
       code: ing.raw_materials?.code || '-',
       name: ing.raw_materials?.name || '-',
-      isPackaging: isCountedBomLine(ing),
-      unit: ing.unit || 'kg',
+      isPackaging: isCountedBomLine(ing) || isPackagingMaterialItem(ing.raw_materials),
+      unit: (isCountedBomLine(ing) || isPackagingMaterialItem(ing.raw_materials)) ? 'units' : (ing.unit || 'kg'),
       bomPercent: isCountedBomLine(ing) ? 0 : Math.round((ing.quantity / sel.batch_size) * 10000) / 100,
       quantity: ing.quantity,
       unitCost: getLineCost(ing),
@@ -1166,7 +1184,7 @@ export default function ProductionOrdersPage() {
           ? [{
               item_code: selectedPkgOpt.code,
               description: selectedPkgOpt.name,
-              unit: 'bags',
+              unit: 'units',
               _directPlannedQty: plannedBagsCount,
             }]
           : []);
@@ -1223,7 +1241,7 @@ export default function ProductionOrdersPage() {
               packaging_sku_id: packagingSkuId,
               item_code: p.item_code,
               description: p.description || p.item_code,
-              unit: p.unit || 'bags',
+              unit: 'units',
               planned_qty: plannedPkgQty,
               actual_qty: 0,
               unit_cost: costByCode.get(code) ?? 0,
@@ -4413,7 +4431,7 @@ export default function ProductionOrdersPage() {
                                 ${Number(material.unit_cost || 0).toFixed(4)}
                               </td>
                               <td className="px-3 py-3 text-right font-mono font-bold text-slate-900">
-                                ${material.issued ? lineCost.toFixed(2) : '$0.00'}
+                                ${material.issued ? lineCost.toFixed(2) : '0.00'}
                               </td>
                               <td className="px-3 py-3 text-center">
                                 {material.issued ? (
