@@ -120,39 +120,26 @@ function esc(val?: string | null): string {
     .replace(/"/g, '&quot;');
 }
 
-// Render the exact SVG logo to a crisp 3x PNG data URL for jsPDF embedding
-async function renderLogoSvgToPngDataUrl(): Promise<string | null> {
+function getSageLogoUrl(): string {
+  const base = (import.meta as any).env?.BASE_URL || './';
+  const resolvedBase = base.endsWith('/') ? base : `${base}/`;
+  if (typeof window !== 'undefined') {
+    return new URL(`${resolvedBase}hyperfeeds-sage-logo.png`, window.location.href).href;
+  }
+  return `${resolvedBase}hyperfeeds-sage-logo.png`;
+}
+
+// Load the exact real Hyperfeeds Sage logo PNG as a Data URL for jsPDF embedding
+async function loadSageLogoDataUrl(): Promise<string | null> {
   try {
-    const svgBlob = new Blob([HYPERFEEDS_SAGE_LOGO_SVG], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(svgBlob);
+    const res = await fetch(getSageLogoUrl());
+    if (!res.ok) return null;
+    const blob = await res.blob();
     return await new Promise<string | null>((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = 420 * 3;
-          canvas.height = 128 * 3;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            URL.revokeObjectURL(url);
-            resolve(null);
-            return;
-          }
-          ctx.scale(3, 3);
-          ctx.drawImage(img, 0, 0, 420, 128);
-          const png = canvas.toDataURL('image/png');
-          URL.revokeObjectURL(url);
-          resolve(png);
-        } catch {
-          URL.revokeObjectURL(url);
-          resolve(null);
-        }
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(url);
-        resolve(null);
-      };
-      img.src = url;
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
     });
   } catch {
     return null;
@@ -182,10 +169,10 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
   const margin = 12;
   const contentW = pageW - margin * 2;
 
-  // 1. Exact Hyperfeeds Oval Logo (PNG rendered from SVG)
-  const logoPng = await renderLogoSvgToPngDataUrl();
+  // 1. Exact Real Hyperfeeds Sage Logo PNG (includes EXCEEDING YOUR EXPECTATION)
+  const logoPng = await loadSageLogoDataUrl();
   if (logoPng) {
-    doc.addImage(logoPng, 'PNG', margin, 9, 68, 20.8);
+    doc.addImage(logoPng, 'PNG', margin, 8, 72, 30.5);
   } else {
     doc.setFillColor(16, 24, 80);
     doc.ellipse(margin + 33, 19, 32, 9.5, 'F');
@@ -193,11 +180,10 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
     doc.setFontSize(16);
     doc.setTextColor(255, 255, 255);
     doc.text('hyperfeeds', margin + 33, 21, { align: 'center' });
+    doc.setFontSize(8.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text('EXCEEDING YOUR EXPECTATION', margin + 34, 34, { align: 'center' });
   }
-  doc.setFont('helvetica', 'bolditalic');
-  doc.setFontSize(8.2);
-  doc.setTextColor(15, 23, 42);
-  doc.text('EXCEEDING YOUR EXPECTATION', margin + 34, 34, { align: 'center' });
 
   // 2. Center Title + Top-Right Page / VAT / TIN (Exact Sage 200 Evolution placement)
   doc.setFont('helvetica', 'bold');
@@ -548,8 +534,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
     <div>
       <div class="top-grid">
         <div class="logo-wrap">
-          ${HYPERFEEDS_SAGE_LOGO_SVG}
-          <div class="tagline">EXCEEDING YOUR EXPECTATION</div>
+          <img src="${esc(getSageLogoUrl())}" alt="Hyperfeeds Animal Nutrition" style="width:235px;height:auto;display:block;" />
         </div>
         <div class="doc-title">Quotation</div>
         <div>
@@ -736,22 +721,18 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
             {/* Top Logo + Quotation Title + Page/VAT/TIN */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
               <div className="sm:col-span-5 flex flex-col items-center sm:items-start">
-                <div className="flex flex-col items-center">
-                  <div
-                    className="leading-none [&>svg]:w-[225px] [&>svg]:h-[68px]"
-                    dangerouslySetInnerHTML={{ __html: HYPERFEEDS_SAGE_LOGO_SVG }}
-                  />
-                  <p className="text-[10px] font-black italic tracking-wide text-black mt-0.5">
-                    EXCEEDING YOUR EXPECTATION
-                  </p>
-                </div>
+                <img
+                  src={getSageLogoUrl()}
+                  alt="Hyperfeeds Animal Nutrition — Exceeding Your Expectation"
+                  className="w-[215px] sm:w-[235px] h-auto block"
+                />
               </div>
               <div className="sm:col-span-3 text-center pt-1">
-                <h1 className="text-2xl font-bold text-[#0a146e] tracking-tight">Quotation</h1>
+                <h1 className="text-xl sm:text-2xl font-bold text-[#0a146e] tracking-tight">Quotation</h1>
               </div>
               <div className="sm:col-span-4 text-xs">
-                <p className="text-right text-[10px] text-slate-500">Page 1 of 1</p>
-                <div className="mt-4 space-y-0.5 max-w-[190px] sm:ml-auto">
+                <p className="hidden sm:block text-right text-[10px] text-slate-500">Page 1 of 1</p>
+                <div className="mt-1 sm:mt-4 space-y-0.5 max-w-[190px] mx-auto sm:mr-0 sm:ml-auto">
                   <div className="grid grid-cols-[65px_1fr]">
                     <span>VAT #</span>
                     <span className="font-mono">220319760</span>
@@ -836,9 +817,34 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
               </div>
             </div>
 
-            {/* Items Table (Exact Sage underlined columns) */}
-            <div className="mt-3 overflow-x-auto">
-              <table className={`w-full table-fixed border-collapse ${isDense ? 'text-[11px]' : 'text-xs'}`}>
+            {/* Items — Clean Mobile Cards on Phone (<640px) */}
+            <div className="mt-3 sm:hidden divide-y divide-slate-200 border-y border-black">
+              {lines.map((l, idx) => (
+                <div key={`m-${l.item_code}-${idx}`} className="py-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-mono font-bold text-[#0a146e]">{l.item_code}</span>
+                      <p className="font-semibold text-slate-900 leading-snug">{l.description}</p>
+                    </div>
+                    <span className="font-mono font-extrabold text-slate-900 shrink-0 tabular-nums">
+                      {cur} {fmtMoney(l.line_total)}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600 font-mono">
+                    <span>
+                      Qty: <strong className="text-slate-900">{fmtQty(l.quantity)}</strong> {l.unit || 'Each'}
+                    </span>
+                    <span>@ {fmtMoney(l.unit_price)}</span>
+                    {Number(l.discount_pct || 0) > 0 && <span className="text-amber-700">Disc {l.discount_pct}%</span>}
+                    {Number(l.vat_pct || 0) > 0 && <span>VAT {l.vat_pct}%</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Items Table — Full 8-Column Sage Layout on Tablet/Desktop (>=640px) */}
+            <div className="mt-3 hidden sm:block overflow-x-auto">
+              <table className={`w-full min-w-[640px] table-fixed border-collapse ${isDense ? 'text-[11px]' : 'text-xs'}`}>
                 <colgroup>
                   <col style={{ width: '13%' }} />
                   <col style={{ width: '34%' }} />
