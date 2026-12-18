@@ -264,29 +264,31 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
       )}
 
       <nav className="flex-1 px-3 py-2 overflow-y-auto scrollbar-thin">
-        <NavLink
-          to="/"
-          end
-          onClick={onMobileMenuClose}
-          className={({ isActive }) =>
-            `flex items-center gap-3 px-3 py-2.5 mb-0.5 rounded text-[16px] transition-colors ${
-              isActive
-                ? 'bg-white/10 text-white font-medium'
-                : 'text-white/90 hover:text-white hover:bg-white/[0.04]'
-            }`
-          }
-        >
-          {({ isActive }) => (
-            <>
-              <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isActive ? 'bg-[#00d4aa]' : 'bg-transparent'}`} />
-              {!collapsed ? (
-                <span>Dashboard</span>
-              ) : (
-                <LayoutDashboard className={`w-[18px] h-[18px] ${isActive ? 'text-[#00d4aa]' : ''}`} />
-              )}
-            </>
-          )}
-        </NavLink>
+        {canAccessPath(profile?.role, '/', profile) && (
+          <NavLink
+            to="/"
+            end
+            onClick={onMobileMenuClose}
+            className={({ isActive }) =>
+              `flex items-center gap-3 px-3 py-2.5 mb-0.5 rounded text-[16px] transition-colors ${
+                isActive
+                  ? 'bg-white/10 text-white font-medium'
+                  : 'text-white/90 hover:text-white hover:bg-white/[0.04]'
+              }`
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isActive ? 'bg-[#00d4aa]' : 'bg-transparent'}`} />
+                {!collapsed ? (
+                  <span>Dashboard</span>
+                ) : (
+                  <LayoutDashboard className={`w-[18px] h-[18px] ${isActive ? 'text-[#00d4aa]' : ''}`} />
+                )}
+              </>
+            )}
+          </NavLink>
+        )}
 
         {/* Grouped Navigation */}
         {visibleGroups.map((group) => {

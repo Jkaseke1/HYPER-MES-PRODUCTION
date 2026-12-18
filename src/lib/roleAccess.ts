@@ -15,7 +15,7 @@ const rolePaths: Record<string, string[]> = {
   supervisor: ['/formulations', '/production-planning', '/production-orders', '/production-control', '/production-warehouse', '/macropack', '/finished-goods', '/shift-reports', '/daily-production-report', '/production-efficiency', '/production-report', '/reports/process-loss', '/reports/macropack-reconciliation', '/reports/sold-tonnage', '/reports/intake-movement', '/reports/stock-movement-drs', '/reports/logistics-stock-movement', '/reports/bulk-rm-position'],
   operator: ['/formulations', '/production-planning', '/production-orders', '/production-control', '/production-warehouse', '/macropack', '/finished-goods', '/shift-reports', '/daily-production-report', '/production-efficiency', '/production-report', '/reports/process-loss', '/reports/macropack-reconciliation', '/reports/stock-movement-drs', '/reports/logistics-stock-movement', '/reports/bulk-rm-position'],
   logistics: ['/dispatch', '/branch-ordering', '/finished-goods', '/dispatch-planning', '/fleet', '/reports/sold-tonnage', '/reports/intake-movement', '/reports/stock-movement-drs', '/reports/logistics-stock-movement', '/crm', '/quotations'],
-  merchandiser: ['/quotations', '/crm'],
+  merchandiser: ['/quotations'],
   sales_rep: ['/quotations', '/crm'],
   sales_manager: ['/quotations', '/crm', '/reports/sold-tonnage'],
   finance: ['/quotations', '/crm', '/weigh-bridge', '/goods-received', '/quality-inspection', '/warehouse', '/stock-take', '/material-transfer', '/rm-stock-dashboard', '/rm-receipts-matrix', '/rm-issues-matrix', '/rm-history', '/rm-prices', '/formulations', '/production-orders', '/production-control', '/production-warehouse', '/finished-goods', '/branch-ordering', '/reports/gross-margin', '/production-report', '/daily-production-report', '/reports/process-loss', '/reports/macropack-reconciliation', '/reports/rm-reconciliation', '/reports/sold-tonnage', '/reports/intake-movement', '/reports/stock-movement-drs', '/reports/logistics-stock-movement', '/reports/bulk-rm-position', '/reconciliation'],
@@ -58,8 +58,8 @@ export function canAccessProductionNotices(profile?: AccessProfile | null): bool
 
 export function canAccessPath(role: MesRole, path: string, profile?: AccessProfile | null): boolean {
   const cleanPath = path.split('?')[0];
-  // Dashboard access never implies access to any other module.
-  if (cleanPath === '/') return true;
+  // Dashboard access never implies access to any other module; merchandisers go straight to Quotations.
+  if (cleanPath === '/') return String(role || '').toLowerCase() !== 'merchandiser';
   if (cleanPath === '/production-notices' || cleanPath.startsWith('/production-notices/')) {
     return canAccessProductionNotices(profile ? { ...profile, role: profile.role ?? role } : { role });
   }

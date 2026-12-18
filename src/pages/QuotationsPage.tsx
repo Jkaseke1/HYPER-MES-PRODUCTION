@@ -167,10 +167,11 @@ function safeDateDisplay(val?: string | null): string {
 
 export default function QuotationsPage() {
   const { user, profile } = useAuth();
-  const { activeMerchandiserLabel } = useActiveMerchandiser();
+  const { requiresGate, activeMerchandiserLabel } = useActiveMerchandiser();
   const role = String(profile?.role || '').toLowerCase();
   const isAdmin = role === 'admin' || role === 'administrator';
   const isFinanceOrAdmin = ['admin', 'administrator', 'md', 'managing_director', 'finance', 'accountant'].includes(role);
+  const isMerchandiserOnly = role === 'merchandiser' || String(user?.email || '').trim().toLowerCase() === 'crm@hyperfeeds.co.zw';
 
   const [quotations, setQuotations] = useState<QuotationRecord[]>([]);
   const [customers, setCustomers] = useState<CrmCustomerRow[]>([]);
@@ -949,9 +950,19 @@ export default function QuotationsPage() {
     void shareQuotationPdfOnWhatsApp(q);
   };
 
+  // Merchandisers only ever see their own raised quotes (never other merchandisers' quotes)
+  const scopedQuotations = useMemo(() => {
+    if (!isMerchandiserOnly) return quotations;
+    if (requiresGate) {
+      if (!activeMerchandiserLabel) return [];
+      return quotations.filter((q) => q.rep_name === activeMerchandiserLabel);
+    }
+    return quotations.filter((q) => q.rep_id === user?.id);
+  }, [quotations, isMerchandiserOnly, requiresGate, activeMerchandiserLabel, user?.id]);
+
   const filteredQuotes = useMemo(() => {
-    return quotations.filter((q) => {
-      if (tabFilter === 'mine') {
+    return scopedQuotations.filter((q) => {
+      if (!isMerchandiserOnly && tabFilter === 'mine') {
         if (activeMerchandiserLabel) {
           if (q.rep_name !== activeMerchandiserLabel) return false;
         } else if (q.rep_id !== user?.id) {
@@ -975,27 +986,27 @@ export default function QuotationsPage() {
         itemMatch
       );
     });
-  }, [quotations, tabFilter, search, user?.id]);
+  }, [scopedQuotations, isMerchandiserOnly, tabFilter, search, user?.id, activeMerchandiserLabel]);
 
   const stats = useMemo(() => {
     const todayStr = new Date().toISOString().slice(0, 10);
-    const todayCount = quotations.filter(
+    const todayCount = scopedQuotations.filter(
       (q) => (q.quote_date || String(q.created_at || '').slice(0, 10)) === todayStr
     ).length;
-    const pendingCount = quotations.filter((q) => q.status === 'pending_credit_approval').length;
-    const convertedCount = quotations.filter((q) => q.status === 'converted').length;
-    const approvedCount = quotations.filter((q) => q.status === 'approved').length;
-    const myCount = quotations.filter((q) =>
+    const pendingCount = scopedQuotations.filter((q) => q.status === 'pending_credit_approval').length;
+    const convertedCount = scopedQuotations.filter((q) => q.status === 'converted').length;
+    const approvedCount = scopedQuotations.filter((q) => q.status === 'approved').length;
+    const myCount = scopedQuotations.filter((q) =>
       activeMerchandiserLabel ? q.rep_name === activeMerchandiserLabel : q.rep_id === user?.id
     ).length;
-    const totalUsd = quotations
+    const totalUsd = scopedQuotations
       .filter((q) => (q.currency || 'USD') === 'USD')
       .reduce((s, q) => s + Number(q.total_amount || 0), 0);
-    const totalZig = quotations
+    const totalZig = scopedQuotations
       .filter((q) => (q.currency || 'USD') === 'ZiG')
       .reduce((s, q) => s + Number(q.total_amount || 0), 0);
-    return { total: quotations.length, todayCount, pendingCount, convertedCount, approvedCount, myCount, totalUsd, totalZig };
-  }, [quotations, user?.id, activeMerchandiserLabel]);
+    return { total: scopedQuotations.length, todayCount, pendingCount, convertedCount, approvedCount, myCount, totalUsd, totalZig };
+  }, [scopedQuotations, user?.id, activeMerchandiserLabel]);
 
   const filteredUsdTotal = useMemo(
     () =>
@@ -1119,8 +1130,12 @@ export default function QuotationsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2.5 shadow-2xs">
         <div className="flex flex-wrap items-center gap-1">
           {[
-            { k: 'all', l: 'All', count: quotations.length },
-            { k: 'mine', l: 'My Quotes', count: stats.myCount },
+            ...(isMerchandiserOnly
+              ? [{ k: 'all', l: 'My Quotes', count: scopedQuotations.length }]
+              : [
+                  { k: 'all', l: 'All', count: scopedQuotations.length },
+                  { k: 'mine', l: 'My Quotes', count: stats.myCount },
+                ]),
             { k: 'approved', l: 'Approved', count: stats.approvedCount },
             { k: 'converted', l: 'Dispatched', count: stats.convertedCount },
             { k: 'pending_credit_approval', l: 'Finance Review', count: stats.pendingCount },
@@ -1397,7 +1412,7 @@ export default function QuotationsPage() {
             <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/70 px-5 py-2.5 text-[11px] font-semibold text-slate-500">
               <span>
                 Showing <strong className="text-slate-800">{filteredQuotes.length}</strong> of{' '}
-                <strong className="text-slate-800">{quotations.length}</strong> quotations
+                <strong className="text-slate-800">{scopedQuotations.length}</strong> quotations
               </span>
               <span className="font-mono">
                 Filtered USD Total:{' '}
