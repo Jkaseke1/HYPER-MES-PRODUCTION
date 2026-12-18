@@ -23,6 +23,20 @@ export function stripBagSizeFromFormulaName(raw: string): string {
 
 const PACK_SIZE_PRESETS = ['50kg', '25kg', '10kg', '5kg', '40kg', 'Bulk'];
 
+function formatFormulaTimestamp(ts?: string | null): string {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).replace(',', ' ·');
+}
+
 type UnitSizeVariant = { size: string; batch_size: number };
 const STANDARD_FORMULA_BATCH_KG = 1000;
 
@@ -1533,7 +1547,12 @@ export default function FormulationsPage() {
                               <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0">
                                 <FlaskConical className="w-4 h-4 text-emerald-600" />
                               </div>
-                              <span className="font-medium text-slate-800 hover:underline">{f.name}</span>
+                              <div className="min-w-0">
+                                <span className="block font-medium text-slate-800 hover:underline">{f.name}</span>
+                                <span className="block font-mono text-[11px] text-slate-400">
+                                  Updated {formatFormulaTimestamp(f.updated_at || f.created_at)}
+                                </span>
+                              </div>
                             </button>
                           </td>
                           <td className="px-4 py-3">
@@ -1749,7 +1768,12 @@ export default function FormulationsPage() {
                               <div className="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center flex-shrink-0">
                                 <FlaskConical className="w-4 h-4 text-amber-600" />
                               </div>
-                              <span className="font-medium text-slate-800 hover:underline">{f.name}</span>
+                              <div className="min-w-0 text-left">
+                                <span className="block font-medium text-slate-800 hover:underline">{f.name}</span>
+                                <span className="block font-mono text-[11px] text-slate-400">
+                                  Updated {formatFormulaTimestamp(f.updated_at || f.created_at)}
+                                </span>
+                              </div>
                             </button>
                           </td>
                           <td className="px-4 py-3">
