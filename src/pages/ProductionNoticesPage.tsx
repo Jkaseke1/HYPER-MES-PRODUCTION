@@ -189,7 +189,7 @@ export default function ProductionNoticesPage() {
                 <ShieldCheck className="h-3 w-3" /> Incremental Serials (PN-YYYY-XXXX)
               </span>
             </div>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white">Production Notices</h1>
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white">Formulas</h1>
             <p className="mt-1 max-w-2xl text-xs sm:text-sm text-slate-300">
               Scale batch quantities, highlight formula changes, and print serialized mill-floor specification sheets (Mix 1–15).
             </p>

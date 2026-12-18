@@ -19,7 +19,7 @@ const pageTitles: Record<string, string> = {
   '/material-transfer': 'Material Transfer',
   '/rm-prices': 'Raw Material Prices',
   '/production-orders': 'Production Orders',
-  '/production-notices': 'Production Notices',
+  '/production-notices': 'Formulas',
   '/production-warehouse': 'Production Warehouse',
   '/finished-goods': 'Finished Goods Warehouse',
   '/branch-ordering': 'Branch Ordering',

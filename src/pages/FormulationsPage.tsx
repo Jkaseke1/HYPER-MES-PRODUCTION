@@ -13,6 +13,16 @@ import { useSearchParams } from 'react-router-dom';
 
 const formatLabel = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
+/** Strip trailing bag/pack sizes like "50kg", "25kg", "5kg", "(50kg)" so a Master Formula has one clean name across all pack variants. */
+export function stripBagSizeFromFormulaName(raw: string): string {
+  return String(raw || '')
+    .replace(/\s*[-–(]*\b\d+(?:\.\d+)?\s*(?:kg|kgs|g|gm|gms|l|lt|ltr)\b\)?\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const PACK_SIZE_PRESETS = ['50kg', '25kg', '10kg', '5kg', '40kg', 'Bulk'];
+
 type UnitSizeVariant = { size: string; batch_size: number };
 const STANDARD_FORMULA_BATCH_KG = 1000;
 
@@ -379,16 +389,34 @@ export default function FormulationsPage() {
   const withoutIngredients = formulaGroups.filter(group => (formulationIngredientCounts[group.current.id] || 0) === 0);
 
   function groupByCategory(groups: FormulaGroup[]) {
-    const sections = new Map<string, { label: string; formulas: FormulaGroup[] }>();
+    const sections = new Map<string, { label: string; formulas: FormulaGroup[]; latestTs: number }>();
     for (const group of groups) {
       const label = categoryLabel(group.current);
       const key = label.toLowerCase();
-      const section = sections.get(key) ?? { label, formulas: [] };
+      const ts = new Date(group.current.updated_at || group.current.created_at).getTime() || 0;
+      const section = sections.get(key) ?? { label, formulas: [], latestTs: 0 };
       section.formulas.push(group);
+      if (ts > section.latestTs) section.latestTs = ts;
       sections.set(key, section);
     }
-    return [...sections.values()].sort((a, b) => a.label.localeCompare(b.label));
+    // Most recently edited/created formula's category appears first so edited formulas always surface at the top.
+    return [...sections.values()].sort((a, b) => b.latestTs - a.latestTs || a.label.localeCompare(b.label));
   }
+
+  // Deduplicated Master Formula list (one clean name without 50kg/25kg/5kg across all pack variants)
+  const uniqueMasterFormulas = Array.from(
+    allFormulaGroups.reduce((acc, group) => {
+      const cleanName = stripBagSizeFromFormulaName(group.current.name) || group.current.name;
+      const key = cleanName.toLowerCase();
+      const existing = acc.get(key);
+      const existingIngs = existing ? (formulationIngredientCounts[existing.id] || 0) : -1;
+      const currentIngs = formulationIngredientCounts[group.current.id] || 0;
+      if (!existing || currentIngs > existingIngs) {
+        acc.set(key, { ...group.current, cleanName });
+      }
+      return acc;
+    }, new Map<string, Formulation & { cleanName: string }>()).values(),
+  ).sort((a, b) => a.cleanName.localeCompare(b.cleanName));
 
   function toggleCompareSelect(f: Formulation) {
     setCompareSelected(prev => {
@@ -881,24 +909,25 @@ export default function FormulationsPage() {
   };
 
   const continueToBom = async () => {
-    if (!form.name.trim() || !form.code.trim()) {
-      alert('Name and Code are required.');
+    const cleanBaseName = stripBagSizeFromFormulaName(form.name) || form.name.trim();
+    if (!cleanBaseName) {
+      alert('Formula Name is required.');
       return;
     }
     const entered = ings.filter(i => i.raw_material_id);
     if (!formulaBatchSize || formulaBatchSize <= 0) {
-      alert('Enter a reference batch size before saving the formula.');
+      alert('Enter a reference batch size before continuing to BOM.');
       return;
     }
     if (!entered.length || entered.some(i => !Number.isFinite(i.quantity) || i.quantity <= 0)) {
-      alert('Enter a positive quantity for every formula ingredient before saving the formula.');
+      alert('Enter a positive quantity for every formula ingredient before continuing to BOM.');
       return;
     }
 
     let preparedIngs: IngRow[];
     if (Math.abs(formulaIngredientTotal - formulaBatchSize) > 0.01) {
       if (!legacyBomNotice) {
-        alert(`The formula total must equal the reference batch size before saving. Current total: ${formulaIngredientTotal.toFixed(2)} kg; reference batch: ${formulaBatchSize.toFixed(2)} kg.`);
+        alert(`The formula total must equal the reference batch size before continuing. Current total: ${formulaIngredientTotal.toFixed(2)} kg; reference batch: ${formulaBatchSize.toFixed(2)} kg.`);
         return;
       }
       preparedIngs = recalculateFromFormula(ings, formulaBatchSize);
@@ -906,9 +935,18 @@ export default function FormulationsPage() {
       preparedIngs = recalculatePercentages(ings, formulaBatchSize);
     }
     setIngs(preparedIngs);
+    if (cleanBaseName !== form.name) {
+      setForm((prev) => ({ ...prev, name: cleanBaseName }));
+    }
 
-    // Persist the formula right on Stage 1 so it can be recalled via search immediately,
-    // show spinner -> "Formula saved", then advance to the BOM stage.
+    // For a brand-new formula (Phase 1 has no Code/Sage Code yet), advance directly to Phase 2 (BOM)
+    // where the user assigns Pack Size (50kg / 25kg / 5kg), BOM Code, and Sage Code before saving.
+    if (!editId && !form.code.trim()) {
+      setFormulaStage('bom');
+      return;
+    }
+
+    // Existing formula revision with a code: persist Stage 1 immediately, then open Phase 2 (BOM).
     setSaving(true);
     setFormulaSaveFeedback('saving');
     try {
@@ -926,6 +964,7 @@ export default function FormulationsPage() {
 
       const payload = {
         ...form,
+        name: cleanBaseName,
         version: isNewProductFromTemplate ? 1 : form.version,
         batch_unit: 'kg',
         unit_size_variants: validVariants.length > 0 ? validVariants : null,
@@ -2215,22 +2254,22 @@ export default function FormulationsPage() {
         )}
       </Modal>
 
-      <Modal open={editOpen} onClose={() => setEditOpen(false)} title={editId ? `Formula ${form.code} / Version ${form.version}` : 'Create Formula & BOM'} size="4xl" className="formula-editor" footer={
+      <Modal open={editOpen} onClose={() => setEditOpen(false)} title={editId ? `Formula ${form.code} / Version ${form.version}` : formulaStage === 'formula' ? 'Phase 1 · Create Master Formula' : 'Phase 2 · Configure Production BOM'} size="4xl" className="formula-editor" footer={
         <div className="flex w-full flex-wrap items-center justify-end gap-2">
           <button onClick={() => setEditOpen(false)} className="formula-editor-secondary-action px-3 py-2 text-sm font-medium text-slate-600 rounded-md hover:bg-slate-100">Cancel</button>
-          {formulaStage === 'bom' && <button type="button" onClick={() => setFormulaStage('formula')} className="formula-editor-secondary-action px-3 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-md">Back to Formula</button>}
+          {formulaStage === 'bom' && <button type="button" onClick={() => setFormulaStage('formula')} className="formula-editor-secondary-action px-3 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-md">← Back to Phase 1 (Formula)</button>}
           {formulaStage === 'formula' ? (
-            <button type="button" onClick={() => void continueToBom()} disabled={saving || !form.name || !form.code} className="formula-editor-primary-action inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 disabled:opacity-50">
+            <button type="button" onClick={() => void continueToBom()} disabled={saving || !form.name.trim()} className="formula-editor-primary-action inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 disabled:opacity-50">
               {formulaSaveFeedback === 'saving' && <Loader2 className="h-4 w-4 animate-spin" />}
               {formulaSaveFeedback === 'saved' && <CheckCircle2 className="h-4 w-4" />}
               {formulaSaveFeedback === 'saving'
                 ? 'Saving Formula...'
                 : formulaSaveFeedback === 'saved'
                   ? 'Formula Saved!'
-                  : editId ? 'Save Formula & Continue to BOM' : 'Save Formula & Generate BOM'}
+                  : editId ? 'Save Formula & Continue to BOM →' : 'Continue to Phase 2: BOM & Pack Size →'}
             </button>
           ) : (
-            <button onClick={handleSave} disabled={saving || !form.name || !form.code} className="formula-editor-primary-action px-4 py-2 text-sm font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 disabled:opacity-50">{saving ? 'Saving...' : 'Generate & Save BOM'}</button>
+            <button onClick={handleSave} disabled={saving || !form.name.trim() || !form.code.trim()} className="formula-editor-primary-action px-4 py-2 text-sm font-semibold text-white bg-amber-600 rounded-md hover:bg-amber-700 disabled:opacity-50">{saving ? 'Saving BOM...' : 'Save Production BOM'}</button>
           )}
         </div>
       }>
@@ -2253,15 +2292,32 @@ export default function FormulationsPage() {
             )}
           </div>
         )}
-        <div className="formula-editor-stepper">
+        <div className={`formula-editor-stepper rounded-xl border px-4 py-3 mb-4 ${
+          formulaStage === 'formula'
+            ? 'border-teal-200 bg-teal-50/60'
+            : 'border-amber-300 bg-amber-50/70'
+        }`}>
           <div className="formula-editor-stepper-copy">
-            <p className="formula-editor-stepper-title">{formulaStage === 'formula' ? 'Build the formula specification' : 'Review the generated BOM'}</p>
-            <p className="formula-editor-stepper-subtitle">{formulaStage === 'formula' ? 'Enter the reference batch and formula quantities from the signed formula sheet.' : 'Confirm the calculated quantities before saving this production BOM.'}</p>
+            <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider mb-1 ${
+              formulaStage === 'formula' ? 'bg-teal-700 text-white' : 'bg-amber-600 text-white'
+            }`}>
+              {formulaStage === 'formula' ? 'Phase 1 · Master Formula (Recipe Only)' : 'Phase 2 · Production BOM (Pack Size & Sage Code)'}
+            </span>
+            <p className="formula-editor-stepper-title">
+              {formulaStage === 'formula'
+                ? 'Define the base Formula Name (no kg) & Ingredient Recipe'
+                : `Assign Pack Size, BOM Code & Sage Code for "${stripBagSizeFromFormulaName(form.name) || form.name}"`}
+            </p>
+            <p className="formula-editor-stepper-subtitle">
+              {formulaStage === 'formula'
+                ? 'Pick one unified formula name without bag size (e.g. Broiler Starter Crumbs). Code & Sage Code are set in Phase 2.'
+                : 'BOM inherits the Phase 1 recipe — differentiate 50kg / 25kg / 5kg variants by Pack Size, Code, and Sage Code.'}
+            </p>
           </div>
           <div className="formula-editor-stepper-badges" aria-label="Formula workflow progress">
-            <span className={`formula-editor-step ${formulaStage === 'formula' ? 'active' : 'done'}`}>1&nbsp; Formula Input</span>
+            <span className={`formula-editor-step ${formulaStage === 'formula' ? 'active' : 'done'}`}>1&nbsp; Formula</span>
             <span className="formula-editor-step-arrow">›</span>
-            <span className={`formula-editor-step ${formulaStage === 'bom' ? 'active' : ''}`}>2&nbsp; Generated BOM</span>
+            <span className={`formula-editor-step ${formulaStage === 'bom' ? 'active' : ''}`}>2&nbsp; BOM &amp; Codes</span>
           </div>
         </div>
         {legacyBomNotice && formulaStage === 'formula' && (
@@ -2279,98 +2335,154 @@ export default function FormulationsPage() {
         <div className="formula-editor-layout">
           <aside className="formula-editor-details">
           <div>
-            <h4 className="formula-editor-section-title">Formula details</h4>
-            <p className="formula-editor-section-help">Identify the finished product and set the reference batch used for the formula and BOM.</p>
+            <h4 className="formula-editor-section-title">
+              {formulaStage === 'formula' ? 'Phase 1 · Formula Identity' : 'Phase 2 · BOM Variant & Sage Mapping'}
+            </h4>
+            <p className="formula-editor-section-help">
+              {formulaStage === 'formula'
+                ? 'Use one clean name without bag size (e.g. Broiler Starter Crumbs). Pack size & Sage code are configured next.'
+                : 'Select the bag size (50kg, 25kg, 5kg) and set the Code & Sage Code that identify this BOM in manufacturing.'}
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            {!editId && <div className="col-span-2">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Start a new version from an existing formula (optional)</label>
+            {formulaStage === 'formula' && !editId && <div className="col-span-2">
+                <label className="block text-xs font-medium text-slate-600 mb-1">Pick an existing Master Formula (unified name without kg)</label>
               <input
                 list="existing-formula-options"
                 value={sourceFormulaSearch}
                 onChange={e => {
                   const value = e.target.value;
                   setSourceFormulaSearch(value);
-                  const selected = allFormulaGroups.map(group => group.current).find(f => {
-                    const label = `${f.name} (${f.code}) · v${f.version} · ${(formulationIngredientCounts[f.id] || 0)} BOM items · ${f.status}`;
-                    return label === value;
-                  });
-                  if (selected) handleSourceFormulaChange(selected.id);
-                  else if (!value) handleSourceFormulaChange('');
+                  const selectedMaster = uniqueMasterFormulas.find(m => m.cleanName === value);
+                  if (selectedMaster) {
+                    handleSourceFormulaChange(selectedMaster.id);
+                    // Keep the unified base name without kg and clear code/sage_code for Phase 2
+                    window.setTimeout(() => {
+                      setForm(prev => ({
+                        ...prev,
+                        name: selectedMaster.cleanName,
+                        code: '',
+                        sage_code: '',
+                      }));
+                    }, 50);
+                  } else if (!value) {
+                    handleSourceFormulaChange('');
+                  }
                 }}
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-white"
-                placeholder="Search and select an existing formula..."
-                aria-label="Search and select an existing formula"
+                placeholder="Search unified formula (e.g. Broiler Starter Crumbs)..."
+                aria-label="Search unified master formula"
               />
               <datalist id="existing-formula-options">
-                <option value="— Start independent formula —" />
-                {allFormulaGroups.map(group => {
-                  const f = group.current;
-                  return (
-                  <option key={f.id} value={`${f.name} (${f.code}) · v${f.version} · ${(formulationIngredientCounts[f.id] || 0)} BOM items · ${f.status}`} />
-                  );
-                })}
+                {uniqueMasterFormulas.map(m => (
+                  <option key={m.id} value={m.cleanName} />
+                ))}
               </datalist>
-              {sourceFormulaId && (() => {
-                const source = formulations.find(f => f.id === sourceFormulaId);
-                const sourceGroup = source && allFormulaGroups.find(group => group.key === (source.code || source.name));
-                if (!sourceGroup || sourceGroup.versions.length < 2) return null;
-                return (
-                  <div className="mt-2">
-                    <label className="block text-[11px] font-medium text-slate-500 mb-1">Choose version from history</label>
-                    <select
-                      value={sourceFormulaId}
-                      onChange={e => {
-                        const version = sourceGroup.versions.find(item => item.id === e.target.value);
-                        if (!version) return;
-                        const label = `${version.name} (${version.code}) · v${version.version} · ${(formulationIngredientCounts[version.id] || 0)} BOM items · ${version.status}`;
-                        setSourceFormulaSearch(label);
-                        handleSourceFormulaChange(version.id);
-                      }}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-white"
-                      aria-label="Choose formula version from history"
-                    >
-                      {sourceGroup.versions.map(version => (
-                        <option key={version.id} value={version.id}>
-                          v{version.version}{version.id === sourceGroup.current.id ? ' · Current' : ` · ${version.status}`}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })()}
-              {/* Keep the independent option explicit and reset the picker to blank. */}
               <button
                 type="button"
                 onClick={() => handleSourceFormulaChange('')}
-                className="mt-2 text-left text-xs font-semibold text-slate-600 hover:text-teal-700"
+                className="mt-1.5 text-left text-xs font-semibold text-slate-600 hover:text-teal-700"
               >
-                Start independent formula
+                Start brand-new formula
               </button>
               {sourceFormulaId && !form.name && (
                 <p className="text-[11px] text-amber-700 mt-1">Loading the selected formula and its ingredient specification...</p>
               )}
-              {!editId && copiedBatchSize && (
-                <p className="text-[11px] text-emerald-700 mt-1">New draft version v{form.version} started from the existing formula. The original version remains unchanged.</p>
-              )}
             </div>}
+
             <div className="col-span-2">
-              <label className="block text-xs font-medium text-slate-600 mb-1">Name *</label>
-              <input type="text" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500" placeholder="e.g., Broiler Grower Crumbs 50kg" />
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Formula Name (without bag kgs) *
+              </label>
+              <input
+                type="text"
+                value={form.name}
+                onChange={e => setForm({ ...form, name: e.target.value })}
+                onBlur={() => {
+                  const cleaned = stripBagSizeFromFormulaName(form.name);
+                  if (cleaned && cleaned !== form.name) setForm(prev => ({ ...prev, name: cleaned }));
+                }}
+                readOnly={formulaStage === 'bom'}
+                className={`w-full px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 ${
+                  formulaStage === 'bom' ? 'border-slate-200 bg-slate-50 font-bold text-slate-800' : 'border-slate-200 bg-white'
+                }`}
+                placeholder="e.g., Broiler Starter Crumbs"
+              />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Code *</label>
-              <input type="text" value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500" placeholder="e.g., BGC50-V2" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Sage Code</label>
-              <input type="text" value={form.sage_code} onChange={e => setForm({ ...form, sage_code: e.target.value.toUpperCase() })} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500" placeholder="e.g., BGC50" />
-            </div>
+
+            {formulaStage === 'bom' && (
+              <>
+                <div className="col-span-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-900 mb-1.5">
+                      Select Pack Size / Variant
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PACK_SIZE_PRESETS.map(size => {
+                        const active = (form.unit_size_variants[0]?.size || '').toLowerCase() === size.toLowerCase();
+                        return (
+                          <button
+                            key={size}
+                            type="button"
+                            onClick={() => {
+                              const v = [...form.unit_size_variants];
+                              v[0] = { size, batch_size: formulaBatchSize || STANDARD_FORMULA_BATCH_KG };
+                              setForm({ ...form, unit_size_variants: v });
+                            }}
+                            className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                              active
+                                ? 'border-amber-600 bg-amber-600 text-white shadow-xs'
+                                : 'border-amber-200 bg-white text-amber-900 hover:bg-amber-100'
+                            }`}
+                          >
+                            {size}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">BOM Code *</label>
+                      <input
+                        type="text"
+                        value={form.code}
+                        onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })}
+                        className="w-full px-3 py-2 border border-amber-300 bg-white rounded-lg text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-600"
+                        placeholder="e.g., BSC50 or BSC25"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Sage Code *</label>
+                      <input
+                        type="text"
+                        value={form.sage_code}
+                        onChange={e => setForm({ ...form, sage_code: e.target.value.toUpperCase() })}
+                        className="w-full px-3 py-2 border border-amber-300 bg-white rounded-lg text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-600"
+                        placeholder="e.g., BSC50"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">Custom Bag Size (if other)</label>
+                    <input
+                      type="text"
+                      value={form.unit_size_variants[0]?.size || ''}
+                      onChange={e => {
+                        const v = [...form.unit_size_variants];
+                        v[0] = { ...v[0], size: e.target.value };
+                        setForm({ ...form, unit_size_variants: v });
+                      }}
+                      className="w-full px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs focus:outline-none focus:border-amber-600"
+                      placeholder="e.g., 50kg, 25kg, 5kg"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
             <div><label className="block text-xs font-medium text-slate-600 mb-1">Batch Unit</label>
               <input type="text" aria-label="Batch unit" value="kg" readOnly className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500" /></div>
-            <div><label className="block text-xs font-medium text-slate-600 mb-1">Bag size (optional)</label>
-              <input type="text" value={form.unit_size_variants[0]?.size || ''} onChange={e => { const v = [...form.unit_size_variants]; v[0] = { ...v[0], size: e.target.value }; setForm({ ...form, unit_size_variants: v }); }} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500" placeholder="e.g., 5kg" /></div>
             <div><label className="block text-xs font-medium text-slate-600 mb-1">Reference batch (kg) *</label>
               <input type="number" aria-label="Reference batch (kg)" min="0.01" step="0.01" value={form.batch_size} onChange={e => updateReferenceBatch(e.target.value)} className="w-full px-3 py-2 border border-teal-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-white" placeholder="e.g., 1000.00" />
               </div>
