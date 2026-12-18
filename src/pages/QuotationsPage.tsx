@@ -864,23 +864,74 @@ export default function QuotationsPage() {
         savedRow = data;
         toast.success(`Updated Quotation ${savedRow.quote_number}`);
       } else {
-        const quoteNumber = nextQuotationNumber();
-        const { data, error } = await supabase
-          .from('crm_quotations')
-          .insert({
-            ...payload,
-            quote_number: quoteNumber,
-            rep_id: user?.id || null,
-            rep_name: repLabel,
-          })
-          .select('*')
-          .single();
-        if (error) throw error;
-        savedRow = data;
+        // Allocate a collision-free HFQN{YY}{0001} number (atomic DB RPC + live DB fallback + retry on 23505)
+        const yy = String(new Date().getFullYear()).slice(-2);
+        const prefix = `HFQN${yy}`;
+        const fetchLiveNextQuoteNumber = async (minSeqOffset = 0): Promise<string> => {
+          // 1. Prefer atomic server-side sequence RPC
+          if (minSeqOffset === 0) {
+            try {
+              const { data: rpcNum, error: rpcErr } = await supabase.rpc('next_hyperfeeds_quote_number');
+              if (!rpcErr && typeof rpcNum === 'string' && rpcNum.trim()) {
+                return rpcNum.trim();
+              }
+            } catch {
+              // Fall back to live DB max query
+            }
+          }
+          // 2. Fallback: read latest quote_number directly from DB (never stale React state)
+          const { data: existingNums } = await supabase
+            .from('crm_quotations')
+            .select('quote_number')
+            .ilike('quote_number', `${prefix}%`)
+            .order('quote_number', { ascending: false })
+            .limit(20);
+          let maxSeq = 0;
+          for (const row of existingNums || []) {
+            const m = String((row as any).quote_number || '').match(new RegExp(`^${prefix}(\\d+)$`, 'i'));
+            if (m) maxSeq = Math.max(maxSeq, Number(m[1]));
+          }
+          const fallbackLocal = nextQuotationNumber();
+          const localMatch = fallbackLocal.match(new RegExp(`^${prefix}(\\d+)$`, 'i'));
+          if (localMatch) maxSeq = Math.max(maxSeq, Number(localMatch[1]) - 1);
+          return `${prefix}${String(maxSeq + 1 + minSeqOffset).padStart(4, '0')}`;
+        };
+
+        let quoteNumber = '';
+        let lastInsertError: any = null;
+        for (let attempt = 0; attempt < 8; attempt++) {
+          quoteNumber = await fetchLiveNextQuoteNumber(attempt);
+          const { data, error } = await supabase
+            .from('crm_quotations')
+            .insert({
+              ...payload,
+              quote_number: quoteNumber,
+              rep_id: user?.id || null,
+              rep_name: repLabel,
+            })
+            .select('*')
+            .single();
+          if (!error) {
+            savedRow = data;
+            lastInsertError = null;
+            break;
+          }
+          const isDuplicateQuoteNo =
+            error.code === '23505' ||
+            String(error.message || '').toLowerCase().includes('crm_quotations_quote_number_key') ||
+            String(error.message || '').toLowerCase().includes('duplicate key');
+          if (!isDuplicateQuoteNo) {
+            throw error;
+          }
+          lastInsertError = error;
+        }
+        if (lastInsertError || !savedRow) {
+          throw lastInsertError || new Error('Could not allocate a unique quotation number. Please try again.');
+        }
         toast.success(
           needsApproval
-            ? `Quotation ${quoteNumber} saved — sent to Finance for approval`
-            : `Quotation ${quoteNumber} created!`
+            ? `Quotation ${savedRow.quote_number} saved — sent to Finance for approval`
+            : `Quotation ${savedRow.quote_number} created!`
         );
       }
 
