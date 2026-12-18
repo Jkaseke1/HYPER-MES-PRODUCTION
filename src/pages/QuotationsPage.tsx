@@ -36,6 +36,7 @@ import QuotationPrintModal, {
   type QuotationBankingDetails,
   type QuotationLineItem,
 } from '../components/crm/QuotationPrintModal';
+import MerchandiserIdentityGate, { useActiveMerchandiser } from '../components/crm/MerchandiserIdentityGate';
 
 interface CatalogItem {
   key: string;
@@ -166,6 +167,7 @@ function safeDateDisplay(val?: string | null): string {
 
 export default function QuotationsPage() {
   const { user, profile } = useAuth();
+  const { activeMerchandiserLabel } = useActiveMerchandiser();
   const role = String(profile?.role || '').toLowerCase();
   const isAdmin = role === 'admin' || role === 'administrator';
   const isFinanceOrAdmin = ['admin', 'administrator', 'md', 'managing_director', 'finance', 'accountant'].includes(role);
@@ -816,7 +818,7 @@ export default function QuotationsPage() {
         selectedCustomer?.sage_customer_code ||
         'GRA0001'
       ).toUpperCase();
-      const repLabel = profile?.full_name || user?.email?.split('@')[0] || 'Merchandiser';
+      const repLabel = activeMerchandiserLabel || profile?.full_name || user?.email?.split('@')[0] || 'Merchandiser';
 
       const payload: Record<string, any> = {
         customer_id: customerMode === 'account' && selectedCustomerId ? selectedCustomerId : null,
@@ -949,7 +951,13 @@ export default function QuotationsPage() {
 
   const filteredQuotes = useMemo(() => {
     return quotations.filter((q) => {
-      if (tabFilter === 'mine' && q.rep_id !== user?.id) return false;
+      if (tabFilter === 'mine') {
+        if (activeMerchandiserLabel) {
+          if (q.rep_name !== activeMerchandiserLabel) return false;
+        } else if (q.rep_id !== user?.id) {
+          return false;
+        }
+      }
       if (tabFilter === 'approved' && q.status !== 'approved') return false;
       if (tabFilter === 'converted' && q.status !== 'converted') return false;
       if (tabFilter === 'pending_credit_approval' && q.status !== 'pending_credit_approval') return false;
@@ -977,7 +985,9 @@ export default function QuotationsPage() {
     const pendingCount = quotations.filter((q) => q.status === 'pending_credit_approval').length;
     const convertedCount = quotations.filter((q) => q.status === 'converted').length;
     const approvedCount = quotations.filter((q) => q.status === 'approved').length;
-    const myCount = quotations.filter((q) => q.rep_id === user?.id).length;
+    const myCount = quotations.filter((q) =>
+      activeMerchandiserLabel ? q.rep_name === activeMerchandiserLabel : q.rep_id === user?.id
+    ).length;
     const totalUsd = quotations
       .filter((q) => (q.currency || 'USD') === 'USD')
       .reduce((s, q) => s + Number(q.total_amount || 0), 0);
@@ -985,7 +995,7 @@ export default function QuotationsPage() {
       .filter((q) => (q.currency || 'USD') === 'ZiG')
       .reduce((s, q) => s + Number(q.total_amount || 0), 0);
     return { total: quotations.length, todayCount, pendingCount, convertedCount, approvedCount, myCount, totalUsd, totalZig };
-  }, [quotations, user?.id]);
+  }, [quotations, user?.id, activeMerchandiserLabel]);
 
   const filteredUsdTotal = useMemo(
     () =>
@@ -997,6 +1007,7 @@ export default function QuotationsPage() {
 
   return (
     <div className="space-y-5 p-1 sm:p-4 lg:p-6 max-w-[1600px] mx-auto">
+      <MerchandiserIdentityGate />
       {/* Clean Executive Header */}
       <section className="relative overflow-hidden rounded-2xl border border-slate-800/80 bg-gradient-to-r from-[#0a1829] via-[#0e223a] to-[#0a1d30] text-white shadow-lg shadow-slate-950/10">
         <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-teal-500/12 blur-3xl" />
