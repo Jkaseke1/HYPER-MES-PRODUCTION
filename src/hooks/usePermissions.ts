@@ -290,6 +290,13 @@ function getLegacyPermissions(role: string): string[] {
         'reports.view', 'reports.export',
       ];
 
+    case 'merchandiser':
+    case 'sales_rep':
+      return [
+        ...basePermissions,
+        'sales.view', 'sales.create', 'sales.edit',
+      ];
+
     case 'logistics':
       return [
         ...basePermissions,

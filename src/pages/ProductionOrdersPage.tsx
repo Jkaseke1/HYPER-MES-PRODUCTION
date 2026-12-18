@@ -1841,7 +1841,7 @@ export default function ProductionOrdersPage() {
     const actualQty = Number(output.actual_qty || selected.actual_qty || 0);
     const actualHours = Number(output.actual_hours || 0);
     const rejBags = output.rejected_bags;
-    const calcThroughput = actualHours > 0 && actualQty > 0 ? Math.round(((actualQty / 1000) / actualHours) * 1000) / 1000 : 0;
+    const calcThroughput = actualHours > 0 && actualQty > 0 ? Math.round(((actualQty / 1000) / actualHours) * 100) / 100 : 0;
     const throughput = output.average_throughput !== '' ? Number(output.average_throughput) : calcThroughput;
 
     if (actualQty <= 0) {
@@ -4324,27 +4324,54 @@ export default function ProductionOrdersPage() {
                       <label className={labelCls}>Actual Hours *</label>
                       <input
                         type="number"
-                        step="0.01"
+                        step="0.25"
                         min="0"
                         value={output.actual_hours}
                         onChange={(e) => setOutput({ ...output, actual_hours: e.target.value })}
                         className={inputCls}
-                        placeholder="e.g. 4.5"
+                        placeholder="e.g. 7"
                         disabled={!['pending', 'materials_issued', 'in_progress'].includes(selected.status)}
                       />
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        {Number(output.actual_hours) > 0 && output.actual_qty > 0
+                          ? `${(output.actual_qty / 1000).toFixed(2)} MT in ${output.actual_hours} hr(s)`
+                          : 'Enter total run hours'}
+                      </p>
                     </div>
                     <div>
-                      <label className={labelCls}>Avg Throughput (MT/HR) *</label>
+                      <div className="flex items-center justify-between">
+                        <label className={labelCls}>Rate (MT/hr) · Auto / Manual</label>
+                        {output.average_throughput !== '' && (
+                          <button
+                            type="button"
+                            onClick={() => setOutput({ ...output, average_throughput: '' })}
+                            className="text-[10px] font-bold text-teal-700 hover:underline mb-1"
+                          >
+                            Reset to Auto
+                          </button>
+                        )}
+                      </div>
                       <input
                         type="number"
-                        step="0.001"
+                        step="0.01"
                         min="0"
                         value={output.average_throughput}
                         onChange={(e) => setOutput({ ...output, average_throughput: e.target.value })}
                         className={inputCls}
-                        placeholder={output.actual_hours && output.actual_qty > 0 ? `auto = ${((output.actual_qty / 1000) / Number(output.actual_hours)).toFixed(3)}` : 'e.g. 3.95'}
+                        placeholder={
+                          Number(output.actual_hours) > 0 && output.actual_qty > 0
+                            ? `${((output.actual_qty / 1000) / Number(output.actual_hours)).toFixed(2)} MT/hr (auto)`
+                            : 'Auto from MT ÷ Hours'
+                        }
                         disabled={!['pending', 'materials_issued', 'in_progress'].includes(selected.status)}
                       />
+                      <p className="mt-1 text-[11px] text-teal-700 font-medium">
+                        {output.average_throughput !== ''
+                          ? `Manual override: ${Number(output.average_throughput).toFixed(2)} MT/hr`
+                          : Number(output.actual_hours) > 0 && output.actual_qty > 0
+                            ? `Auto: ${(output.actual_qty / 1000).toFixed(2)} MT ÷ ${output.actual_hours} hr = ${((output.actual_qty / 1000) / Number(output.actual_hours)).toFixed(2)} MT/hr`
+                            : 'Leave blank to auto-calculate, or type rate manually'}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -4902,26 +4929,54 @@ export default function ProductionOrdersPage() {
                     <label className={labelCls}>Actual Production Hours</label>
                     <input
                       type="number"
-                      step="0.01"
+                      step="0.25"
+                      min="0"
                       value={output.actual_hours}
                       onChange={(e) => setOutput({ ...output, actual_hours: e.target.value })}
                       className={inputCls}
-                      placeholder="e.g. 4.5"
+                      placeholder="e.g. 7"
                       disabled={selected.status !== 'in_progress'}
                     />
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      {Number(output.actual_hours) > 0 && output.actual_qty > 0
+                        ? `${(output.actual_qty / 1000).toFixed(2)} MT in ${output.actual_hours} hr(s)`
+                        : 'Enter actual hours run'}
+                    </div>
                   </div>
                   <div>
-                    <label className={labelCls}>Average Throughput (mt/hr)</label>
+                    <div className="flex items-center justify-between">
+                      <label className={labelCls}>Rate (MT/hr) · Auto / Manual</label>
+                      {output.average_throughput !== '' && (
+                        <button
+                          type="button"
+                          onClick={() => setOutput({ ...output, average_throughput: '' })}
+                          className="text-[10px] font-bold text-teal-700 hover:underline mb-1"
+                        >
+                          Reset to Auto
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="number"
-                      step="0.001"
+                      step="0.01"
+                      min="0"
                       value={output.average_throughput}
                       onChange={(e) => setOutput({ ...output, average_throughput: e.target.value })}
                       className={inputCls}
-                      placeholder={output.actual_hours && output.actual_qty > 0 ? `auto = ${((output.actual_qty/1000)/Number(output.actual_hours)).toFixed(3)}` : 'e.g. 3.95'}
+                      placeholder={
+                        Number(output.actual_hours) > 0 && output.actual_qty > 0
+                          ? `${((output.actual_qty / 1000) / Number(output.actual_hours)).toFixed(2)} MT/hr (auto)`
+                          : 'Auto from MT ÷ Hours'
+                      }
                       disabled={selected.status !== 'in_progress'}
                     />
-                    <div className="text-xs text-slate-400 mt-1">Leave blank to auto-calc from Actual Qty ÷ Hours.</div>
+                    <div className="text-[11px] text-teal-700 font-medium mt-1">
+                      {output.average_throughput !== ''
+                        ? `Manual override: ${Number(output.average_throughput).toFixed(2)} MT/hr`
+                        : Number(output.actual_hours) > 0 && output.actual_qty > 0
+                          ? `Auto: ${(output.actual_qty / 1000).toFixed(2)} MT ÷ ${output.actual_hours} hr = ${((output.actual_qty / 1000) / Number(output.actual_hours)).toFixed(2)} MT/hr`
+                          : 'Leave blank to auto-calculate, or type rate manually'}
+                    </div>
                   </div>
                 </div>
 

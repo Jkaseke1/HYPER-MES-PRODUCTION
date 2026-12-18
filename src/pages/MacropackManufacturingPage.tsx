@@ -12,6 +12,7 @@ import StockOverrideModal from '../components/stock/StockOverrideModal';
 import PackagingDeclarationModal from '../components/production/PackagingDeclarationModal';
 import type { PackagingActual } from '../components/production/PackagingDeclarationModal';
 import ApprovalHistory from '../components/approval/ApprovalHistory';
+import MacroPacksWarehousePanel from '../components/production/MacroPacksWarehousePanel';
 
 /* ── Types ── */
 interface MacropackBom {
@@ -71,7 +72,7 @@ interface RawMaterial {
 }
 
 /* ── Constants ── */
-const TABS = ['Manufacturing Orders', 'Macropack BOMs'] as const;
+const TABS = ['Macro Packs Warehouse (MP)', 'Manufacturing Orders', 'Macropack BOMs'] as const;
 type TabType = typeof TABS[number];
 
 const STATUS_STYLES: Record<string, { cls: string; label: string; icon: any }> = {
@@ -617,27 +618,57 @@ export default function MacropackManufacturingPage() {
       }
 
       const actualUnits = selectedOrder.planned_units || 1;
-      const costPerUnit = actualUnits > 0 ? Number((totalIngredientCostUSD / actualUnits).toFixed(4)) : 0;
+      const totalDispensedKg = issueRows.reduce((sum, row) => {
+        const kg = typeof row.actual_grams_dispensed === 'number'
+          ? row.actual_grams_dispensed
+          : parseFloat(String(row.actual_grams_dispensed || 0));
+        return sum + (Number.isFinite(kg) && kg > 0 ? kg : 0);
+      }, 0);
+      const receivedKg = totalDispensedKg > 0 ? Number(totalDispensedKg.toFixed(4)) : Number(actualUnits);
+      const costPerKg = receivedKg > 0 ? Number((totalIngredientCostUSD / receivedKg).toFixed(4)) : 0;
 
-      // Build Sage posting review for manufactured Macropack WIP receipt into Production Warehouse (WhseID 19)
+      // Build Sage posting review for manufactured Macropack receipt into MACRO PACKS WAREHOUSE (WhseID 47, Code MP) in kg
       if (selectedOrder.macropack_boms?.macropack_code) {
         sageReviewRows.push({
           sync_event_id: selectedOrder.id,
           event_type: 'macropack_completed',
-          event_description: `Macropack WIP manufactured receipt: ${selectedOrder.macropack_boms?.macropack_name}`,
+          event_description: `Macropack manufactured receipt into MP (WH 47): ${selectedOrder.macropack_boms?.macropack_name} (${receivedKg} kg)`,
           sage_code: selectedOrder.macropack_boms?.macropack_code,
           transaction_type: 'production',
           sage_tx_code: 'MFMF',
-          quantity: actualUnits,
-          unit_cost: costPerUnit,
+          quantity: receivedKg,
+          unit_cost: costPerKg,
           total_value: totalIngredientCostUSD,
-          warehouse_id: 19,
-          warehouse_code: 'PROD',
+          warehouse_id: 47,
+          warehouse_code: 'MP',
           reference: `MP-${macroCode}`.substring(0, 20),
-          description: `Macropack WIP ${selectedOrder.macropack_boms?.macropack_name}`.substring(0, 40),
+          description: `Macropack MP ${selectedOrder.macropack_boms?.macropack_name}`.substring(0, 40),
           transaction_date: trDate,
           status: 'pending',
         });
+
+        // Credit Macro Packs Warehouse (MP / WH 47) in PlantControl (kg)
+        try {
+          await supabase.from('macropack_warehouse_receipts').insert({
+            receipt_number: `MPR-${format(new Date(), 'yyyyMMdd-HHmmss')}`,
+            source_type: 'manufacture',
+            manufacture_order_id: selectedOrder.id,
+            macropack_bom_id: selectedOrder.macropack_bom_id,
+            macropack_code: selectedOrder.macropack_boms.macropack_code,
+            macropack_name: selectedOrder.macropack_boms.macropack_name,
+            quantity_kg: receivedKg,
+            unit: 'kg',
+            unit_cost_usd: costPerKg,
+            total_cost_usd: totalIngredientCostUSD,
+            warehouse_code: 'MP',
+            sage_warehouse_id: 47,
+            received_date: trDate,
+            received_by: user?.id || null,
+            notes: `Auto-received from Macropack Manufacturing Order (${actualUnits} batch/units · ${receivedKg} kg)`,
+          });
+        } catch (mpErr) {
+          console.warn('Macro Packs Warehouse receipt notice:', mpErr);
+        }
       }
 
       // ── Integration Step 2: Insert Sage Review Records ──
@@ -879,6 +910,15 @@ export default function MacropackManufacturingPage() {
             />
         </div>
       </div>
+
+      {/* ── Tab 0: Macro Packs Warehouse (MP · Sage WH 47 · kg) ── */}
+      {activeTab === 'Macro Packs Warehouse (MP)' && (
+        <MacroPacksWarehousePanel
+          boms={boms}
+          userId={profile?.id}
+          userName={profile?.full_name}
+        />
+      )}
 
       {/* ── Tab 1: Manufacturing Orders Table ── */}
       {activeTab === 'Manufacturing Orders' && (

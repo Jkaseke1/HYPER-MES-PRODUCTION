@@ -12,7 +12,7 @@ const MATERIAL_NAMES = [
   'Mollases', 'Hay Bales', 'Cotton Hulls', 'Cotton cake fuzzy',
   'Lucerne pellets', 'Maltculms', 'Thin Corn', 'Barley Straw',
   'Wheat Straw', 'Sorghum Straw/Pellets', 'Limestone flour', 'Limestone grits',
-  'Magnesium Oxide', 'Mono calcium Phosphate', 'Calcium Oxide', 'Salt Fine', 'Salt Course',
+  'Magnesium Oxide', 'Mono calcium Phosphate', 'Calcium Oxide', 'Salt Fine', 'Salt Coarse',
 ];
 
 type Snap = { snapshot_date: string; raw_material_name: string; physical_stock: number; stock_variance: number };

@@ -11,7 +11,7 @@ const BULK_ORDER = [
   'Wheat Bran', 'RICE BRAN', 'Sorghum', 'Mollases', 'Hay Bales', 'Cotton Hulls', 'Cotton cake fuzzy',
   'Lucerne pellets', 'Maltculms', 'Thin Corn', 'Barley Straw', 'Wheat Straw', 'Sorghum Straw/Pellets',
   'Limestone flour', 'Limestone grits', 'Magnesium Oxide', 'Mono calcium Phosphate', 'Calcium Oxide',
-  'Salt Fine', 'Salt Course',
+  'Salt Fine', 'Salt Coarse',
 ];
 
 const REPORT_SECTIONS = [
@@ -79,7 +79,10 @@ function rel(v: unknown) {
 }
 
 function norm(v: unknown) {
-  return String(v || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  const cleaned = String(v || '').trim().toUpperCase().replace(/\s+/g, ' ').replace(/\bCOURSE\b/g, 'COARSE');
+  if (cleaned === 'COARSE SALT') return 'SALT COARSE';
+  if (cleaned === 'FINE SALT') return 'SALT FINE';
+  return cleaned;
 }
 
 function qty(v: number | null | undefined) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   eachDayOfInterval,
   endOfMonth,
@@ -73,7 +73,6 @@ const BULK_MATERIAL_ORDER = [
   'Lucerne pellets',
   'Maltculms',
   'Thin Corn',
-  'Barley Straw',
   'Wheat Straw',
   'Sorghum Straw/Pellets',
   'Limestone flour',
@@ -138,9 +137,11 @@ interface DrsSummaryRow {
   materialId: string | null;
   name: string;
   code: string;
+  isBulk: boolean;
   snapshotId: string | null;
   openingKg: number;
-  openingSource: 'snapshot' | 'derived';
+  openingSource: 'stock_take' | 'derived';
+  openingLabel?: string;
   receivedKg: number;
   receivedCount: number;
   totalAvailableKg: number;
@@ -153,18 +154,29 @@ interface DrsSummaryRow {
   systemStockKg: number;
   pdStockKg: number;
   varianceKg: number;
-  varianceBasis: 'physical_vs_sage' | 'mes_vs_sage';
+  varianceBasis: 'physical_vs_sage' | 'theo_vs_sage' | 'mes_vs_sage';
   comment: string;
 }
 
 function normKey(value: string | null | undefined): string {
-  return String(value || '')
+  const cleaned = String(value || '')
     .toLowerCase()
     .replace(/poutry/g, 'poultry')
     .replace(/carcase/g, 'carcass')
     .replace(/mollases/g, 'molasses')
     .replace(/course/g, 'coarse')
+    .replace(/corn\s*gluten/g, 'congluten')
+    .replace(/maize\s*meal/g, 'mealiemeal')
     .replace(/[^a-z0-9]/g, '');
+  if (cleaned === 'mcp') return 'monocalciumphosphate';
+  if (cleaned === 'yellowmaize') return 'maizeyellow';
+  if (cleaned === 'whitemaize') return 'maizewhite';
+  if (cleaned === 'coarsesalt') return 'saltcoarse';
+  if (cleaned === 'finesalt') return 'saltfine';
+  if (cleaned === 'fullfat' || cleaned === 'fullfatsoya') return 'fullfatsoyameal';
+  if (cleaned === 'lowfat' || cleaned === 'lowfatsoya') return 'lowfatsoyameal';
+  if (cleaned === 'solventsoyameal') return 'solventsoya';
+  return cleaned;
 }
 
 function safeDateStr(value: string | null | undefined): string {
@@ -201,11 +213,14 @@ export default function StockMovementDRSPage() {
   const [selectedMaterial, setSelectedMaterial] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [hideZeros, setHideZeros] = useState(true);
+  const [bulksOnly, setBulksOnly] = useState(false);
 
   const [materials, setMaterials] = useState<RawMaterialRecord[]>([]);
   const [receivedLines, setReceivedLines] = useState<ReceivedLine[]>([]);
   const [outgoingLines, setOutgoingLines] = useState<OutgoingLine[]>([]);
   const [endSnapshots, setEndSnapshots] = useState<Map<string, { id: string; physical_stock: number | null; comment: string | null }>>(new Map());
+  const [openingTakeInfo, setOpeningTakeInfo] = useState<{ takeNumber: string; dateLabel: string } | null>(null);
+  const [openingTakeCounts, setOpeningTakeCounts] = useState<Map<string, number>>(new Map());
   const [stockTakeCounts, setStockTakeCounts] = useState<Map<string, { qty: number; dateLabel: string }>>(new Map());
   const [sageRmMap, setSageRmMap] = useState<Map<string, number>>(new Map());
   const [sagePdMap, setSagePdMap] = useState<Map<string, number>>(new Map());
@@ -221,7 +236,8 @@ export default function StockMovementDRSPage() {
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const [matRes, grnRes, transferRes, snapRes, sageBalRes, latestTakeRes] = await Promise.all([
+      const openingWindowStart = format(subDays(parseISO(startDate), 4), 'yyyy-MM-dd');
+      const [matRes, grnRes, transferRes, snapRes, sageBalRes, openingTakeRes, latestTakeRes] = await Promise.all([
         supabase
           .from('raw_materials')
           .select('id, name, code, sage_code, unit, category, current_stock, cost_per_unit')
@@ -254,7 +270,17 @@ export default function StockMovementDRSPage() {
           .from('sage_stock_balances')
           .select('raw_material_id, warehouse_id, quantity, last_synced_at')
           .in('warehouse_id', [18, 19]),
-        // Only pull Stock Take physical counts taken within the selected date range (never stale historical counts)
+        // Look for a Closing Stock Take on or within 4 days before startDate to anchor Opening Stock
+        supabase
+          .from('stock_takes')
+          .select('id, take_number, started_at, closed_at, status')
+          .in('status', ['CLOSED', 'FROZEN'])
+          .gte('started_at', openingWindowStart)
+          .lte('started_at', `${startDate}T23:59:59`)
+          .order('started_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        // Only pull end-of-period Stock Take physical counts taken after startDate up to endDate
         supabase
           .from('stock_takes')
           .select('id, started_at, status')
@@ -307,9 +333,36 @@ export default function StockMovementDRSPage() {
       setSagePdMap(pdMap);
       setSageLastSyncedAt(latestSageSync);
 
-      // Stock Take physical counts from the selected period only
+      // Closing Stock Take anchor for Opening Stock (if a closed/frozen take exists at period start)
+      const openStMap = new Map<string, number>();
+      if (!openingTakeRes.error && openingTakeRes.data?.id) {
+        const takeDateStr = openingTakeRes.data.closed_at || openingTakeRes.data.started_at;
+        setOpeningTakeInfo({
+          takeNumber: openingTakeRes.data.take_number || 'Stock Take',
+          dateLabel: takeDateStr ? format(new Date(takeDateStr), 'dd MMM') : startDate,
+        });
+        const { data: openLines } = await supabase
+          .from('stock_take_lines')
+          .select('raw_material_id, counted_qty, recount_qty, system_qty')
+          .eq('stock_take_id', openingTakeRes.data.id);
+        for (const l of (openLines as any[]) || []) {
+          const closingVal = l.recount_qty ?? l.counted_qty ?? l.system_qty;
+          if (l.raw_material_id && closingVal !== null && closingVal !== undefined) {
+            openStMap.set(l.raw_material_id, Number(closingVal));
+          }
+        }
+      } else {
+        setOpeningTakeInfo(null);
+      }
+      setOpeningTakeCounts(openStMap);
+
+      // Stock Take physical counts from the selected period only (excluding the opening take itself)
       const stMap = new Map<string, { qty: number; dateLabel: string }>();
-      if (!latestTakeRes.error && latestTakeRes.data?.id) {
+      if (
+        !latestTakeRes.error &&
+        latestTakeRes.data?.id &&
+        latestTakeRes.data.id !== openingTakeRes.data?.id
+      ) {
         const takeDate = latestTakeRes.data.started_at
           ? format(new Date(latestTakeRes.data.started_at), 'dd MMM')
           : 'Stock Take';
@@ -434,8 +487,10 @@ export default function StockMovementDRSPage() {
     }
   };
 
-  // Build DRS Summary rows matching File 1 (TODAY)
+  // Build DRS Summary rows matching File 1 (TODAY) — 37 Bulk Raw Materials first, then Other Stocks
   const summaryRows = useMemo<DrsSummaryRow[]>(() => {
+    const bulkIndex = new Map<string, number>();
+    BULK_MATERIAL_ORDER.forEach((name, idx) => bulkIndex.set(normKey(name), idx));
     const byKey = new Map<string, DrsSummaryRow>();
 
     // Seed with active raw materials
@@ -450,6 +505,7 @@ export default function StockMovementDRSPage() {
         materialId: m.id,
         name: m.name,
         code: m.sage_code || m.code || '—',
+        isBulk: bulkIndex.has(k),
         snapshotId: null,
         openingKg: 0,
         openingSource: 'derived',
@@ -480,6 +536,7 @@ export default function StockMovementDRSPage() {
           materialId: r.materialId,
           name: r.materialName,
           code: r.materialCode,
+          isBulk: bulkIndex.has(k),
           snapshotId: null,
           openingKg: 0,
           openingSource: 'derived',
@@ -514,6 +571,7 @@ export default function StockMovementDRSPage() {
           materialId: o.materialId,
           name: o.materialName,
           code: o.materialCode,
+          isBulk: bulkIndex.has(k),
           snapshotId: null,
           openingKg: 0,
           openingSource: 'derived',
@@ -538,16 +596,20 @@ export default function StockMovementDRSPage() {
       row.outgoingCount += 1;
     }
 
-    // Compute opening, total available, theo closing, physical stock, variance & comment
-    const orderIndex = new Map<string, number>();
-    BULK_MATERIAL_ORDER.forEach((name, idx) => orderIndex.set(normKey(name), idx));
-
     const result = Array.from(byKey.values()).map((row) => {
       const endSnap = endSnapshots.get(row.key);
-      // Derive clean Opening Stock from live Sage RM balance (WH 18) minus period receipts plus period issues.
-      // (Old rm_daily_snapshots.opening_stock had stale multi-warehouse sums, so we only use live Sage-anchored opening.)
-      const openingKg = Math.max(0, row.systemStockKg - row.receivedKg + row.outgoingKg);
-      const openingSource: 'snapshot' | 'derived' = 'derived';
+      // Opening Stock: anchor to Closing Stock Take at period start if available; otherwise derive from live Sage RM
+      let openingKg: number;
+      let openingSource: 'stock_take' | 'derived';
+      let openingLabel: string | undefined;
+      if (row.materialId && openingTakeCounts.has(row.materialId)) {
+        openingKg = openingTakeCounts.get(row.materialId)!;
+        openingSource = 'stock_take';
+        openingLabel = openingTakeInfo ? openingTakeInfo.takeNumber : 'Stock Take';
+      } else {
+        openingKg = Math.max(0, row.systemStockKg - row.receivedKg + row.outgoingKg);
+        openingSource = 'derived';
+      }
       const totalAvailableKg = openingKg + row.receivedKg;
       const theoClosingKg = totalAvailableKg - row.outgoingKg;
 
@@ -567,10 +629,18 @@ export default function StockMovementDRSPage() {
         physicalSource = 'stock_take';
       }
 
-      const varianceBasis: 'physical_vs_sage' | 'mes_vs_sage' =
-        physicalStockKg !== null ? 'physical_vs_sage' : 'mes_vs_sage';
+      const varianceBasis: 'physical_vs_sage' | 'theo_vs_sage' | 'mes_vs_sage' =
+        physicalStockKg !== null
+          ? 'physical_vs_sage'
+          : openingSource === 'stock_take'
+          ? 'theo_vs_sage'
+          : 'mes_vs_sage';
       const varianceKg =
-        physicalStockKg !== null ? physicalStockKg - row.systemStockKg : row.mesStockKg - row.systemStockKg;
+        physicalStockKg !== null
+          ? physicalStockKg - row.systemStockKg
+          : openingSource === 'stock_take'
+          ? theoClosingKg - row.systemStockKg
+          : row.mesStockKg - row.systemStockKg;
 
       const comment =
         localCommentEdits[row.key] !== undefined
@@ -582,6 +652,7 @@ export default function StockMovementDRSPage() {
         snapshotId: endSnap?.id || null,
         openingKg,
         openingSource,
+        openingLabel,
         totalAvailableKg,
         theoClosingKg,
         physicalStockKg,
@@ -593,8 +664,8 @@ export default function StockMovementDRSPage() {
     });
 
     result.sort((a, b) => {
-      const ia = orderIndex.has(a.key) ? orderIndex.get(a.key)! : 9999;
-      const ib = orderIndex.has(b.key) ? orderIndex.get(b.key)! : 9999;
+      const ia = bulkIndex.has(a.key) ? bulkIndex.get(a.key)! : 9999;
+      const ib = bulkIndex.has(b.key) ? bulkIndex.get(b.key)! : 9999;
       if (ia !== ib) return ia - ib;
       return a.name.localeCompare(b.name);
     });
@@ -605,6 +676,8 @@ export default function StockMovementDRSPage() {
     receivedLines,
     outgoingLines,
     endSnapshots,
+    openingTakeCounts,
+    openingTakeInfo,
     stockTakeCounts,
     sageRmMap,
     sagePdMap,
@@ -676,9 +749,11 @@ export default function StockMovementDRSPage() {
 
   const visibleSummaryRows = useMemo(() => {
     return summaryRows.filter((r) => {
+      if (bulksOnly && !r.isBulk) return false;
       if (selectedMaterial !== 'ALL' && r.key !== selectedMaterial) return false;
       if (
         hideZeros &&
+        !r.isBulk &&
         r.receivedKg === 0 &&
         r.outgoingKg === 0 &&
         r.systemStockKg === 0 &&
@@ -689,7 +764,7 @@ export default function StockMovementDRSPage() {
       if (query && !`${r.name} ${r.code}`.toLowerCase().includes(query)) return false;
       return true;
     });
-  }, [summaryRows, selectedMaterial, hideZeros, query]);
+  }, [summaryRows, bulksOnly, selectedMaterial, hideZeros, query]);
 
   const visibleReceivedLines = useMemo(() => {
     return receivedLines.filter((r) => {
@@ -1150,18 +1225,32 @@ export default function StockMovementDRSPage() {
           </div>
 
           {tab === 'summary' && (
-            <button
-              type="button"
-              onClick={() => setHideZeros((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                hideZeros
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              {hideZeros ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              {hideZeros ? 'Active only' : 'All items'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setBulksOnly((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  bulksOnly
+                    ? 'border-teal-700 bg-teal-700 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+                title="Show only the 37 Bulk Raw Materials or include other stocks below them"
+              >
+                {bulksOnly ? 'Bulks Only (37)' : 'Bulks + Others'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setHideZeros((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  hideZeros
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {hideZeros ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {hideZeros ? 'Active only' : 'All items'}
+              </button>
+            </>
           )}
         </div>
       </section>
@@ -1212,7 +1301,14 @@ export default function StockMovementDRSPage() {
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">Bulk Raw Materials — DRS Stock Position</h2>
                 <p className="text-xs text-slate-500">
-                  Click any <strong>Received</strong> or <strong>Going Out</strong> figure to drill straight into its GRV/IST register.
+                  37 Bulk Raw Materials listed first in official order, followed by other stocks.{' '}
+                  {openingTakeInfo ? (
+                    <span className="font-semibold text-teal-700">
+                      Opening anchored to Closing Stock Take {openingTakeInfo.takeNumber} ({openingTakeInfo.dateLabel}).
+                    </span>
+                  ) : (
+                    <span>Click any material name to open its full reconciliation breakdown.</span>
+                  )}
                 </p>
               </div>
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">
@@ -1249,7 +1345,9 @@ export default function StockMovementDRSPage() {
                       </td>
                     </tr>
                   ) : (
-                    visibleSummaryRows.map((row) => {
+                    visibleSummaryRows.map((row, idx) => {
+                      const prevRow = idx > 0 ? visibleSummaryRows[idx - 1] : null;
+                      const showOtherDivider = !row.isBulk && (!prevRow || prevRow.isBulk);
                       const hasVar = Math.abs(row.varianceKg) > 10;
                       const physDisplay =
                         localPhysicalEdits[row.key] !== undefined
@@ -1258,8 +1356,15 @@ export default function StockMovementDRSPage() {
                           ? String(Math.round(row.physicalStockKg * 100) / 100)
                           : '';
                       return (
+                        <Fragment key={row.key}>
+                        {showOtherDivider && (
+                          <tr className="bg-slate-100 border-y border-slate-300">
+                            <td colSpan={10} className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-600">
+                              Other Stocks (Premixes, Additives, Packaging &amp; Other Raw Materials)
+                            </td>
+                          </tr>
+                        )}
                         <tr
-                          key={row.key}
                           className={`hover:bg-slate-50/80 transition-colors ${hasVar ? 'bg-rose-50/30' : ''}`}
                         >
                           <td className="px-2.5 py-2 max-w-[165px]">
@@ -1280,7 +1385,11 @@ export default function StockMovementDRSPage() {
                           </td>
                           <td className="px-2 py-2 text-right tabular-nums text-slate-600 whitespace-nowrap">
                             {fmtKg(row.openingKg)}
-                            {row.openingSource === 'derived' && (
+                            {row.openingSource === 'stock_take' ? (
+                              <span className="block text-[9px] font-semibold text-teal-600">
+                                {row.openingLabel || 'Stock Take'}
+                              </span>
+                            ) : (
                               <span className="block text-[9px] text-slate-400">auto</span>
                             )}
                           </td>
@@ -1365,6 +1474,8 @@ export default function StockMovementDRSPage() {
                                 title={
                                   row.varianceBasis === 'physical_vs_sage'
                                     ? 'Physical Counted minus Live Sage RM (WH 18)'
+                                    : row.varianceBasis === 'theo_vs_sage'
+                                    ? 'Theoretical Closing (Stock Take Opening + GRVs − ISTs) minus Live Sage RM (WH 18)'
                                     : 'PlantControl Stock minus Live Sage RM (WH 18)'
                                 }
                               >
@@ -1373,7 +1484,11 @@ export default function StockMovementDRSPage() {
                               </span>
                             )}
                             <span className="block text-[9px] text-slate-400">
-                              {row.varianceBasis === 'physical_vs_sage' ? 'Phys − Sage' : 'PC − Sage'}
+                              {row.varianceBasis === 'physical_vs_sage'
+                                ? 'Phys − Sage'
+                                : row.varianceBasis === 'theo_vs_sage'
+                                ? 'Theo − Sage'
+                                : 'PC − Sage'}
                             </span>
                           </td>
                           <td className="px-2 py-2">
@@ -1389,6 +1504,7 @@ export default function StockMovementDRSPage() {
                             />
                           </td>
                         </tr>
+                        </Fragment>
                       );
                     })
                   )}
