@@ -50,6 +50,9 @@
 .formula-editor-details > div + div { border-top: 1px solid #e7eff2; padding-top: 18px; }
 .formula-editor-details > div:first-child { padding-bottom: 2px; border-left: 3px solid #00d4aa; padding-left: 12px; }
 .formula-editor input:not([type="checkbox"]), .formula-editor select { min-width: 0; height: 38px; padding: 7px 10px; border-radius: 8px; font-size: 13px; }
+.formula-editor input[type="number"]::-webkit-outer-spin-button,
+.formula-editor input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.formula-editor input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .formula-editor label { font-size: 11px; font-weight: 700; letter-spacing: .02em; color: #526579; }
 .formula-editor-table { overflow: hidden; border: 1px solid #d5e3e9; border-radius: 12px; box-shadow: 0 3px 10px rgba(9, 39, 54, 0.04); }
 .formula-editor-table td { padding-top: 8px; padding-bottom: 8px; }

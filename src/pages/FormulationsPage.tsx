@@ -190,6 +190,7 @@ export default function FormulationsPage() {
   const [ings, setIngs] = useState<IngRow[]>([emptyIng()]);
   const [countedBomLines, setCountedBomLines] = useState<IngRow[]>([]);
   const [editingIngredientQuantity, setEditingIngredientQuantity] = useState<number | null>(null);
+  const [editingQtyRaw, setEditingQtyRaw] = useState<string>('');
   const [editId, setEditId] = useState<string | null>(null);
   const [sourceFormulaId, setSourceFormulaId] = useState('');
   const [sourceFormulaSearch, setSourceFormulaSearch] = useState('');
@@ -2552,7 +2553,51 @@ export default function FormulationsPage() {
                         ))}
                       </optgroup>
                     </select></td>
-                  <td className="py-1.5 pr-2"><input type="number" min="0" step="0.01" value={editingIngredientQuantity === idx ? String(ing.quantity ?? '') : Number(ing.quantity || 0).toFixed(2)} onFocus={() => setEditingIngredientQuantity(idx)} onBlur={() => setEditingIngredientQuantity(null)} onChange={e => { const u = [...ings]; u[idx] = { ...u[idx], quantity: Number(e.target.value) }; setIngs(recalculatePercentages(u, formulaBatchSize)); }} className="w-full px-2 py-1.5 border border-slate-200 rounded text-sm focus:outline-none focus:border-teal-500" /></td>
+                  <td className="py-1.5 pr-2">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      data-formula-qty-idx={idx}
+                      value={editingIngredientQuantity === idx ? editingQtyRaw : Number(ing.quantity || 0).toFixed(2)}
+                      onFocus={(e) => {
+                        setEditingIngredientQuantity(idx);
+                        setEditingQtyRaw(ing.quantity ? String(ing.quantity) : '');
+                        const el = e.currentTarget;
+                        window.requestAnimationFrame(() => el.select());
+                      }}
+                      onBlur={() => {
+                        setEditingIngredientQuantity(null);
+                        setEditingQtyRaw('');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey) || e.key === 'ArrowDown') {
+                          const next = document.querySelector<HTMLInputElement>(`input[data-formula-qty-idx="${idx + 1}"]`);
+                          if (next) {
+                            e.preventDefault();
+                            next.focus();
+                          } else if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.currentTarget.blur();
+                          }
+                        } else if ((e.key === 'Tab' && e.shiftKey) || e.key === 'ArrowUp') {
+                          const prev = document.querySelector<HTMLInputElement>(`input[data-formula-qty-idx="${idx - 1}"]`);
+                          if (prev) {
+                            e.preventDefault();
+                            prev.focus();
+                          }
+                        }
+                      }}
+                      onChange={e => {
+                        const cleaned = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+                        setEditingQtyRaw(cleaned);
+                        const parsed = cleaned === '' || cleaned === '.' ? 0 : parseFloat(cleaned);
+                        const u = [...ings];
+                        u[idx] = { ...u[idx], quantity: Number.isFinite(parsed) ? parsed : 0 };
+                        setIngs(recalculatePercentages(u, formulaBatchSize));
+                      }}
+                      className="w-full min-w-[84px] px-2.5 py-1.5 border border-slate-200 rounded-lg text-sm text-right font-mono font-semibold tabular-nums focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
+                    />
+                  </td>
                   <td className="py-1.5 pr-2"><input type="text" aria-label="Ingredient unit" value="kg" readOnly className="w-full px-2 py-1.5 border border-slate-200 rounded text-sm focus:outline-none focus:border-teal-500" /></td>
                   <td className="py-1.5 pr-2"><span className="block rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm text-slate-700">{Number(ing.percentage || 0).toFixed(3)}%</span></td>
                   <td className="py-1.5 pr-2 text-center"><input type="checkbox" checked={ing.is_critical} onChange={e => { const u = [...ings]; u[idx] = { ...u[idx], is_critical: e.target.checked }; setIngs(u); }} className="rounded border-slate-300 text-teal-600 focus:ring-teal-500" /></td>
