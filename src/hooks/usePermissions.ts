@@ -196,6 +196,16 @@ function getLegacyPermissions(role: string): string[] {
         'reports.view', 'reports.export',
         'settings.view',
       ];
+
+    case 'production_officer':
+      return [
+        ...basePermissions,
+        'raw_materials.view',
+        'planning.view', 'planning.create', 'planning.edit',
+        'production.view', 'production.create', 'production.edit', 'production.start', 'production.complete',
+        'warehouse.view',
+        'reports.view',
+      ];
     
     case 'warehouse_manager':
       return [

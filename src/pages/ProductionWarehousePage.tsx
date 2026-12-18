@@ -123,6 +123,7 @@ export default function ProductionWarehousePage() {
   const canApproveMaterialTransfer = [
     'admin',
     'production_manager',
+    'production_officer',
     'supervisor',
     'logistics',
     'finance',
