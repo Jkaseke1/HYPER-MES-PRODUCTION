@@ -504,13 +504,16 @@ export default function FormulationsPage() {
         ? { ...variant, batch_size: referenceBatch }
         : variant)
       : [{ size: '', batch_size: referenceBatch }];
+    const cleanBaseName = stripBagSizeFromFormulaName(src.name) || src.name;
+    const cleanDescription = stripBagSizeFromFormulaName(src.description || '') || '';
+    const resolvedCategory = getFormulationCategory(cleanBaseName, src.category);
     setForm({
-      name: src.name,
-      code: src.code,
-      sage_code: (src as any).sage_code || src.code,
+      name: cleanBaseName,
+      code: '',
+      sage_code: '',
       version: nextVersion,
-      category: src.category || '',
-      description: src.description || '',
+      category: resolvedCategory,
+      description: cleanDescription,
       batch_size: String(referenceBatch),
       batch_unit: 'kg',
       unit_size_variants: copiedVariants,
@@ -2357,15 +2360,6 @@ export default function FormulationsPage() {
                   const selectedMaster = uniqueMasterFormulas.find(m => m.cleanName === value);
                   if (selectedMaster) {
                     handleSourceFormulaChange(selectedMaster.id);
-                    // Keep the unified base name without kg and clear code/sage_code for Phase 2
-                    window.setTimeout(() => {
-                      setForm(prev => ({
-                        ...prev,
-                        name: selectedMaster.cleanName,
-                        code: '',
-                        sage_code: '',
-                      }));
-                    }, 50);
                   } else if (!value) {
                     handleSourceFormulaChange('');
                   }
