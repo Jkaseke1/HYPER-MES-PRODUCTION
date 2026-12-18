@@ -9,7 +9,7 @@ interface AuthContextType {
   profile: Profile | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
-  signUp: (email: string, password: string, fullName: string, role?: string) => Promise<{ error: Error | null }>;
+  signUp: (email: string, password: string, fullName: string, role?: string, username?: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -104,30 +104,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: error as Error | null };
   }
 
-  async function signUp(email: string, password: string, fullName: string, role: string = 'operator') {
+  async function signUp(email: string, password: string, fullName: string, role: string = 'operator', username?: string) {
     const domainError = validateHyperfeedsDomain(email);
     if (domainError) return { error: domainError };
 
+    const cleanUsername = username ? username.trim().toLowerCase() : '';
     const { data: authData, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { full_name: fullName, role } },
+      options: { data: { full_name: fullName, role, ...(cleanUsername ? { username: cleanUsername } : {}) } },
     });
 
     if (error) return { error: error as Error | null };
 
     if (authData?.user) {
       try {
-        // Upsert profile with selected role
-        await supabase.from('profiles').upsert([
-          {
-            id: authData.user.id,
-            email: email.trim().toLowerCase(),
-            full_name: fullName,
-            role: role as any,
-            updated_at: new Date().toISOString(),
-          }
-        ]);
+        // Upsert profile with selected role (and optional merchandiser username)
+        const profilePayload: Record<string, any> = {
+          id: authData.user.id,
+          email: email.trim().toLowerCase(),
+          full_name: cleanUsername && !fullName.includes(`@${cleanUsername}`) ? `${fullName} (@${cleanUsername})` : fullName,
+          role: role as any,
+          updated_at: new Date().toISOString(),
+        };
+        if (cleanUsername) profilePayload.username = cleanUsername;
+
+        const { error: profErr } = await supabase.from('profiles').upsert([profilePayload]);
+        if (profErr && cleanUsername) {
+          // Fallback if username column migration hasn't been executed yet
+          delete profilePayload.username;
+          await supabase.from('profiles').upsert([profilePayload]);
+        }
 
         // Find role_id in roles table
         const { data: roleRow } = await supabase

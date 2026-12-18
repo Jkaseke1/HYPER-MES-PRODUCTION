@@ -1,12 +1,33 @@
 import { useState } from 'react';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Users, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import HyperfeedsLogo from '../components/ui/HyperfeedsLogo';
 
+const MERCH_SHARED_EMAIL_KEY = 'hyperfeeds_merchandiser_shared_email_v1';
+
+function buildMerchandiserAuthEmail(sharedEmail: string, username: string): string {
+  const cleanEmail = sharedEmail.trim().toLowerCase();
+  const cleanUser = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+  const atIdx = cleanEmail.indexOf('@');
+  if (atIdx <= 0) return cleanEmail;
+  const localPart = cleanEmail.slice(0, atIdx).split('+')[0];
+  const domainPart = cleanEmail.slice(atIdx + 1);
+  return `${localPart}+${cleanUser}@${domainPart}`;
+}
+
 export default function LoginPage() {
   const { signIn, signUp } = useAuth();
+  const [authPortal, setAuthPortal] = useState<'staff' | 'merchandiser'>('staff');
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
+  const [sharedEmail, setSharedEmail] = useState(() => {
+    try {
+      return localStorage.getItem(MERCH_SHARED_EMAIL_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [role, setRole] = useState('operator');
@@ -17,6 +38,50 @@ export default function LoginPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+
+    if (authPortal === 'merchandiser') {
+      const cleanShared = sharedEmail.trim().toLowerCase();
+      const isOfficialDomain =
+        cleanShared.endsWith('@hyperfeeds.co.zw') || cleanShared.endsWith('@hyperfeedsnutrition.co.zw');
+      if (!isOfficialDomain) {
+        setError('Shared Merchandiser email must be an official @hyperfeeds.co.zw or @hyperfeedsnutrition.co.zw address.');
+        return;
+      }
+      const cleanUsername = username.trim().toLowerCase();
+      if (!/^[a-z0-9._-]{3,24}$/.test(cleanUsername)) {
+        setError('Username must be 3–24 characters using letters, numbers, dots, hyphens, or underscores (no spaces).');
+        return;
+      }
+
+      try {
+        localStorage.setItem(MERCH_SHARED_EMAIL_KEY, cleanShared);
+      } catch {
+        // ignore storage errors
+      }
+
+      const authEmail = buildMerchandiserAuthEmail(cleanShared, cleanUsername);
+      setLoading(true);
+      if (isLogin) {
+        const { error: err } = await signIn(authEmail, password);
+        if (err) setError(err.message.includes('Invalid login') ? 'Invalid username, shared email, or password.' : err.message);
+      } else {
+        if (!fullName.trim()) {
+          setError('Please enter your Full Name so Finance and Sales can identify your records.');
+          setLoading(false);
+          return;
+        }
+        const { error: err } = await signUp(authEmail, password, fullName.trim(), 'merchandiser', cleanUsername);
+        if (err) {
+          setError(
+            err.message.toLowerCase().includes('already registered')
+              ? `Username "@${cleanUsername}" is already taken under ${cleanShared}. Please choose another username or Sign In.`
+              : err.message
+          );
+        }
+      }
+      setLoading(false);
+      return;
+    }
 
     const cleanEmail = email.trim().toLowerCase();
     const isExactAdmin = cleanEmail === 'admin@hyperfeeds.com';
@@ -87,20 +152,54 @@ export default function LoginPage() {
             {/* Top Corporate Accent Strip */}
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-orange-500 via-amber-500 to-[#0b0c36]" />
 
-            <div className="mb-7 pt-1 flex items-start justify-between gap-4">
+            <div className="mb-5 pt-1 flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-                  {isLogin ? 'Sign In' : 'Create Account'}
+                  {authPortal === 'merchandiser'
+                    ? isLogin
+                      ? 'Merchandiser Sign In'
+                      : 'Merchandiser Sign Up'
+                    : isLogin
+                      ? 'Sign In'
+                      : 'Create Account'}
                 </h2>
-                <p className="text-sm text-slate-500 font-medium mt-1.5 leading-snug">
-                  {isLogin
-                    ? 'Enter your credentials to access Plant Control'
-                    : 'Register a new employee user account'}
+                <p className="text-xs text-slate-500 font-medium mt-1 leading-snug">
+                  {authPortal === 'merchandiser'
+                    ? 'Use the shared Hyperfeeds team email with your personal Username'
+                    : isLogin
+                      ? 'Enter your credentials to access Plant Control'
+                      : 'Register a new employee user account'}
                 </p>
               </div>
               <div className="hidden sm:block shrink-0">
                 <HyperfeedsLogo variant="compact" height={40} />
               </div>
+            </div>
+
+            {/* Portal Switcher: Staff vs Merchandisers */}
+            <div className="mb-5 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => { setAuthPortal('staff'); setError(''); }}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition ${
+                  authPortal === 'staff'
+                    ? 'bg-[#0a1829] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" /> Staff Login
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAuthPortal('merchandiser'); setError(''); }}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition ${
+                  authPortal === 'merchandiser'
+                    ? 'bg-teal-700 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" /> Merchandisers
+              </button>
             </div>
 
             {error && (
@@ -111,53 +210,105 @@ export default function LoginPage() {
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              {!isLogin && (
+              {authPortal === 'merchandiser' ? (
                 <>
+                  {!isLogin && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Full Name</label>
+                      <input
+                        type="text"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600"
+                        placeholder="e.g. Tawanda Moyo"
+                        required
+                      />
+                    </div>
+                  )}
+
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Full Name</label>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Personal Username *
+                    </label>
                     <input
                       type="text"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                      placeholder="Enter your name"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value.replace(/\s+/g, '').toLowerCase())}
+                      className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600"
+                      placeholder="e.g. tawanda.moyo"
+                      required
+                    />
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Unique username used to track your quotes &amp; CRM activity.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Shared Merchandiser Email *
+                    </label>
+                    <input
+                      type="email"
+                      value={sharedEmail}
+                      onChange={(e) => setSharedEmail(e.target.value)}
+                      className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600"
+                      placeholder="sales@hyperfeeds.co.zw"
                       required
                     />
                   </div>
+                </>
+              ) : (
+                <>
+                  {!isLogin && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Full Name</label>
+                        <input
+                          type="text"
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                          placeholder="Enter your name"
+                          required
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">System Role / Designation</label>
+                        <select
+                          value={role}
+                          onChange={(e) => setRole(e.target.value)}
+                          className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 bg-white font-bold text-slate-800"
+                          required
+                        >
+                          <option value="md">Managing Director (MD)</option>
+                          <option value="production_manager">Production Manager</option>
+                          <option value="production_officer">Production Officer</option>
+                          <option value="warehouse_manager">Warehouse Manager</option>
+                          <option value="logistics">Logistics Officer</option>
+                          <option value="finance">Finance / Accountant</option>
+                          <option value="supervisor">Supervisor</option>
+                          <option value="operator">Operator</option>
+                          <option value="quality_controller">Quality Controller</option>
+                          <option value="viewer">Viewer (Read Only)</option>
+                        </select>
+                      </div>
+                    </>
+                  )}
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">System Role / Designation</label>
-                    <select
-                      value={role}
-                      onChange={(e) => setRole(e.target.value)}
-                      className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 bg-white font-bold text-slate-800"
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Email Address</label>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                      placeholder="you@hyperfeedsnutrition.co.zw"
                       required
-                    >
-                      <option value="md">Managing Director (MD)</option>
-                      <option value="production_manager">Production Manager</option>
-                      <option value="warehouse_manager">Warehouse Manager</option>
-                      <option value="logistics">Logistics Officer</option>
-                      <option value="finance">Finance / Accountant</option>
-                      <option value="supervisor">Supervisor</option>
-                      <option value="operator">Operator</option>
-                      <option value="quality_controller">Quality Controller</option>
-                      <option value="viewer">Viewer (Read Only)</option>
-                    </select>
+                    />
                   </div>
                 </>
               )}
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Email Address</label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                  placeholder="you@hyperfeedsnutrition.co.zw"
-                  required
-                />
-              </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Password</label>

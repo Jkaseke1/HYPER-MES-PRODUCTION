@@ -1,7 +1,8 @@
 export interface Profile {
   id: string;
   full_name: string;
-  role: 'md' | 'production_manager' | 'supervisor' | 'warehouse_manager' | 'logistics' | 'operator' | 'finance' | 'admin' | 'raw_material_manager' | 'accountant' | string;
+  username?: string | null;
+  role: 'md' | 'production_manager' | 'production_officer' | 'supervisor' | 'warehouse_manager' | 'logistics' | 'operator' | 'finance' | 'admin' | 'raw_material_manager' | 'accountant' | 'merchandiser' | string;
   email: string;
   phone: string;
   created_at: string;
