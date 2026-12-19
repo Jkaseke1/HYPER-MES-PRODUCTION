@@ -36,9 +36,25 @@ interface PendingApproval {
   branch_id?: string;
 }
 
-interface WidgetProps { limit?: number; compact?: boolean; }
+interface WidgetProps {
+  limit?: number;
+  compact?: boolean;
+  embedded?: boolean;
+  onCountChange?: (total: number, financeBomCount: number) => void;
+}
 
-export default function PendingApprovalsWidget({ limit = 10, compact = false }: WidgetProps) {
+function formatAge(iso: string): string {
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return '';
+  const diffMins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (diffMins < 60) return `${diffMins}m ago`;
+  const diffHrs = Math.floor(diffMins / 60);
+  if (diffHrs < 24) return `${diffHrs}h ago`;
+  const diffDays = Math.floor(diffHrs / 24);
+  return `${diffDays}d ago`;
+}
+
+export default function PendingApprovalsWidget({ limit = 10, compact = false, embedded = false, onCountChange }: WidgetProps) {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [creatorNames, setCreatorNames] = useState<Map<string, string>>(new Map());
@@ -189,12 +205,20 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false }: 
         } catch (e) { console.warn('Weigh bridge fallback error:', e); }
       }
 
-      const combined = Array.from(approvalsMap.values()).sort((a, b) =>
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      );
+      const combined = Array.from(approvalsMap.values()).sort((a, b) => {
+        const aBom = a.entity_type === 'production_order' && a.status === 'pending_finance' ? 1 : 0;
+        const bBom = b.entity_type === 'production_order' && b.status === 'pending_finance' ? 1 : 0;
+        if (aBom !== bBom) return bBom - aBom;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      });
+
+      const financeBomCount = combined.filter(
+        (a) => a.entity_type === 'production_order' && a.status === 'pending_finance'
+      ).length;
 
       setApprovals(combined.slice(0, limit));
       setTotalCount(combined.length);
+      onCountChange?.(combined.length, financeBomCount);
 
       // Load creator names
       const ids = [...new Set(combined.map(a => a.created_by).filter(Boolean))] as string[];
@@ -252,35 +276,37 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false }: 
   const headerPad = compact ? 'px-4 py-3' : 'px-6 py-4';
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
-      <div className={`${headerPad} border-b border-slate-200`}>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className={`${compact ? 'p-1.5' : 'p-2'} bg-amber-100 rounded-lg`}>
-              <Clock className={`${compact ? 'w-4 h-4' : 'w-5 h-5'} text-amber-600`} />
+    <div className={embedded ? 'bg-white' : 'bg-white rounded-xl border border-slate-200 shadow-xs'}>
+      {!embedded && (
+        <div className={`${headerPad} border-b border-slate-200`}>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className={`${compact ? 'p-1.5' : 'p-2'} bg-amber-50 border border-amber-200/80 rounded-lg`}>
+                <Clock className={`${compact ? 'w-4 h-4' : 'w-5 h-5'} text-amber-600`} />
+              </div>
+              <div>
+                <h3 className={`${compact ? 'text-sm' : 'text-lg'} font-bold text-slate-900`}>Pending Approvals</h3>
+                <p className="text-xs text-slate-500">Items requiring your role&apos;s approval</p>
+              </div>
             </div>
-            <div>
-              <h3 className={`${compact ? 'text-sm' : 'text-lg'} font-bold text-slate-800`}>Pending Approvals</h3>
-              <p className="text-xs text-slate-500">Items requiring your approval</p>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={fetchPendingApprovals}
+                disabled={loading}
+                className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
+                title="Refresh approvals"
+              >
+                <RefreshCw className={`w-4 h-4 text-slate-500 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+              {totalCount > 0 && (
+                <span className="px-2.5 py-0.5 bg-amber-100 text-amber-800 text-xs font-bold rounded-full tabular-nums">
+                  {totalCount}
+                </span>
+              )}
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={fetchPendingApprovals}
-              disabled={loading}
-              className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
-              title="Refresh"
-            >
-              <RefreshCw className={`w-4 h-4 text-slate-500 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-            {totalCount > 0 && (
-              <span className="px-2.5 py-1 bg-amber-100 text-amber-700 text-xs font-semibold rounded-full">
-                {totalCount}
-              </span>
-            )}
           </div>
         </div>
-      </div>
+      )}
 
       <div className="max-h-[360px] overflow-y-auto">
         {error ? (
@@ -336,7 +362,11 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false }: 
                             </span>
                           </div>
                           <div className="flex items-center gap-2 flex-wrap">
-                            {stagePill ? (
+                            {approval.entity_type === 'production_order' && approval.status === 'pending_finance' ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                Finance BOM Review
+                              </span>
+                            ) : stagePill ? (
                               <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${stagePill}`}>
                                 {approval.status.replace('_', ' ')}
                               </span>
@@ -344,12 +374,12 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false }: 
                               <StatusBadge status={approval.status} />
                             )}
                             {approval.created_by && creatorNames.get(approval.created_by) && (
-                              <span className="text-xs text-slate-500 truncate">
+                              <span className="text-[11px] text-slate-500 truncate">
                                 By <span className="font-medium text-slate-700">{creatorNames.get(approval.created_by)}</span>
                               </span>
                             )}
-                            <span className="text-xs text-slate-400">
-                              {new Date(approval.created_at).toLocaleDateString('en-GB')}
+                            <span className="text-[11px] font-mono text-slate-400" title={new Date(approval.created_at).toLocaleString('en-GB')}>
+                              {formatAge(approval.created_at)}
                             </span>
                           </div>
                         </div>
