@@ -80,4 +80,24 @@
       transform: scale(1);
     }
   }
+
+  .animate-header-marquee {
+    display: inline-block;
+    white-space: nowrap;
+    padding-left: 100%;
+    animation: header-marquee-scroll 14s linear infinite;
+  }
+
+  .animate-header-marquee:hover {
+    animation-play-state: paused;
+  }
+
+  @keyframes header-marquee-scroll {
+    0% {
+      transform: translateX(0);
+    }
+    100% {
+      transform: translateX(-100%);
+    }
+  }
 }

@@ -543,16 +543,27 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
 
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 shadow-sm sm:px-6">
-      {/* Mobile menu button */}
-      <div className="flex items-center gap-3">
+      {/* Mobile menu button & title / scrolling system banner */}
+      <div className="flex min-w-0 flex-1 items-center gap-3 mr-3">
         <button
           onClick={onMobileMenuToggle}
-          className="lg:hidden p-2 rounded-lg hover:bg-slate-100 transition-colors"
+          className="lg:hidden shrink-0 p-2 rounded-lg hover:bg-slate-100 transition-colors"
           aria-label="Toggle menu"
         >
           <Menu className="w-6 h-6 text-slate-600" />
         </button>
-        <h2 className="text-base sm:text-lg font-semibold text-slate-800 truncate">{title}</h2>
+        {title === 'Dashboard' ? (
+          <div
+            className="relative min-w-0 flex-1 max-w-2xl overflow-hidden py-1 [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]"
+            aria-label="HYPERFEEDS PLANT CONTROL SYSTEM"
+          >
+            <div className="animate-header-marquee text-sm sm:text-base font-extrabold uppercase tracking-[0.14em] bg-gradient-to-r from-[#0d1f35] via-[#0f4c5c] to-[#0d9488] bg-clip-text text-transparent">
+              HYPERFEEDS PLANT CONTROL SYSTEM
+            </div>
+          </div>
+        ) : (
+          <h2 className="text-base sm:text-lg font-semibold text-slate-800 truncate">{title}</h2>
+        )}
       </div>
 
       <div className="flex items-center gap-2 sm:gap-4">
