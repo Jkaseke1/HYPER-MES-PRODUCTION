@@ -557,7 +557,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
             className="relative min-w-0 flex-1 max-w-2xl overflow-hidden py-1 [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]"
             aria-label="HYPERFEEDS PLANT CONTROL SYSTEM"
           >
-            <div className="animate-header-marquee text-sm sm:text-base font-extrabold uppercase tracking-[0.14em] bg-gradient-to-r from-[#0d1f35] via-[#0f4c5c] to-[#0d9488] bg-clip-text text-transparent">
+            <div className="animate-header-marquee text-lg sm:text-xl lg:text-2xl font-black uppercase tracking-[0.14em] bg-gradient-to-r from-[#0d1f35] via-[#0f4c5c] to-[#0d9488] bg-clip-text text-transparent">
               HYPERFEEDS PLANT CONTROL SYSTEM
             </div>
           </div>
