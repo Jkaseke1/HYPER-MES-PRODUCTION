@@ -276,7 +276,7 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
   const headerPad = compact ? 'px-4 py-3' : 'px-6 py-4';
 
   return (
-    <div className={embedded ? 'bg-white' : 'bg-white rounded-xl border border-slate-200 shadow-xs'}>
+    <div className={embedded ? 'flex flex-1 min-h-0 flex-col bg-white' : 'bg-white rounded-xl border border-slate-200 shadow-xs'}>
       {!embedded && (
         <div className={`${headerPad} border-b border-slate-200`}>
           <div className="flex items-center justify-between">
@@ -308,7 +308,7 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
         </div>
       )}
 
-      <div className="max-h-[360px] overflow-y-auto">
+      <div className={embedded ? 'flex-1 min-h-0 overflow-y-auto' : 'max-h-[360px] overflow-y-auto'}>
         {error ? (
           <div className={`${compact ? 'px-4 py-5' : 'px-6 py-8'} text-center`}>
             <AlertCircle className={`${compact ? 'w-7 h-7' : 'w-10 h-10'} text-red-400 mx-auto mb-2`} />

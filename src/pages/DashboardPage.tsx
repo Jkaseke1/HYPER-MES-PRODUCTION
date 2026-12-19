@@ -568,7 +568,7 @@ export default function DashboardPage() {
   const heroOrder = inProgressOrders[0] || liveOrders[0];
 
   return (
-    <div className="-mx-4 -mt-4 min-h-[calc(100vh-56px)] bg-gradient-to-br from-[#dfe7f0] via-[#e6edf5] to-[#dde6ef] pb-4 sm:-mx-6 sm:-mt-6">
+    <div className="-mx-4 -mt-4 -mb-6 flex min-h-[calc(100vh-4rem)] flex-col bg-gradient-to-br from-[#dfe7f0] via-[#e6edf5] to-[#dde6ef] pb-3 sm:-mx-6 sm:-mt-6 xl:h-[calc(100vh-4rem)] xl:overflow-hidden">
       {/* 1. Compact Dark Navy-to-Teal Command Header with Integrated Frosted KPI Tiles */}
       <header className="relative overflow-hidden bg-gradient-to-br from-[#07111f] via-[#0b1c31] to-[#0d2e3d] text-white shadow-md">
         <div className="pointer-events-none absolute -right-20 -top-20 h-52 w-52 rounded-full bg-teal-400/15 blur-3xl" />
@@ -700,7 +700,7 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1600px] space-y-2.5 px-4 pt-2.5 sm:px-6">
+      <main className="mx-auto flex w-full max-w-[1600px] flex-1 min-h-0 flex-col gap-3 px-4 pt-3 sm:px-6">
         {loadError && (
           <div
             role="alert"
@@ -775,11 +775,11 @@ export default function DashboardPage() {
           );
         })()}
 
-        {/* 3. Main 1-Screen Workspace Grid */}
-        <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-12">
+        {/* 3. Main 1-Screen Workspace Grid (fills full desktop viewport height) */}
+        <div className="grid flex-1 min-h-0 grid-cols-1 items-stretch gap-3 xl:grid-cols-12">
           {/* NEEDS ATTENTION WORK QUEUE (order-1 on mobile, order-2 on desktop) */}
-          <aside className="order-1 space-y-3 xl:order-2 xl:col-span-4">
-            <div className="overflow-hidden rounded-xl border border-slate-200/90 border-t-2 border-t-amber-500 bg-white shadow-[0_8px_24px_-12px_rgba(15,23,42,0.16)]">
+          <aside className="order-1 flex min-h-0 flex-col gap-3 xl:order-2 xl:col-span-4">
+            <div className="flex flex-1 min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200/90 border-t-2 border-t-amber-500 bg-white shadow-[0_8px_24px_-12px_rgba(15,23,42,0.16)]">
               <div className="border-b border-slate-200/90 bg-gradient-to-r from-amber-50/90 via-white to-slate-50 px-4 py-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -857,7 +857,7 @@ export default function DashboardPage() {
               {/* Tab Content: Approvals */}
               {attentionTab === 'approvals' && (
                 <PendingApprovalsWidget
-                  limit={6}
+                  limit={12}
                   compact
                   embedded
                   onCountChange={(total, bomCount) => {
@@ -869,7 +869,7 @@ export default function DashboardPage() {
 
               {/* Tab Content: RM Stock Exceptions (Explicit reasons + configured threshold) */}
               {attentionTab === 'rm' && (
-                <div>
+                <div className="flex flex-1 min-h-0 flex-col">
                   <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/50 px-4 py-2 text-[11px] text-slate-500">
                     <span>PlantControl RM vs Sage WH 18 (RM)</span>
                     <Link to="/raw-materials" className="font-semibold text-teal-700 hover:underline">
@@ -877,12 +877,12 @@ export default function DashboardPage() {
                     </Link>
                   </div>
                   {filteredLowStock.length === 0 ? (
-                    <div className="px-4 py-8 text-center text-xs text-slate-500">
+                    <div className="flex flex-1 flex-col items-center justify-center px-4 py-8 text-center text-xs text-slate-500">
                       <CheckCircle2 className="mx-auto mb-1.5 h-6 w-6 text-teal-500" />
                       All RM materials are within reorder and cover thresholds.
                     </div>
                   ) : (
-                    <div className="max-h-[380px] divide-y divide-slate-100 overflow-y-auto">
+                    <div className="flex-1 min-h-0 divide-y divide-slate-100 overflow-y-auto">
                       {filteredLowStock.slice(0, 12).map(({ item, alertInfo }) => (
                         <Link
                           key={item.id}
@@ -927,7 +927,7 @@ export default function DashboardPage() {
 
               {/* Tab Content: PD Floor Low Stock */}
               {attentionTab === 'pd' && (
-                <div>
+                <div className="flex flex-1 min-h-0 flex-col">
                   <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/50 px-4 py-2 text-[11px] text-slate-500">
                     <span>Sage WH 19 (PD) vs WH 18 (RM Avail)</span>
                     <Link to="/material-transfer" className="font-semibold text-teal-700 hover:underline">
@@ -935,12 +935,12 @@ export default function DashboardPage() {
                     </Link>
                   </div>
                   {pdLowStock.length === 0 ? (
-                    <div className="px-4 py-8 text-center text-xs text-slate-500">
+                    <div className="flex flex-1 flex-col items-center justify-center px-4 py-8 text-center text-xs text-slate-500">
                       <CheckCircle2 className="mx-auto mb-1.5 h-6 w-6 text-teal-500" />
                       Production Warehouse (WH 19) stock is healthy.
                     </div>
                   ) : (
-                    <div className="max-h-[380px] divide-y divide-slate-100 overflow-y-auto">
+                    <div className="flex-1 min-h-0 divide-y divide-slate-100 overflow-y-auto">
                       {pdLowStock.slice(0, 12).map(({ item, pdStock, rmStock, pdThreshold, hasConfiguredThreshold }) => (
                         <Link
                           key={item.id}
@@ -1010,10 +1010,10 @@ export default function DashboardPage() {
             )}
           </aside>
 
-          {/* MAIN ANALYTICS & TABBED OPERATIONAL PANEL (zero-scroll single viewport on desktop) */}
-          <div className="order-2 space-y-3 xl:order-1 xl:col-span-8">
+          {/* MAIN ANALYTICS & TABBED OPERATIONAL PANEL (zero-scroll full-height viewport on desktop) */}
+          <div className="order-2 flex min-h-0 flex-col gap-3 xl:order-1 xl:col-span-8">
             {/* Production, Consumption & Dispatch Chart (layered elevated card with teal top accent) */}
-            <section className="overflow-hidden rounded-xl border border-slate-200/90 border-t-2 border-t-teal-600 bg-white shadow-[0_8px_24px_-12px_rgba(15,23,42,0.16)]">
+            <section className="flex flex-1 min-h-[250px] flex-col overflow-hidden rounded-xl border border-slate-200/90 border-t-2 border-t-teal-600 bg-white shadow-[0_8px_24px_-12px_rgba(15,23,42,0.16)]">
               <div className="flex flex-col gap-2 border-b border-slate-100 bg-gradient-to-r from-slate-50/90 via-teal-50/30 to-white px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">Production, Consumption &amp; Dispatch</h2>
@@ -1064,9 +1064,9 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              <div className="px-4 py-2.5">
+              <div className="flex flex-1 min-h-0 flex-col px-4 py-2.5">
               {trendChartData.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 py-8 text-center text-xs text-slate-500">
+                <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/70 py-8 text-center text-xs text-slate-500">
                   No monthly operational history available yet for this period.
                 </div>
               ) : (
@@ -1076,8 +1076,8 @@ export default function DashboardPage() {
                       All months in the selected {trendRange.toUpperCase()} window show 0 kg recorded activity.
                     </p>
                   )}
-                  <div className="-mx-1">
-                    <ResponsiveContainer width="100%" height={185}>
+                  <div className="-mx-1 flex-1 min-h-[195px]">
+                    <ResponsiveContainer width="100%" height="100%">
                       <ComposedChart data={trendChartData} margin={{ top: 6, right: 10, left: -8, bottom: 0 }}>
                         <defs>
                           <linearGradient id="prodFill" x1="0" y1="0" x2="0" y2="1">
@@ -1154,7 +1154,7 @@ export default function DashboardPage() {
             </section>
 
             {/* Compact Tabbed Bottom Workspace with Executive Navy Bar */}
-            <section className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_8px_24px_-12px_rgba(15,23,42,0.16)]">
+            <section className="flex flex-1 min-h-[260px] flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_8px_24px_-12px_rgba(15,23,42,0.16)]">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-2 text-white">
                 <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-xs font-bold">
                   <button
@@ -1195,8 +1195,8 @@ export default function DashboardPage() {
               </div>
 
               {bottomTab === 'analytics' && (
-                <div className="grid grid-cols-1 divide-y divide-slate-100 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-                  <div className="p-3.5 lg:col-span-7">
+                <div className="grid flex-1 min-h-0 grid-cols-1 divide-y divide-slate-100 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+                  <div className="flex flex-col p-3.5 lg:col-span-7 overflow-y-auto">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-xs font-bold text-slate-900">Top Raw Materials: PC RM vs Sage WH 18</span>
                       <div className="flex items-center gap-2.5 text-[10px] font-semibold text-slate-500">
@@ -1205,10 +1205,10 @@ export default function DashboardPage() {
                       </div>
                     </div>
                     {topStockComparison.length === 0 ? (
-                      <p className="py-6 text-center text-xs text-slate-400">No Sage WH 18 stock balances synced yet.</p>
+                      <p className="my-auto py-6 text-center text-xs text-slate-400">No Sage WH 18 stock balances synced yet.</p>
                     ) : (
-                      <div className="divide-y divide-slate-100">
-                        {topStockComparison.slice(0, 5).map((row) => {
+                      <div className="flex flex-1 flex-col justify-between divide-y divide-slate-100">
+                        {topStockComparison.slice(0, 6).map((row) => {
                           const mesPct = Math.min(100, Math.round((row.mes / row.globalMax) * 100));
                           const sagePct = Math.min(100, Math.round((row.sage / row.globalMax) * 100));
                           const diffAbs = Math.abs(row.diff);
@@ -1246,25 +1246,41 @@ export default function DashboardPage() {
                     )}
                   </div>
 
-                  <div className="flex flex-col justify-between p-3.5 lg:col-span-5">
+                  <div className="flex flex-col justify-between gap-3 p-3.5 lg:col-span-5">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-slate-900">Production Order Mix</span>
                       <span className="font-mono text-[11px] font-bold text-slate-500">{totalOrdersCount} total</span>
                     </div>
                     {orderMixData.length === 0 ? (
-                      <p className="py-6 text-center text-xs text-slate-400">No production orders yet.</p>
+                      <p className="my-auto py-6 text-center text-xs text-slate-400">No production orders yet.</p>
                     ) : orderMixData.length === 1 ? (
-                      <div className="my-auto flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-4 py-4">
-                        <div>
-                          <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800">
-                            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: orderMixData[0].color }} />
-                            {orderMixData[0].name}
+                      <div className="flex flex-1 flex-col justify-center gap-3">
+                        <div className="flex items-center justify-between rounded-xl border border-teal-100 bg-gradient-to-r from-teal-50/70 to-slate-50 px-4 py-4">
+                          <div>
+                            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: orderMixData[0].color }} />
+                              {orderMixData[0].name}
+                            </span>
+                            <p className="mt-0.5 text-[11px] text-slate-500">100% of recorded orders</p>
+                          </div>
+                          <span className="font-mono text-3xl font-black text-slate-900 tabular-nums">
+                            {orderMixData[0].value}
                           </span>
-                          <p className="mt-0.5 text-[11px] text-slate-500">100% of recorded orders</p>
                         </div>
-                        <span className="font-mono text-3xl font-black text-slate-900 tabular-nums">
-                          {orderMixData[0].value}
-                        </span>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div className="rounded-lg border border-slate-200/80 bg-slate-50/80 px-2.5 py-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Output</p>
+                            <p className="mt-0.5 font-mono text-sm font-extrabold text-slate-900 tabular-nums">{productionTonnes} t</p>
+                          </div>
+                          <div className="rounded-lg border border-slate-200/80 bg-slate-50/80 px-2.5 py-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Yield</p>
+                            <p className="mt-0.5 font-mono text-sm font-extrabold text-teal-700 tabular-nums">{stats.efficiency}%</p>
+                          </div>
+                          <div className="rounded-lg border border-slate-200/80 bg-slate-50/80 px-2.5 py-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Formulas</p>
+                            <p className="mt-0.5 font-mono text-sm font-extrabold text-slate-900 tabular-nums">{stats.formulationCount}</p>
+                          </div>
+                        </div>
                       </div>
                     ) : (
                       <div className="my-auto flex items-center gap-3">
@@ -1314,7 +1330,7 @@ export default function DashboardPage() {
               )}
 
               {bottomTab === 'dispatch' && (
-                <div>
+                <div className="flex flex-1 min-h-0 flex-col">
                   <div className="grid grid-cols-2 gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2 sm:grid-cols-4">
                     {[
                       { label: 'Ready to Dispatch', value: dispatchStages.readyToDispatch, tone: dispatchStages.readyToDispatch > 0 ? 'text-amber-700' : 'text-slate-800' },
@@ -1332,7 +1348,7 @@ export default function DashboardPage() {
                       </Link>
                     ))}
                   </div>
-                  <div className="max-h-[210px] overflow-auto">
+                  <div className="flex-1 min-h-0 overflow-auto">
                     <table className="w-full text-xs">
                       <thead>
                         <tr className="border-b border-slate-100 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -1376,7 +1392,7 @@ export default function DashboardPage() {
               )}
 
               {bottomTab === 'production' && (
-                <div className="max-h-[250px] overflow-auto">
+                <div className="flex-1 min-h-0 overflow-auto">
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-slate-100 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">
