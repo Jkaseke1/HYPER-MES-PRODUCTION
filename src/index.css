@@ -67,17 +67,15 @@
 
 @layer utilities {
   .animate-in {
-    animation: animate-in 0.2s ease-out;
+    animation: animate-in 0.16s ease-out;
   }
 
   @keyframes animate-in {
     from {
       opacity: 0;
-      transform: scale(0.95);
     }
     to {
       opacity: 1;
-      transform: scale(1);
     }
   }
 

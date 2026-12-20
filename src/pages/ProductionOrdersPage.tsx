@@ -522,7 +522,7 @@ export default function ProductionOrdersPage() {
       setOrders((data as ProductionOrder[]) || []);
     }
     if (!silent) setLoading(false);
-  }, [tab, search]);
+  }, []);
 
   useEffect(() => { fetchOrders(); }, [fetchOrders]);
 
@@ -586,16 +586,24 @@ export default function ProductionOrdersPage() {
     }
   }, [notifyFinishedGoodsTransferResult]);
 
+  // Fast 5s polling whenever any order is actively posting/queued in Sage; gentle 30s when idle.
+  const hasActiveSageSync = Object.values(sageIssueStatuses).some((s) =>
+    ['pending', 'processing', 'retry'].includes(String(s?.status || '').toLowerCase())
+  );
+  const orderIdsKey = orders.map((order) => order.id).filter(Boolean).join(',');
+
   useEffect(() => {
-    const orderIds = orders.map((order) => order.id).filter(Boolean);
+    const orderIds = orderIdsKey ? orderIdsKey.split(',') : [];
     loadSageIssueStatuses(orderIds);
     loadFinishedGoodsTransferStatuses(orderIds);
+    const pollMs = hasActiveSageSync ? 5000 : 30000;
     const interval = window.setInterval(() => {
       loadSageIssueStatuses(orderIds);
       loadFinishedGoodsTransferStatuses(orderIds);
-    }, 60000);
+      if (hasActiveSageSync) void fetchOrders(true);
+    }, pollMs);
     return () => window.clearInterval(interval);
-  }, [orders, loadSageIssueStatuses, loadFinishedGoodsTransferStatuses]);
+  }, [orderIdsKey, hasActiveSageSync, fetchOrders, loadSageIssueStatuses, loadFinishedGoodsTransferStatuses]);
 
   const loadSageIssueStatus = useCallback(async (orderId: string, notify = false) => {
     const { data, error } = await supabase
@@ -637,7 +645,8 @@ export default function ProductionOrdersPage() {
     }
 
     loadSageIssueStatus(selected.id);
-    const interval = window.setInterval(() => loadSageIssueStatus(selected.id, true), 60000);
+    const activePollMs = ['pending', 'processing', 'retry'].includes(String(sageIssueStatus?.status || '').toLowerCase()) ? 5000 : 30000;
+    const interval = window.setInterval(() => loadSageIssueStatus(selected.id, true), activePollMs);
     return () => window.clearInterval(interval);
   }, [selected?.id, loadSageIssueStatus]);
 
@@ -727,10 +736,10 @@ export default function ProductionOrdersPage() {
         if (updatedOrder?.id) {
           setSelected((current) => current?.id === updatedOrder.id ? { ...current, ...updatedOrder } : current);
         }
-        fetchOrders();
+        void fetchOrders(true);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'production_order_materials' }, () => {
-        fetchOrders();
+        void fetchOrders(true);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'finished_goods_transfers' }, (payload) => {
         const transfer = payload.new as FinishedGoodsTransferStatus;
