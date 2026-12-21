@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { Formulation, FormulationIngredient, RawMaterial } from '../types/database';
 import { supabase } from '../lib/supabase';
 import Modal from '../components/ui/Modal';
+import SearchableSelect, { SearchableOption } from '../components/ui/SearchableSelect';
 import './formula-editor.css';
 import './formulations-page.css';
 import StatusBadge from '../components/ui/StatusBadge';
@@ -3239,25 +3240,45 @@ export default function FormulationsPage() {
                     </div>
                   </td>
                   <td className="py-1.5 pr-2">
-                    <select value={ing.raw_material_id} onChange={e => { const u = [...ings]; u[idx] = { ...u[idx], raw_material_id: e.target.value, unit: 'kg' }; setIngs(u); }} className="w-full px-2 py-1.5 border border-slate-200 rounded text-sm bg-white focus:outline-none focus:border-teal-500 font-medium">
-                      <option value="">Select component / material...</option>
-                      {draftFormulaMaterialIds.size > 0 && <optgroup label="✓ Materials already in this formula / BOM (shown first)">
-                        {formulaMaterials.filter(m => draftFormulaMaterialIds.has(m.id)).map(m => (
-                          <option key={m.id} value={m.id}>{m.code} — {m.name}</option>
-                        ))}
-                      </optgroup>
-                      }
-                      <optgroup label="🌾 All other raw materials">
-                        {formulaMaterials.filter(m => !draftFormulaMaterialIds.has(m.id) && !isMacropackMaterial(m)).map(m => (
-                          <option key={m.id} value={m.id}>{m.code} — {m.name}</option>
-                        ))}
-                      </optgroup>
-                      <optgroup label="📦 Other premixes / manufactured materials">
-                        {formulaMaterials.filter(m => !draftFormulaMaterialIds.has(m.id) && isMacropackMaterial(m)).map(m => (
-                          <option key={m.id} value={m.id}>📦 {m.code} — {m.name}</option>
-                        ))}
-                      </optgroup>
-                    </select></td>
+                    <SearchableSelect
+                      value={ing.raw_material_id}
+                      onChange={(val) => {
+                        const u = [...ings];
+                        u[idx] = { ...u[idx], raw_material_id: val, unit: 'kg' };
+                        setIngs(u);
+                      }}
+                      placeholder="Search & select material..."
+                      searchPlaceholder="Type code or name (e.g. MAW, Maize, Premix)..."
+                      options={([
+                        ...(draftFormulaMaterialIds.size > 0
+                          ? formulaMaterials
+                              .filter((m) => draftFormulaMaterialIds.has(m.id))
+                              .map((m): SearchableOption => ({
+                                value: m.id,
+                                code: m.code,
+                                label: m.name,
+                                group: '✓ Materials already in this formula',
+                              }))
+                          : []),
+                        ...formulaMaterials
+                          .filter((m) => !draftFormulaMaterialIds.has(m.id) && !isMacropackMaterial(m))
+                          .map((m): SearchableOption => ({
+                            value: m.id,
+                            code: m.code,
+                            label: m.name,
+                            group: 'Raw Materials',
+                          })),
+                        ...formulaMaterials
+                          .filter((m) => !draftFormulaMaterialIds.has(m.id) && isMacropackMaterial(m))
+                          .map((m): SearchableOption => ({
+                            value: m.id,
+                            code: m.code,
+                            label: m.name,
+                            group: 'Premixes & Macro Packs',
+                          })),
+                      ])}
+                    />
+                  </td>
                   <td className="py-1.5 pr-2">
                     <input
                       type="text"

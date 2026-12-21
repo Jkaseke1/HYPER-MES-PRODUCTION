@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Package, AlertTriangle, CheckCircle2, Plus, Trash2, Loader2, Sparkles } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import SearchableSelect from '../ui/SearchableSelect';
 
 interface PackagingSKU {
   id: string;
@@ -60,7 +61,7 @@ export default function PackagingDeclaration({
 
   useEffect(() => {
     fetchSkus();
-  }, [actualOutputQty, formulationId, unitSize, formulationName]);
+  }, [actualOutputQty, productionOrderId, formulationId, unitSize, formulationName]);
 
   async function fetchSkus() {
     try {
@@ -109,12 +110,17 @@ export default function PackagingDeclaration({
 
         if (!orderPkgErr && orderPkgItems && orderPkgItems.length > 0) {
           for (const item of orderPkgItems) {
-            const sku = availableSkus.find(
-              (s) =>
-                s.id === item.packaging_sku_id ||
-                (s.sage_stock_code || '').toLowerCase() === (item.item_code || '').toLowerCase() ||
-                s.sku_code?.toLowerCase() === (item.item_code || '').toLowerCase()
-            );
+            const targetCode = (item.item_code || '').trim().toLowerCase();
+            // Always prioritize the live item_code (in case packaging was corrected) before falling back to packaging_sku_id
+            const sku =
+              (targetCode
+                ? availableSkus.find(
+                    (s) =>
+                      (s.sage_stock_code || '').trim().toLowerCase() === targetCode ||
+                      (s.sku_code || '').trim().toLowerCase() === targetCode
+                  )
+                : undefined) ||
+              availableSkus.find((s) => s.id === item.packaging_sku_id);
 
             if (sku && sku.bag_size_kg > 0) {
               const bags = Number(item.planned_qty) > 0
@@ -144,11 +150,16 @@ export default function PackagingDeclaration({
 
         if (!bomErr && bomItems && bomItems.length > 0) {
           for (const item of bomItems) {
-            const sku = availableSkus.find(
-              (s) =>
-                s.id === item.packaging_sku_id ||
-                s.sku_code?.toLowerCase() === (item.item_code || '').toLowerCase()
-            );
+            const targetCode = (item.item_code || '').trim().toLowerCase();
+            const sku =
+              (targetCode
+                ? availableSkus.find(
+                    (s) =>
+                      (s.sage_stock_code || '').trim().toLowerCase() === targetCode ||
+                      (s.sku_code || '').trim().toLowerCase() === targetCode
+                  )
+                : undefined) ||
+              availableSkus.find((s) => s.id === item.packaging_sku_id);
 
             if (sku && sku.bag_size_kg > 0) {
               const bags = outputInKg > 0 ? Math.max(1, Math.round(outputInKg / sku.bag_size_kg)) : 0;
@@ -454,19 +465,21 @@ export default function PackagingDeclaration({
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
                   <div className="md:col-span-6 space-y-1">
                     <label className="block text-[11px] font-bold text-slate-500 uppercase">Packaging SKU</label>
-                    <select
+                    <SearchableSelect
                       value={line.packaging_sku_id}
-                      onChange={(e) => updateLine(line.id, 'packaging_sku_id', e.target.value)}
+                      onChange={(val) => updateLine(line.id, 'packaging_sku_id', val)}
                       disabled={disabled || saving}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-white"
-                    >
-                      <option value="">Select Packaging SKU...</option>
-                      {skus.map((sku) => (
-                        <option key={sku.id} value={sku.id}>
-                          {sku.sku_code} — {sku.description} ({sku.bag_size_kg} kg/bag)
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="Search & select Packaging SKU..."
+                      searchPlaceholder="Type bag code or description (e.g. PAS0050, Starter 50kg)..."
+                      emptyMessage="No matching packaging SKUs"
+                      className="text-xs border-slate-300"
+                      options={skus.map((sku) => ({
+                        value: sku.id,
+                        code: sku.sku_code,
+                        label: `${sku.description} (${sku.bag_size_kg} kg/bag)`,
+                        keywords: `${sku.sage_stock_code || ''} ${sku.bag_size_kg}kg`,
+                      }))}
+                    />
                   </div>
 
                   <div className="md:col-span-3 space-y-1">

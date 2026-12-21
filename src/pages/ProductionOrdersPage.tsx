@@ -9,6 +9,7 @@ import { ProductionOrder, Formulation, Machine as ProductionLine, Profile, Produ
 import { Dialog, DialogContent } from '../components/ui/dialog';
 import { Badge } from '../components/ui/badge';
 import StatusBadge from '../components/ui/StatusBadge';
+import SearchableSelect from '../components/ui/SearchableSelect';
 import PackagingDeclaration from '../components/production/PackagingDeclaration';
 import StickyOperationsPanel from '../components/layout/StickyOperationsPanel';
 import './production-orders.css';
@@ -3178,19 +3179,21 @@ export default function ProductionOrdersPage() {
 
                   return (
                     <div>
-                      <select
+                      <SearchableSelect
                         value={form.formulation_id}
-                        onChange={(e) => onFormulationChange(e.target.value)}
-                        className={`${inputCls} font-bold text-slate-900 focus:ring-2 focus:ring-teal-500`}
-                        required
-                      >
-                        <option value="">Select formula...</option>
-                        {dailyActiveFormulations.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.code} - {f.name} (v{f.version})
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => onFormulationChange(val)}
+                        placeholder="Search & select formula..."
+                        searchPlaceholder="Type code or product name (e.g. BSC50, Rabbit)..."
+                        emptyMessage="No active formulas match your search"
+                        className="py-2 font-bold text-slate-900 border-slate-300"
+                        options={dailyActiveFormulations.map((f) => ({
+                          value: f.id,
+                          code: f.code,
+                          label: f.name,
+                          sublabel: `Version v${f.version}`,
+                          keywords: `${(f as any).sage_code || ''} v${f.version}`,
+                        }))}
+                      />
                       {dailyActiveFormulations.length === 0 && (
                         <div className="mt-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 space-y-1">
                           <p className="font-bold">🔒 No Formulations Currently Active for Today</p>
@@ -3332,19 +3335,19 @@ export default function ProductionOrdersPage() {
                   </div>
                 ) : (
                   <div className="space-y-1.5">
-                    <select
+                    <SearchableSelect
                       value={selectedPackagingCode}
-                      onChange={(e) => setSelectedPackagingCode(e.target.value)}
-                      className={`${inputCls} font-semibold ${!selectedPackagingCode ? 'border-amber-400 bg-white' : 'border-teal-300'}`}
-                      required
-                    >
-                      <option value="">-- Select Packaging SKU (required to create order) --</option>
-                      {availablePackagingOptions.map((opt) => (
-                        <option key={opt.code} value={opt.code}>
-                          {opt.code} — {opt.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setSelectedPackagingCode(val)}
+                      placeholder="Search & select Packaging SKU (required)..."
+                      searchPlaceholder="Type bag code or name (e.g. PAS0050, Starter 50kg)..."
+                      emptyMessage="No matching packaging bags found"
+                      className={`py-2 font-semibold ${!selectedPackagingCode ? 'border-amber-400 bg-white' : 'border-teal-300'}`}
+                      options={availablePackagingOptions.map((opt) => ({
+                        value: opt.code,
+                        code: opt.code,
+                        label: opt.name,
+                      }))}
+                    />
                     {!selectedPackagingCode && (
                       <p className="text-[11px] font-medium text-amber-800">
                         Pick the bag SKU for this batch before clicking Create Order.
