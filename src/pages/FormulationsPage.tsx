@@ -803,12 +803,14 @@ export default function FormulationsPage() {
       return;
     }
 
-    const ingredientTotal = ings
-      .filter((ingredient) => ingredient.raw_material_id)
-      .reduce((sum, ingredient) => sum + (Number(ingredient.quantity) || 0), 0);
-    const entered = ings.filter(i => i.raw_material_id);
-    if (entered.some(i => !Number.isFinite(i.quantity) || i.quantity <= 0 || !Number.isFinite(i.percentage) || i.percentage < 0 || i.percentage > 100)) {
-      notifyEditorError('Each ingredient needs a positive quantity and a percentage between 0 and 100.');
+    const entered = ings.filter(i => i.raw_material_id && Number.isFinite(i.quantity) && i.quantity > 0);
+    if (!entered.length) {
+      notifyEditorError('Add at least one ingredient with a positive quantity before saving.');
+      return;
+    }
+    const ingredientTotal = entered.reduce((sum, ingredient) => sum + (Number(ingredient.quantity) || 0), 0);
+    if (entered.some(i => !Number.isFinite(i.percentage) || i.percentage < 0 || i.percentage > 100)) {
+      notifyEditorError('Each ingredient needs a valid percentage between 0 and 100.');
       return;
     }
     if (Math.abs(entered.reduce((sum, i) => sum + i.percentage, 0) - 100) > 0.01) {
@@ -866,7 +868,7 @@ export default function FormulationsPage() {
       
       console.log('Saving formulation with variants:', payload.unit_size_variants);
 
-      const rows = [...ings, ...countedBomLines]
+      const rows = [...entered, ...countedBomLines]
         .filter(i => i.raw_material_id)
         .map((i, idx) => ({
           raw_material_id: i.raw_material_id,
@@ -1210,31 +1212,121 @@ export default function FormulationsPage() {
     }
   };
 
+  const suggestBomCodesForPackSize = (formulaName: string, packSize: string): { code: string; sage_code: string } => {
+    const cleanBase = (stripBagSizeFromFormulaName(formulaName) || formulaName).trim();
+    const normBase = cleanBase.toLowerCase();
+    const digitsMatch = String(packSize || '').match(/(\d+)/);
+    const numVal = digitsMatch ? parseInt(digitsMatch[1], 10) : null;
+    const isBulk = /^bulk$/i.test(String(packSize || '').trim());
+
+    // 1. Check all existing formulations with the same Master Formula name
+    const siblings = formulations.filter(
+      (f) => (stripBagSizeFromFormulaName(f.name) || f.name).trim().toLowerCase() === normBase
+    );
+
+    // 1a. Exact pack-size match in existing BOMs (e.g., Rabbit Pellets + 50kg -> existing RBP50)
+    if (numVal !== null) {
+      const exactSibling = siblings.find((f) => {
+        const codeDigits = String(f.code || '').match(/(\d+)$/);
+        const sageDigits = String((f as any).sage_code || '').match(/(\d+)$/);
+        const varMatch = Array.isArray((f as any).unit_size_variants) &&
+          (f as any).unit_size_variants.some((v: any) => String(v?.size || '').toLowerCase() === packSize.toLowerCase());
+        return (
+          varMatch ||
+          (codeDigits && parseInt(codeDigits[1], 10) === numVal) ||
+          (sageDigits && parseInt(sageDigits[1], 10) === numVal)
+        );
+      });
+      if (exactSibling) {
+        const resolvedCode = String(exactSibling.code || '').trim().toUpperCase();
+        const resolvedSage = String((exactSibling as any).sage_code || exactSibling.code || '').trim().toUpperCase();
+        if (resolvedCode) return { code: resolvedCode, sage_code: resolvedSage || resolvedCode };
+      }
+    }
+
+    // 1b. Derive letter prefix from any sibling variant (e.g., RBP10 / RBP05 -> prefix "RBP")
+    let prefix = '';
+    let usesTwoDigitSingle = false;
+    for (const s of siblings) {
+      const rawCode = String((s as any).sage_code || s.code || '').trim().toUpperCase();
+      const m = rawCode.match(/^([A-Z]{2,8})(\d+)$/);
+      if (m) {
+        prefix = m[1];
+        if (m[2].length === 2 && m[2].startsWith('0')) usesTwoDigitSingle = true;
+        break;
+      }
+    }
+
+    // 2. Fallback: smart acronym from formula name (e.g., "Rabbit Pellets" -> "RBP", "Broiler Starter Crumbs" -> "BSC")
+    if (!prefix) {
+      const words = cleanBase
+        .replace(/[^a-zA-Z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter(Boolean);
+      if (words.length >= 3) {
+        prefix = (words[0][0] + words[1][0] + words[2][0]).toUpperCase();
+      } else if (words.length === 2) {
+        const w1 = words[0].toUpperCase();
+        const w2 = words[1].toUpperCase();
+        // e.g. Rabbit Pellets -> RBP (first + consonant/2nd letter of word 1 + first of word 2)
+        const secondChar = (w1.slice(1).match(/[BCDFGHJKLMNPQRSTVWXYZ]/) || [w1[1] || ''])[0];
+        prefix = `${w1[0]}${secondChar}${w2[0]}`.toUpperCase();
+      } else if (words.length === 1) {
+        prefix = words[0].slice(0, 3).toUpperCase();
+      }
+    }
+
+    const suffix = isBulk
+      ? 'BLK'
+      : numVal !== null
+        ? numVal < 10 && (usesTwoDigitSingle || prefix.length === 3)
+          ? String(numVal).padStart(2, '0')
+          : String(numVal)
+        : '';
+
+    const suggested = `${prefix}${suffix}`.toUpperCase();
+    return { code: suggested, sage_code: suggested };
+  };
+
   const continueToBom = async () => {
+    setEditorError(null);
+    const notifyPhase1Error = (msg: string) => {
+      setEditorError(msg);
+      toast.error(msg);
+    };
+
     const cleanBaseName = stripBagSizeFromFormulaName(form.name) || form.name.trim();
     if (!cleanBaseName) {
-      alert('Formula Name is required.');
+      notifyPhase1Error('Formula Name is required.');
+      return;
+    }
+    if (!formulaBatchSize || formulaBatchSize <= 0) {
+      notifyPhase1Error('Enter a reference batch size before continuing to BOM.');
       return;
     }
     const entered = ings.filter(i => i.raw_material_id);
-    if (!formulaBatchSize || formulaBatchSize <= 0) {
-      alert('Enter a reference batch size before continuing to BOM.');
-      return;
-    }
-    if (!entered.length || entered.some(i => !Number.isFinite(i.quantity) || i.quantity <= 0)) {
-      alert('Enter a positive quantity for every formula ingredient before continuing to BOM.');
+    const positiveEntered = entered.filter(i => Number.isFinite(i.quantity) && i.quantity > 0);
+    const zeroRemovedCount = entered.length - positiveEntered.length;
+
+    if (!positiveEntered.length) {
+      notifyPhase1Error('Add at least one ingredient with a positive quantity before continuing to BOM.');
       return;
     }
 
+    if (zeroRemovedCount > 0) {
+      toast.success(`Removed ${zeroRemovedCount} zero-quantity ingredient${zeroRemovedCount === 1 ? '' : 's'}.`);
+    }
+
+    const positiveTotal = positiveEntered.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
     let preparedIngs: IngRow[];
-    if (Math.abs(formulaIngredientTotal - formulaBatchSize) > 0.01) {
+    if (Math.abs(positiveTotal - formulaBatchSize) > 0.01) {
       if (!legacyBomNotice) {
-        alert(`The formula total must equal the reference batch size before continuing. Current total: ${formulaIngredientTotal.toFixed(2)} kg; reference batch: ${formulaBatchSize.toFixed(2)} kg.`);
+        notifyPhase1Error(`The formula total must equal the reference batch size before continuing. Current total: ${positiveTotal.toFixed(2)} kg; reference batch: ${formulaBatchSize.toFixed(2)} kg.`);
         return;
       }
-      preparedIngs = recalculateFromFormula(ings, formulaBatchSize);
+      preparedIngs = recalculateFromFormula(positiveEntered, formulaBatchSize);
     } else {
-      preparedIngs = recalculatePercentages(ings, formulaBatchSize);
+      preparedIngs = recalculatePercentages(positiveEntered, formulaBatchSize);
     }
     setIngs(preparedIngs);
     if (cleanBaseName !== form.name) {
@@ -2986,7 +3078,13 @@ export default function FormulationsPage() {
                             onClick={() => {
                               const v = [...form.unit_size_variants];
                               v[0] = { size, batch_size: formulaBatchSize || STANDARD_FORMULA_BATCH_KG };
-                              setForm({ ...form, unit_size_variants: v });
+                              const suggested = suggestBomCodesForPackSize(form.name, size);
+                              setForm({
+                                ...form,
+                                unit_size_variants: v,
+                                code: suggested.code || form.code,
+                                sage_code: suggested.sage_code || form.sage_code,
+                              });
                             }}
                             className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
                               active
