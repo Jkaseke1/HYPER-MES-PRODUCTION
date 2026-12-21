@@ -1143,46 +1143,81 @@ export default function ProductionOrdersPage() {
 
       // Ensure planned_qty is a valid number and not multiplied
       const plannedQty = parseFloat(String(form.planned_qty));
-      
-      // Generate official batch number only on actual form submission
-      const officialBatchNumber = await generateProductionBatchNumber();
 
-      // Debug: Log form data before submission
-      console.log('Creating order with form data:', {
-        batch_number: officialBatchNumber,
-        formulation_id: form.formulation_id,
-        machine_id: form.machine_id,
-        planned_qty: plannedQty,
-        status: 'pending'
-      });
+      // Guard against duplicate Sage External References (Sage _etblManufProcess blocks duplicate cOtherRefNumber)
+      const trimmedExtRef = form.sage_mfp_external_reference.trim();
+      if (trimmedExtRef) {
+        if (/^MFP$/i.test(trimmedExtRef)) {
+          throw new Error('External Reference "MFP" is already used in Sage. Enter a unique reference or leave it blank to use the Batch # automatically.');
+        }
+        const { data: existingExt } = await supabase
+          .from('production_orders')
+          .select('batch_number')
+          .ilike('sage_mfp_external_reference', trimmedExtRef)
+          .limit(1)
+          .maybeSingle();
+        if (existingExt?.batch_number) {
+          throw new Error(
+            `External Reference "${trimmedExtRef}" is already used on ${existingExt.batch_number}. Sage requires a unique External Reference — enter a different value or leave it blank.`
+          );
+        }
+      }
       
-      const { data: createdOrder, error } = await supabase.from('production_orders').insert({
-        batch_number: officialBatchNumber,
-        plan_id: form.plan_id || null,
-        formulation_id: form.formulation_id || null,
-        machine_id: form.machine_id, // Required field - NOT NULL in database
-        planned_qty: plannedQty, 
-        planned_bags: Number(form.planned_bags || bagsFromKg(plannedQty, form.unit_size)),
-        actual_qty: plannedQty,
-        actual_bags: Number(form.planned_bags || bagsFromKg(plannedQty, form.unit_size)),
-        unit: 'kg',
-        unit_size: form.unit_size,
-        priority: form.priority, 
-        planned_start: form.planned_start || null,
-        planned_end: form.planned_end || null, 
-        operator_id: form.operator_id || null,
-        created_by: profile?.id || null,
-        shift: form.shift,
-        operators: form.operators || null,
-        labour_force: form.labour_force === '' ? null : Number(form.labour_force),
-        week_number: form.week_number === '' ? null : Number(form.week_number),
-        notes: form.notes, 
-        sage_mfp_external_reference: form.sage_mfp_external_reference.trim() || null,
-        sage_mfp_description: form.sage_mfp_description.trim() || null,
-        status: 'pending',
-      }).select('id').single();
+      // Reserve an atomic, collision-free MFP batch number on actual submission.
+      // If multiple users submit at the exact same millisecond, retry cleanly with the next sequence number.
+      let officialBatchNumber = '';
+      let createdOrder: { id: string } | null = null;
+      let lastInsertError: any = null;
 
-      if (error) throw error;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        officialBatchNumber = await generateProductionBatchNumber();
+
+        const { data: inserted, error: insertError } = await supabase.from('production_orders').insert({
+          batch_number: officialBatchNumber,
+          plan_id: form.plan_id || null,
+          formulation_id: form.formulation_id || null,
+          machine_id: form.machine_id, // Required field - NOT NULL in database
+          planned_qty: plannedQty,
+          planned_bags: Number(form.planned_bags || bagsFromKg(plannedQty, form.unit_size)),
+          actual_qty: plannedQty,
+          actual_bags: Number(form.planned_bags || bagsFromKg(plannedQty, form.unit_size)),
+          unit: 'kg',
+          unit_size: form.unit_size,
+          priority: form.priority,
+          planned_start: form.planned_start || null,
+          planned_end: form.planned_end || null,
+          operator_id: form.operator_id || null,
+          created_by: profile?.id || null,
+          shift: form.shift,
+          operators: form.operators || null,
+          labour_force: form.labour_force === '' ? null : Number(form.labour_force),
+          week_number: form.week_number === '' ? null : Number(form.week_number),
+          notes: form.notes,
+          sage_mfp_external_reference: form.sage_mfp_external_reference.trim() || null,
+          sage_mfp_description: form.sage_mfp_description.trim() || null,
+          status: 'pending',
+        }).select('id').single();
+
+        if (!insertError && inserted) {
+          createdOrder = inserted;
+          lastInsertError = null;
+          break;
+        }
+
+        const isDuplicateBatch =
+          insertError?.code === '23505' ||
+          String(insertError?.message || '').toLowerCase().includes('batch_number') ||
+          String(insertError?.message || '').toLowerCase().includes('duplicate key');
+
+        if (!isDuplicateBatch) {
+          lastInsertError = insertError;
+          break;
+        }
+        lastInsertError = insertError;
+      }
+
+      if (lastInsertError || !createdOrder) throw lastInsertError || new Error('Failed to create production order.');
+      toast.success(`Production Order ${officialBatchNumber} created!`);
 
       const plannedBagsCount = Number(form.planned_bags || bagsFromKg(plannedQty, form.unit_size));
       const selectedPkgOpt = selectedPackagingCode
@@ -3189,7 +3224,7 @@ export default function ProductionOrdersPage() {
                   maxLength={50}
                   value={form.sage_mfp_external_reference}
                   onChange={(e) => setForm({ ...form, sage_mfp_external_reference: e.target.value })}
-                  placeholder="e.g. BN134726 (defaults to Batch #)"
+                  placeholder="Optional — must be unique (leave blank to use Batch #)"
                   className={`${inputCls} font-mono`}
                 />
               </div>
