@@ -262,6 +262,7 @@ export default function FormulationsPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [formulaStage, setFormulaStage] = useState<FormulaStage>('formula');
   const [formulaSaveFeedback, setFormulaSaveFeedback] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [editorError, setEditorError] = useState<string | null>(null);
   const [dragIngIdx, setDragIngIdx] = useState<number | null>(null);
   const [legacyBomNotice, setLegacyBomNotice] = useState<LegacyBomNotice | null>(null);
   const [selected, setSelected] = useState<Formulation | null>(null);
@@ -774,12 +775,18 @@ export default function FormulationsPage() {
   }
 
   async function handleSave() {
+    setEditorError(null);
+    const notifyEditorError = (msg: string) => {
+      setEditorError(msg);
+      toast.error(msg);
+    };
+
     if (ings.some(i => i.raw_material_id && i.unit !== 'kg')) {
-      alert('Formula mass ingredients must be entered in kg. Reopen the formula to convert imported units.');
+      notifyEditorError('Formula mass ingredients must be entered in kg. Reopen the formula to convert imported units.');
       return;
     }
     if (!form.name.trim() || !form.code.trim()) {
-      alert('Name and Code are required.');
+      notifyEditorError('Formula Name and BOM Code are required.');
       return;
     }
 
@@ -787,12 +794,12 @@ export default function FormulationsPage() {
     const firstVariantBatch = form.unit_size_variants?.[0]?.batch_size || 0;
     const resolvedBatchSize = Number(form.batch_size) || firstVariantBatch;
     if (!Number.isFinite(resolvedBatchSize) || resolvedBatchSize <= 0) {
-      alert('Enter a valid reference batch size greater than zero kg.');
+      notifyEditorError('Enter a valid reference batch size greater than zero kg.');
       return;
     }
 
     if (ings.every(i => !i.raw_material_id)) {
-      alert('Add at least one ingredient before saving.');
+      notifyEditorError('Add at least one ingredient before saving.');
       return;
     }
 
@@ -801,15 +808,15 @@ export default function FormulationsPage() {
       .reduce((sum, ingredient) => sum + (Number(ingredient.quantity) || 0), 0);
     const entered = ings.filter(i => i.raw_material_id);
     if (entered.some(i => !Number.isFinite(i.quantity) || i.quantity <= 0 || !Number.isFinite(i.percentage) || i.percentage < 0 || i.percentage > 100)) {
-      alert('Each ingredient needs a positive quantity and a percentage between 0 and 100.');
+      notifyEditorError('Each ingredient needs a positive quantity and a percentage between 0 and 100.');
       return;
     }
     if (Math.abs(entered.reduce((sum, i) => sum + i.percentage, 0) - 100) > 0.01) {
-      alert('Ingredient percentages must total 100% before saving the formula and BOM.');
+      notifyEditorError('Ingredient percentages must total 100% before saving the formula and BOM.');
       return;
     }
     if (Math.abs(ingredientTotal - resolvedBatchSize) > 0.01) {
-      alert(`Formula mass balance must equal the reference batch size. Ingredients total ${ingredientTotal.toFixed(2)} kg; reference batch is ${resolvedBatchSize.toFixed(2)} kg.`);
+      notifyEditorError(`Formula mass balance must equal the reference batch size. Ingredients total ${ingredientTotal.toFixed(2)} kg; reference batch is ${resolvedBatchSize.toFixed(2)} kg.`);
       return;
     }
 
@@ -819,18 +826,34 @@ export default function FormulationsPage() {
       const validVariants = form.unit_size_variants
         .map((variant, index) => index === 0 ? { ...variant, batch_size: resolvedBatchSize } : variant)
         .filter(v => v.size && v.batch_size > 0);
-      
-      const sourceFormula = !editId && sourceFormulaId
-        ? formulations.find(f => f.id === sourceFormulaId)
-        : null;
-      const isNewProductFromTemplate = Boolean(
-        !editId && sourceFormula && form.code.trim().toUpperCase() !== String(sourceFormula.code || '').trim().toUpperCase()
-      );
-      const resolvedSourceId = editId || (isNewProductFromTemplate ? null : (sourceFormulaId || null));
+
+      const normalizedCode = form.code.trim().toUpperCase();
+      // If this BOM Code already exists (e.g. BGP25), automatically link to its latest revision
+      // so save_formula_revision cleanly creates the next version instead of rejecting with an error.
+      let matchingExistingByCode = formulations
+        .filter(f => String(f.code || '').trim().toUpperCase() === normalizedCode)
+        .sort((a, b) => (Number(b.version) || 0) - (Number(a.version) || 0))[0] || null;
+
+      if (!editId && !matchingExistingByCode) {
+        const { data: dbMatch } = await supabase
+          .from('formulations')
+          .select('id, code, version')
+          .ilike('code', form.code.trim())
+          .order('version', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (dbMatch?.id) {
+          matchingExistingByCode = dbMatch as any;
+        }
+      }
+
+      const resolvedSourceId = editId || matchingExistingByCode?.id || null;
 
       const payload = {
         ...form,
-        version: isNewProductFromTemplate ? 1 : form.version,
+        code: form.code.trim(),
+        sage_code: (form.sage_code || '').trim(),
+        version: resolvedSourceId ? (Number(matchingExistingByCode?.version || form.version) || 1) : 1,
         batch_unit: 'kg',
         unit_size_variants: validVariants.length > 0 ? validVariants : null,
         batch_size: resolvedBatchSize,
@@ -882,22 +905,27 @@ export default function FormulationsPage() {
         setActiveSavedFormulaId(null);
       }
 
+      const successMsg = savedFormula.id === editId
+        ? `BOM ${form.code} is unchanged; v${savedFormula.version} preserved.`
+        : `Production BOM ${form.code} v${savedFormula.version} saved as draft.`;
       setEditOpen(false);
-      setToastMessage(savedFormula.id === editId ? `Formula ${form.code} is unchanged; v${savedFormula.version} preserved.` : `Formula ${form.code} v${savedFormula.version} saved as a new draft. Finance activation is required.`);
+      setEditorError(null);
+      setToastMessage(successMsg);
+      toast.success(successMsg);
       fetchFormulations();
     } catch (error: any) {
       console.error('Error saving formulation:', error);
-      // Friendlier message for unique-constraint collisions
+      // Modern toast + inline modal banner (no native browser alert)
       if (error?.code === '23505' && /formulations_code_key/.test(error?.message || '')) {
-        alert(`A formulation with code "${form.code}" already exists. Use a different code, or open the existing one and click Edit.`);
+        notifyEditorError(`A BOM with code "${form.code}" already exists. Use a different BOM Code or edit the existing one.`);
       } else if (error?.code === '23505') {
-        alert(`Duplicate value: ${error.details || error.message}`);
+        notifyEditorError(`Duplicate value: ${error.details || error.message}`);
       } else if (error?.code === 'PGRST202') {
-        alert('Apply the formula revision migration (20261012120000_atomic_formula_versions.sql) in LIVE Supabase, then refresh. No existing formula was overwritten.');
+        notifyEditorError('Apply the formula revision migration (20261012120000_atomic_formula_versions.sql) in Supabase, then refresh.');
       } else if (error?.code === 'PGRST204' && /unit_size_variants/.test(error?.message || '')) {
-        alert('LIVE needs the formula metadata migration (20261009090000_add_formulation_unit_size_variants.sql). No formula was saved. Apply it in the LIVE Supabase SQL Editor, then refresh this page.');
+        notifyEditorError('Supabase needs the formula metadata migration (20261009090000_add_formulation_unit_size_variants.sql).');
       } else {
-        alert(`Failed to save formulation: ${error.message || error}`);
+        notifyEditorError(error?.message || String(error) || 'Failed to save Production BOM.');
       }
     } finally {
       setSaving(false);
@@ -2687,6 +2715,22 @@ export default function FormulationsPage() {
           )}
         </div>
       }>
+        {editorError && (
+          <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-900 shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+              <span>{editorError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditorError(null)}
+              className="rounded-md p-1 text-rose-500 hover:bg-rose-100 hover:text-rose-800"
+              aria-label="Dismiss error"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
         {formulaSaveFeedback !== 'idle' && (
           <div className={`mb-4 flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-bold shadow-xs ${
             formulaSaveFeedback === 'saved'
