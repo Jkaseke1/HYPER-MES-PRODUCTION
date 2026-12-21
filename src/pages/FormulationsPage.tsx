@@ -514,11 +514,7 @@ export default function FormulationsPage() {
     const sourceLines = formulaLines.length > 0 ? formulaLines : (bomRes.data || []);
     const referenceBatch = Number(specRes.data?.reference_batch_size) || Number(src.batch_size) || STANDARD_FORMULA_BATCH_KG;
 
-    const copiedVariants = Array.isArray(variants) && variants.length > 0
-      ? variants.map((variant: UnitSizeVariant, index: number) => index === 0
-        ? { ...variant, batch_size: referenceBatch }
-        : variant)
-      : [{ size: '', batch_size: referenceBatch }];
+    const copiedVariants: UnitSizeVariant[] = [{ size: '', batch_size: referenceBatch }];
     const cleanBaseName = stripBagSizeFromFormulaName(src.name) || src.name;
     const cleanDescription = stripBagSizeFromFormulaName(src.description || '') || '';
     const resolvedCategory = getFormulationCategory(cleanBaseName, src.category);
@@ -526,7 +522,7 @@ export default function FormulationsPage() {
       name: cleanBaseName,
       code: '',
       sage_code: '',
-      version: nextVersion,
+      version: 1,
       category: resolvedCategory,
       description: cleanDescription,
       batch_size: String(referenceBatch),
@@ -540,6 +536,8 @@ export default function FormulationsPage() {
       status: 'draft',
     });
     setCopiedBatchSize(referenceBatch);
+    // Phase 1 is recipe ingredients only — never inherit a previous variant's bag/packaging line (e.g. 25kg bag)
+    setCountedBomLines([]);
 
     try {
       if (bomRes.error) throw bomRes.error;
@@ -552,9 +550,6 @@ export default function FormulationsPage() {
         is_critical: !!(bomRes.data || []).find(line => line.raw_material_id === i.raw_material_id)?.is_critical,
       }));
       setIngs(loadedIngredients.length > 0 ? loadedIngredients : [emptyIng()]);
-      if ((bomRes.data || []).length) {
-        setCountedBomLines(normalized.counted.map(line => ({ ...line, percentage: 0, is_critical: !!line.is_critical })));
-      }
     } catch {
       setIngs([emptyIng()]);
     }
@@ -957,9 +952,9 @@ export default function FormulationsPage() {
       setForm((prev) => ({ ...prev, name: cleanBaseName }));
     }
 
-    // For a brand-new formula (Phase 1 has no Code/Sage Code yet), advance directly to Phase 2 (BOM)
-    // where the user assigns Pack Size (50kg / 25kg / 5kg), BOM Code, and Sage Code before saving.
-    if (!editId && !form.code.trim()) {
+    // For a new formula (!editId), Phase 1 never writes to the database — always advance to
+    // Phase 2 (BOM) where the user picks Pack Size (50kg / 25kg / 5kg), BOM Code, and Sage Code before saving.
+    if (!editId) {
       setFormulaStage('bom');
       return;
     }

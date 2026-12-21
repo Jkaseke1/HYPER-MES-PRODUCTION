@@ -7,6 +7,7 @@
   box-shadow: 0 28px 80px rgba(6, 24, 38, 0.30);
 }
 .formula-editor > div:first-child,
+.formula-editor [data-slot='dialog-header'],
 .formula-editor-modal-header {
   position: relative;
   min-height: 72px;
@@ -16,6 +17,7 @@
   color: #ffffff !important;
 }
 .formula-editor > div:first-child::after,
+.formula-editor [data-slot='dialog-header']::after,
 .formula-editor-modal-header::after {
   content: '';
   position: absolute;
@@ -28,6 +30,7 @@
 .formula-editor > div:first-child h2,
 .formula-editor > div:first-child h3,
 .formula-editor > div:first-child [data-slot='dialog-title'],
+.formula-editor [data-slot='dialog-header'] [data-slot='dialog-title'],
 .formula-editor-modal-header [data-slot='dialog-title'] {
   color: #ffffff !important;
   font-size: 20px !important;
