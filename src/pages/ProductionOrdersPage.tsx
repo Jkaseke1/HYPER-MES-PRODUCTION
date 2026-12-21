@@ -175,6 +175,7 @@ export default function ProductionOrdersPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [showOptionalSchedule, setShowOptionalSchedule] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
+  const [openingDeepLink, setOpeningDeepLink] = useState(() => Boolean(searchParams.get('orderId')));
   const [showEditQty, setShowEditQty] = useState(false);
   const [showFinishedGoodsTransfer, setShowFinishedGoodsTransfer] = useState(false);
   const [finishedGoodsTransferQty, setFinishedGoodsTransferQty] = useState('');
@@ -1498,14 +1499,25 @@ export default function ProductionOrdersPage() {
 
   useEffect(() => {
     const orderId = searchParams.get('orderId');
-    if (!orderId || orders.length === 0) return;
+    if (!orderId) {
+      setOpeningDeepLink(false);
+      return;
+    }
+    if (orders.length === 0) {
+      if (!loading) setOpeningDeepLink(false);
+      return;
+    }
     const target = orders.find((o) => o.id === orderId);
-    if (!target) return;
     const next = new URLSearchParams(searchParams);
     next.delete('orderId');
     setSearchParams(next, { replace: true });
-    void openDetail(target);
-  }, [orders, searchParams]);
+    if (!target) {
+      setOpeningDeepLink(false);
+      return;
+    }
+    setOpeningDeepLink(true);
+    void openDetail(target).finally(() => setOpeningDeepLink(false));
+  }, [orders, loading, searchParams]);
 
   const openDetail = async (order: ProductionOrder) => {
     setSelected(order);
@@ -1595,6 +1607,8 @@ export default function ProductionOrdersPage() {
     await Promise.all([
       loadProductionFloorStock(mats.map((m) => m.raw_material_id).filter(Boolean)),
       loadSageStockBalances(mats.map((m) => m.raw_material_id).filter(Boolean)),
+      loadSageIssueStatus(order.id),
+      loadSageCompletionStatus(order.id),
       (order.status === 'pending' || order.status === 'pending_finance') ? loadSagePdCosts(mats, pkgRows) : Promise.resolve(setSagePdCosts({})),
       order.status === 'completed' ? loadBomVariances(order.id) : Promise.resolve(),
     ]);
@@ -3822,6 +3836,15 @@ export default function ProductionOrdersPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {openingDeepLink && !showDetail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040418]/75">
+          <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-700 bg-[#0a1829] px-8 py-6 text-white shadow-2xl">
+            <RefreshCw className="h-6 w-6 animate-spin text-teal-400" />
+            <p className="text-sm font-bold tracking-tight">Opening Batch Workspace...</p>
+          </div>
+        </div>
+      )}
 
       {/* Order Detail Modal - Persistent & Minimizable Workspace */}
       <Dialog
