@@ -3250,8 +3250,9 @@ export default function FormulationsPage() {
                         u[idx] = { ...u[idx], raw_material_id: val, unit: 'kg' };
                         setIngs(u);
                       }}
+                      title="Formula Ingredient Catalogue"
                       placeholder="Search & select material..."
-                      searchPlaceholder="Type code or name (e.g. MAW, Maize, Premix)..."
+                      searchPlaceholder="Search material name, item code or Sage code..."
                       options={([
                         ...(draftFormulaMaterialIds.size > 0
                           ? formulaMaterials
@@ -3260,7 +3261,8 @@ export default function FormulationsPage() {
                                 value: m.id,
                                 code: m.code,
                                 label: m.name,
-                                group: '✓ Materials already in this formula',
+                                unit: m.unit || 'kg',
+                                group: 'In this formula',
                               }))
                           : []),
                         ...formulaMaterials
@@ -3269,7 +3271,8 @@ export default function FormulationsPage() {
                             value: m.id,
                             code: m.code,
                             label: m.name,
-                            group: 'Raw Materials',
+                            unit: m.unit || 'kg',
+                            group: 'Raw materials',
                           })),
                         ...formulaMaterials
                           .filter((m) => !draftFormulaMaterialIds.has(m.id) && isMacropackMaterial(m))
@@ -3277,6 +3280,7 @@ export default function FormulationsPage() {
                             value: m.id,
                             code: m.code,
                             label: m.name,
+                            unit: m.unit || 'kg',
                             group: 'Premixes & Macro Packs',
                           })),
                       ])}

@@ -3182,15 +3182,18 @@ export default function ProductionOrdersPage() {
                       <SearchableSelect
                         value={form.formulation_id}
                         onChange={(val) => onFormulationChange(val)}
+                        title="Production Formula Catalogue"
                         placeholder="Search & select formula..."
-                        searchPlaceholder="Type code or product name (e.g. BSC50, Rabbit)..."
+                        searchPlaceholder="Search formula name, BOM code or Sage code..."
                         emptyMessage="No active formulas match your search"
                         className="py-2 font-bold text-slate-900 border-slate-300"
                         options={dailyActiveFormulations.map((f) => ({
                           value: f.id,
                           code: f.code,
                           label: f.name,
-                          sublabel: `Version v${f.version}`,
+                          sublabel: f.category || 'Active BOM',
+                          unit: `v${f.version}`,
+                          group: f.category || 'Active Formulas',
                           keywords: `${(f as any).sage_code || ''} v${f.version}`,
                         }))}
                       />
@@ -3338,14 +3341,17 @@ export default function ProductionOrdersPage() {
                     <SearchableSelect
                       value={selectedPackagingCode}
                       onChange={(val) => setSelectedPackagingCode(val)}
+                      title="Packaging Bag Catalogue"
                       placeholder="Search & select Packaging SKU (required)..."
-                      searchPlaceholder="Type bag code or name (e.g. PAS0050, Starter 50kg)..."
+                      searchPlaceholder="Search bag code or description (e.g. PAS0050, Starter 50kg)..."
                       emptyMessage="No matching packaging bags found"
                       className={`py-2 font-semibold ${!selectedPackagingCode ? 'border-amber-400 bg-white' : 'border-teal-300'}`}
                       options={availablePackagingOptions.map((opt) => ({
                         value: opt.code,
                         code: opt.code,
                         label: opt.name,
+                        unit: 'bags',
+                        group: 'Packaging',
                       }))}
                     />
                     {!selectedPackagingCode && (

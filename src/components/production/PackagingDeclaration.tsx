@@ -469,14 +469,18 @@ export default function PackagingDeclaration({
                       value={line.packaging_sku_id}
                       onChange={(val) => updateLine(line.id, 'packaging_sku_id', val)}
                       disabled={disabled || saving}
+                      title="Packaging Bag Catalogue"
                       placeholder="Search & select Packaging SKU..."
-                      searchPlaceholder="Type bag code or description (e.g. PAS0050, Starter 50kg)..."
+                      searchPlaceholder="Search bag code or description (e.g. PAS0050, Starter 50kg)..."
                       emptyMessage="No matching packaging SKUs"
                       className="text-xs border-slate-300"
                       options={skus.map((sku) => ({
                         value: sku.id,
                         code: sku.sku_code,
-                        label: `${sku.description} (${sku.bag_size_kg} kg/bag)`,
+                        label: sku.description,
+                        sublabel: `${sku.bag_size_kg} kg/bag`,
+                        unit: 'bags',
+                        group: 'Packaging',
                         keywords: `${sku.sage_stock_code || ''} ${sku.bag_size_kg}kg`,
                       }))}
                     />
