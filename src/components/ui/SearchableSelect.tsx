@@ -49,6 +49,7 @@ export default function SearchableSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
 
   const selectedOption = useMemo(
     () => options.find((o) => o.value === value) || null,
@@ -81,18 +82,35 @@ export default function SearchableSelect({
     return groups;
   }, [filteredOptions]);
 
+  const resolvePortalContainer = (): HTMLElement => {
+    const el = triggerRef.current;
+    const dialogHost = el?.closest('[data-slot="dialog-content"], [role="dialog"]') as HTMLElement | null;
+    return dialogHost || document.body;
+  };
+
   const updatePosition = () => {
     const el = triggerRef.current;
     if (!el) return;
+    const host = resolvePortalContainer();
+    setPortalContainer(host);
+
     const rect = el.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < 300 && rect.top > spaceBelow;
-    const width = Math.max(rect.width, 300);
-    const maxLeft = Math.max(8, window.innerWidth - width - 8);
+    const isDialogHost = host !== document.body;
+    const hostRect = isDialogHost
+      ? host.getBoundingClientRect()
+      : { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth, width: window.innerWidth, height: window.innerHeight };
+
+    const spaceBelow = hostRect.bottom - rect.bottom;
+    const spaceAbove = rect.top - hostRect.top;
+    const openUp = spaceBelow < 280 && spaceAbove > spaceBelow;
+    const width = Math.min(Math.max(rect.width, 300), hostRect.width - 16);
+    const relLeft = rect.left - hostRect.left;
+    const maxLeft = Math.max(8, hostRect.width - width - 8);
+
     setMenuStyle({
-      top: openUp ? rect.top - 6 : rect.bottom + 6,
-      left: Math.min(rect.left, maxLeft),
-      width: Math.min(width, window.innerWidth - 16),
+      top: openUp ? rect.top - hostRect.top - 6 : rect.bottom - hostRect.top + 6,
+      left: Math.max(8, Math.min(relLeft, maxLeft)),
+      width,
       openUp,
     });
   };
@@ -108,7 +126,11 @@ export default function SearchableSelect({
       if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) return;
       setOpen(false);
     };
-    const onResizeOrScroll = () => updatePosition();
+    const onResizeOrScroll = (e?: Event) => {
+      // Do not reposition/jitter while the user is scrolling inside the dropdown list itself
+      if (e?.target && menuRef.current?.contains(e.target as Node)) return;
+      updatePosition();
+    };
 
     document.addEventListener('mousedown', onOutside);
     window.addEventListener('resize', onResizeOrScroll);
@@ -197,15 +219,20 @@ export default function SearchableSelect({
           <div
             ref={menuRef}
             style={{
-              position: 'fixed',
+              position: portalContainer && portalContainer !== document.body ? 'absolute' : 'fixed',
               top: menuStyle.openUp ? undefined : menuStyle.top,
-              bottom: menuStyle.openUp ? window.innerHeight - menuStyle.top : undefined,
+              bottom: menuStyle.openUp
+                ? (portalContainer && portalContainer !== document.body
+                    ? portalContainer.getBoundingClientRect().height - menuStyle.top
+                    : window.innerHeight - menuStyle.top)
+                : undefined,
               left: menuStyle.left,
               width: menuStyle.width,
               zIndex: 9999,
             }}
             className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/20"
             onKeyDown={handleKeyDown}
+            onWheel={(e) => e.stopPropagation()}
           >
             {/* Search Box */}
             <div className="border-b border-slate-100 bg-slate-50/90 p-2">
@@ -294,7 +321,7 @@ export default function SearchableSelect({
               )}
             </div>
           </div>,
-          document.body
+          portalContainer || document.body
         )}
     </>
   );
