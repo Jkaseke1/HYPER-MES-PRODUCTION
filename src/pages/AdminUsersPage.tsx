@@ -1124,7 +1124,7 @@ export default function AdminUsersPage() {
                   <option value="weighbridge">Weighbridge Operator</option>
                   <option value="supervisor">Supervisor</option>
                   <option value="production_manager">Production Manager</option>
-                  <option value="production_officer">Production Officer (No Formulas / Notices)</option>
+                  <option value="production_officer">Production Officer (Production &amp; BOM View)</option>
                   <option value="warehouse_manager">Warehouse Manager</option>
                   <option value="warehouse_clerk">Warehouse Clerk</option>
                   <option value="raw_material_manager">Raw Materials Manager</option>
@@ -1384,7 +1384,7 @@ export default function AdminUsersPage() {
               >
                 <option value="md">Managing Director (MD)</option>
                 <option value="production_manager">Production Manager</option>
-                <option value="production_officer">Production Officer (No Formulas / Notices)</option>
+                <option value="production_officer">Production Officer (Production &amp; BOM View)</option>
                 <option value="warehouse_manager">Warehouse Manager</option>
                 <option value="warehouse_clerk">Warehouse Clerk</option>
                 <option value="logistics">Logistics Officer</option>

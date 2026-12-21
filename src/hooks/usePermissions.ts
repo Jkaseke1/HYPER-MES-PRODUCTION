@@ -201,6 +201,7 @@ function getLegacyPermissions(role: string): string[] {
       return [
         ...basePermissions,
         'raw_materials.view',
+        'formulations.view',
         'planning.view', 'planning.create', 'planning.edit',
         'production.view', 'production.create', 'production.edit', 'production.start', 'production.complete',
         'warehouse.view',
