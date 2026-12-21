@@ -39,6 +39,7 @@ const pageTitles: Record<string, string> = {
   '/chick-bookings': 'Chick Bookings',
   '/chick-distribution': 'Chick Distribution',
   '/reports': 'Reports & Analytics',
+  '/production-report': 'Production Report',
   '/reports/intake-movement': 'Intake & Movement',
   '/reports/bulk-rm-position': 'Bulk RM Position',
   '/maintenance': 'Maintenance Overview',
