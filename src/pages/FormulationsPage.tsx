@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, FlaskConical, CreditCard as Edit2, Trash2, Search, ChevronRight, GitCompare, X, CheckCircle2, FileText, Archive, AlertTriangle, ClipboardCheck, Loader2, Upload, Download } from 'lucide-react';
+import { Plus, FlaskConical, CreditCard as Edit2, Trash2, Search, ChevronRight, GitCompare, X, CheckCircle2, FileText, Archive, AlertTriangle, ClipboardCheck, Loader2, Upload, Download, ArrowUp, ArrowDown, ArrowUpDown, GripVertical } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import toast from 'react-hot-toast';
 import { Formulation, FormulationIngredient, RawMaterial } from '../types/database';
@@ -170,6 +170,50 @@ export function getIngredientTypeCode(name: string, code: string): { isPremix: b
   return { isPremix: false, typeCode: 'B', badgeLabel: 'Bulk (B)' };
 }
 
+/** Classifies whether a formula ingredient is a Macro Pack / Premix / Micro-additive (placed below Bulk raw materials). */
+function isMacroOrPremixForSort(item?: { name?: string; code?: string; category?: string | null }): boolean {
+  if (!item) return false;
+  if (isMacropackMaterial(item)) return true;
+  if (getIngredientTypeCode(item.name || '', item.code || '').isPremix) return true;
+  const n = (item.name || '').toLowerCase();
+  const c = (item.category || '').toLowerCase();
+  const cd = (item.code || '').toLowerCase();
+  return (
+    c.includes('micro') ||
+    c.includes('additive') ||
+    c.includes('vitamin') ||
+    c.includes('mineral') ||
+    c.includes('medication') ||
+    n.includes('salt') ||
+    n.includes('limestone') ||
+    n.includes('calcium') ||
+    n.includes('cycostat') ||
+    n.includes('phytase') ||
+    n.includes('toxin') ||
+    n.includes('binder') ||
+    n.includes('enzyme') ||
+    n.includes('bicarb') ||
+    n.includes('threonine') ||
+    n.includes('tryptophan') ||
+    n.includes('vitamin') ||
+    n.includes('mineral') ||
+    n.includes('dcp') ||
+    n.includes('coccidiostat') ||
+    cd.startsWith('bsp') ||
+    cd.startsWith('bgp') ||
+    cd.startsWith('bfp') ||
+    cd.startsWith('mcp') ||
+    cd.startsWith('lif') ||
+    cd.startsWith('sas') ||
+    cd.startsWith('sac') ||
+    cd.startsWith('met') ||
+    cd.startsWith('lsn') ||
+    cd.startsWith('cyc') ||
+    cd.startsWith('chl') ||
+    cd.startsWith('sod')
+  );
+}
+
 export default function FormulationsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const autoEditHandled = useRef(false);
@@ -197,6 +241,7 @@ export default function FormulationsPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [formulaStage, setFormulaStage] = useState<FormulaStage>('formula');
   const [formulaSaveFeedback, setFormulaSaveFeedback] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [dragIngIdx, setDragIngIdx] = useState<number | null>(null);
   const [legacyBomNotice, setLegacyBomNotice] = useState<LegacyBomNotice | null>(null);
   const [selected, setSelected] = useState<Formulation | null>(null);
   const [detailIngs, setDetailIngs] = useState<FormulationIngredient[]>([]);
@@ -549,11 +594,33 @@ export default function FormulationsPage() {
         percentage: referenceBatch > 0 ? Math.round(((Number(i.quantity) || 0) / referenceBatch) * 1000000) / 10000 : 0,
         is_critical: !!(bomRes.data || []).find(line => line.raw_material_id === i.raw_material_id)?.is_critical,
       }));
-      setIngs(loadedIngredients.length > 0 ? loadedIngredients : [emptyIng()]);
+      const sortedLoaded = sortBulkFirstThenMacro(loadedIngredients);
+      setIngs(sortedLoaded.length > 0 ? sortedLoaded : [emptyIng()]);
     } catch {
       setIngs([emptyIng()]);
     }
     setLegacyBomNotice(null);
+  }
+
+  function sortBulkFirstThenMacro(rows: IngRow[]): IngRow[] {
+    const byId = new Map(materials.map(m => [m.id, m]));
+    return [...rows].sort((a, b) => {
+      if (!a.raw_material_id && !b.raw_material_id) return 0;
+      if (!a.raw_material_id) return 1;
+      if (!b.raw_material_id) return -1;
+      const aMacro = isMacroOrPremixForSort(byId.get(a.raw_material_id)) ? 1 : 0;
+      const bMacro = isMacroOrPremixForSort(byId.get(b.raw_material_id)) ? 1 : 0;
+      if (aMacro !== bMacro) return aMacro - bMacro;
+      return (Number(b.quantity) || 0) - (Number(a.quantity) || 0);
+    });
+  }
+
+  function moveIngredientRow(fromIdx: number, toIdx: number) {
+    if (toIdx < 0 || toIdx >= ings.length || fromIdx === toIdx) return;
+    const next = [...ings];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    setIngs(next);
   }
 
   function handleSourceFormulaChange(sourceId: string) {
@@ -2535,10 +2602,18 @@ export default function FormulationsPage() {
                 <h4 className="formula-editor-section-title">{formulaStage === 'formula' ? 'Formula ingredients' : 'Generated BOM'} <span className="ml-1 text-slate-400">({ings.length})</span></h4>
                 <p className="formula-editor-section-help">{formulaStage === 'formula' ? 'Use the full raw-material names from the master list. The initials on the paper sheet are only shorthand.' : 'Review and adjust materials or quantities before saving the production BOM. The mass balance must still equal the reference batch.'}</p>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className={`formula-editor-metric ${formulaBatchSize > 0 && Math.abs(formulaBalanceDifference) <= 0.01 ? 'is-valid' : 'is-warning'}`}>Mass balance: {formulaIngredientTotal.toFixed(2)} / {formulaBatchSize.toFixed(2)} kg</span>
                 <span className={`formula-editor-metric ${Math.abs(totalPct - 100) < 0.01 ? 'is-valid' : 'is-warning'}`}>Total: {totalPct.toFixed(1)}%</span>
-                <button onClick={() => setIngs([...ings, emptyIng()])} className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-teal-50 text-teal-700 rounded-lg hover:bg-teal-100 transition-colors"><Plus className="w-3.5 h-3.5" /> Add material</button>
+                <button
+                  type="button"
+                  onClick={() => setIngs(prev => sortBulkFirstThenMacro(prev))}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-200 transition-colors"
+                  title="Sort Bulk raw materials on top and Macro Packs / Premixes below"
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5" /> Bulk → Macro
+                </button>
+                <button type="button" onClick={() => setIngs([...ings, emptyIng()])} className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-teal-50 text-teal-700 rounded-lg hover:bg-teal-100 transition-colors"><Plus className="w-3.5 h-3.5" /> Add material</button>
               </div>
             </div>
             {countedBomLines.length > 0 && <div className="mb-3 border-l-2 border-teal-400 bg-teal-50 px-3 py-2 text-xs text-slate-700">
@@ -2548,10 +2623,46 @@ export default function FormulationsPage() {
             <div className="formula-editor-table">
             <table className="w-full text-sm table-fixed">
               <thead><tr className="border-b border-slate-200 text-left">
-                <th className="pb-2 font-medium text-slate-500 text-xs">Raw Material</th><th className="pb-2 font-medium text-slate-500 text-xs w-24">Qty</th><th className="pb-2 font-medium text-slate-500 text-xs w-20">Unit</th><th className="pb-2 font-medium text-slate-500 text-xs w-20">%</th><th className="pb-2 font-medium text-slate-500 text-xs w-16">Critical</th><th className="pb-2 w-10"></th>
+                <th className="pb-2 font-medium text-slate-500 text-xs w-16">Order</th><th className="pb-2 font-medium text-slate-500 text-xs">Raw Material</th><th className="pb-2 font-medium text-slate-500 text-xs w-24">Qty</th><th className="pb-2 font-medium text-slate-500 text-xs w-16">Unit</th><th className="pb-2 font-medium text-slate-500 text-xs w-20">%</th><th className="pb-2 font-medium text-slate-500 text-xs w-14">Critical</th><th className="pb-2 w-9"></th>
               </tr></thead>
               <tbody>{ings.map((ing, idx) => (
-                <tr key={idx} className="border-b border-slate-50">
+                <tr
+                  key={idx}
+                  draggable
+                  onDragStart={() => setDragIngIdx(idx)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (dragIngIdx !== null && dragIngIdx !== idx) moveIngredientRow(dragIngIdx, idx);
+                    setDragIngIdx(null);
+                  }}
+                  onDragEnd={() => setDragIngIdx(null)}
+                  className={`border-b border-slate-50 transition-colors ${dragIngIdx === idx ? 'bg-teal-50/70 opacity-70' : ''}`}
+                >
+                  <td className="py-1.5 pr-1">
+                    <div className="flex items-center gap-0.5">
+                      <span className="cursor-grab text-slate-300 hover:text-slate-500" title="Drag row to reorder">
+                        <GripVertical className="w-3.5 h-3.5" />
+                      </span>
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveIngredientRow(idx, idx - 1)}
+                        className="p-0.5 rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25"
+                        title="Move up"
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === ings.length - 1}
+                        onClick={() => moveIngredientRow(idx, idx + 1)}
+                        className="p-0.5 rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25"
+                        title="Move down"
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </td>
                   <td className="py-1.5 pr-2">
                     <select value={ing.raw_material_id} onChange={e => { const u = [...ings]; u[idx] = { ...u[idx], raw_material_id: e.target.value, unit: 'kg' }; setIngs(u); }} className="w-full px-2 py-1.5 border border-slate-200 rounded text-sm bg-white focus:outline-none focus:border-teal-500 font-medium">
                       <option value="">Select component / material...</option>
