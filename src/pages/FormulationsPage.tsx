@@ -1453,6 +1453,87 @@ export default function FormulationsPage() {
   const userEmail = (profile?.email || '').toLowerCase();
   const isFinanceUser = userRole.includes('admin') || userRole.includes('finance') || userRole === 'finance_manager' || userRole.includes('md') || userRole.includes('managing_director') || userRole.includes('director') || userRole.includes('accountant') || userEmail.includes('jonga') || userRole === 'administrator';
 
+  // Unified Saved Formulas list: combines Phase-1 pre-BOM recipes + all existing Master Formulas
+  // grouped cleanly by base name (without bag kgs), ordered newest-first by date created/updated.
+  const combinedSavedFormulas = (() => {
+    type CombinedRow = {
+      key: string;
+      source: 'vault' | 'bom';
+      name: string;
+      category: string;
+      ingredientCount: number;
+      referenceBatchKg: number;
+      stage: 'recipe_only' | 'bom_created';
+      dateIso: string;
+      linkedBoms: Formulation[];
+      vaultRecord?: SavedMasterFormula;
+      primaryFormulation?: Formulation;
+    };
+
+    const rows: CombinedRow[] = [];
+    const seenNames = new Set<string>();
+
+    // 1. Pre-BOM Phase-1 recipes from saved_master_formulas
+    for (const sf of savedMasterFormulas) {
+      const norm = stripBagSizeFromFormulaName(sf.name).toLowerCase() || sf.name.toLowerCase();
+      seenNames.add(norm);
+      const linkedBoms = formulations.filter(
+        (f) => stripBagSizeFromFormulaName(f.name).toLowerCase() === norm && f.status !== 'archived'
+      );
+      rows.push({
+        key: `vault-${sf.id}`,
+        source: 'vault',
+        name: stripBagSizeFromFormulaName(sf.name) || sf.name,
+        category: sf.category || getFormulationCategory(sf.name),
+        ingredientCount: sf.ingredients.length,
+        referenceBatchKg: sf.reference_batch_size,
+        stage: sf.stage === 'bom_created' || linkedBoms.length > 0 ? 'bom_created' : 'recipe_only',
+        dateIso: sf.updated_at || sf.created_at,
+        linkedBoms,
+        vaultRecord: sf,
+      });
+    }
+
+    // 2. Existing Master Formulas already saved in public.formulations (grouped by clean name)
+    const groupedByName = new Map<string, Formulation[]>();
+    for (const f of formulations) {
+      if (f.status === 'archived') continue;
+      const cleanName = stripBagSizeFromFormulaName(f.name) || f.name;
+      const norm = cleanName.toLowerCase();
+      if (seenNames.has(norm)) continue;
+      const bucket = groupedByName.get(norm) || [];
+      bucket.push(f);
+      groupedByName.set(norm, bucket);
+    }
+
+    for (const [norm, group] of groupedByName.entries()) {
+      const sortedGroup = [...group].sort((a, b) => {
+        const ta = new Date(a.created_at || a.updated_at || 0).getTime();
+        const tb = new Date(b.created_at || b.updated_at || 0).getTime();
+        return tb - ta;
+      });
+      const latest = sortedGroup[0];
+      const cleanName = stripBagSizeFromFormulaName(latest.name) || latest.name;
+      const bestWithIngs = sortedGroup.find((g) => (formulationIngredientCounts[g.id] || 0) > 0) || latest;
+      rows.push({
+        key: `bom-${norm}`,
+        source: 'bom',
+        name: cleanName,
+        category: categoryLabel(latest),
+        ingredientCount: formulationIngredientCounts[bestWithIngs.id] || 0,
+        referenceBatchKg: Number(bestWithIngs.batch_size || STANDARD_FORMULA_BATCH_KG),
+        stage: 'bom_created',
+        dateIso: latest.created_at || latest.updated_at || '',
+        linkedBoms: sortedGroup,
+        primaryFormulation: bestWithIngs,
+      });
+    }
+
+    // Sort strictly newest-first by date created/updated (pre-BOM & new formulas rise right to the top)
+    return rows.sort((a, b) => new Date(b.dateIso || 0).getTime() - new Date(a.dateIso || 0).getTime());
+  })();
+  const awaitingBomCount = combinedSavedFormulas.filter((r) => r.stage === 'recipe_only').length;
+
   return (
     <div className="formula-page p-4 sm:p-6 space-y-4">
       {toastMessage && (
@@ -1529,7 +1610,7 @@ export default function FormulationsPage() {
 
       <div role="tablist" aria-label="Formula views" className="formula-tabs flex flex-wrap gap-5 border-b border-slate-200">
         <button role="tab" aria-selected={registerView === 'formulas'} onClick={() => setRegisterView('formulas')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'formulas' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>All formulas (BOMs) <span className="ml-2 text-xs tabular-nums">{totalFormulas}</span></button>
-        <button role="tab" aria-selected={registerView === 'saved'} onClick={() => setRegisterView('saved')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'saved' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Saved Formulas <span className={`ml-2 rounded-full px-2 py-0.5 text-xs tabular-nums ${savedMasterFormulas.filter(s => s.stage === 'recipe_only').length > 0 ? 'bg-amber-100 text-amber-800 font-bold' : 'text-teal-700'}`}>{savedMasterFormulas.length}</span></button>
+        <button role="tab" aria-selected={registerView === 'saved'} onClick={() => setRegisterView('saved')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'saved' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Saved Formulas <span className={`ml-2 rounded-full px-2 py-0.5 text-xs tabular-nums ${awaitingBomCount > 0 ? 'bg-amber-100 text-amber-800 font-bold' : 'bg-teal-50 text-teal-700 font-bold'}`}>{combinedSavedFormulas.length}</span></button>
         {isFinanceUser && <button role="tab" aria-selected={registerView === 'imported'} onClick={() => setRegisterView('imported')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'imported' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Imported Formulas <span className="ml-2 text-xs tabular-nums text-teal-700">{importedFormulas.length}</span></button>}
         {isFinanceUser && <button role="tab" aria-selected={registerView === 'review'} onClick={() => setRegisterView('review')} className={`py-3 text-sm font-semibold border-b-2 ${registerView === 'review' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500'}`}>Finance review <span className="ml-2 text-xs tabular-nums text-amber-700">{financeReviewQueue.length}</span></button>}
       </div>
@@ -1553,11 +1634,11 @@ export default function FormulationsPage() {
             </button>
           </div>
 
-          {savedMasterFormulas.length === 0 ? (
+          {combinedSavedFormulas.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500 space-y-2">
-              <p className="font-semibold text-slate-700">No pre-BOM formulas saved yet.</p>
+              <p className="font-semibold text-slate-700">No saved formulas yet.</p>
               <p className="text-xs text-slate-500">
-                When creating a formula in Phase 1, click <strong>Save Formula (Recipe Only)</strong> to store it here before completing Phase 2 (BOM).
+                Click <strong>New Master Formula</strong> to create a recipe — you can save in Phase 1 before BOM or complete Phase 2 right away.
               </p>
             </div>
           ) : (
@@ -1570,79 +1651,107 @@ export default function FormulationsPage() {
                     <th className="px-4 py-2.5 text-center">Ingredients</th>
                     <th className="px-4 py-2.5 text-right">Reference Batch</th>
                     <th className="px-4 py-2.5 text-center">Stage</th>
-                    <th className="px-4 py-2.5 text-left">Saved / Updated</th>
+                    <th className="px-4 py-2.5 text-left">Date Created</th>
                     <th className="px-4 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {savedMasterFormulas.map((sf) => {
-                    const linkedBoms = formulations.filter(
-                      (f) => stripBagSizeFromFormulaName(f.name).toLowerCase() === sf.name.toLowerCase() && f.status !== 'archived'
-                    );
-                    return (
-                      <tr key={sf.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3">
-                          <p className="font-bold text-slate-900">{sf.name}</p>
-                          {linkedBoms.length > 0 && (
-                            <div className="mt-1 flex flex-wrap gap-1">
-                              {linkedBoms.slice(0, 4).map((b) => (
-                                <span key={b.id} className="rounded bg-teal-50 border border-teal-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-800">
-                                  {b.code}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-600">{sf.category || '—'}</td>
-                        <td className="px-4 py-3 text-center font-mono text-xs font-semibold text-slate-700">
-                          {sf.ingredients.length}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-slate-800">
-                          {sf.reference_batch_size.toLocaleString()} kg
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          {sf.stage === 'bom_created' || linkedBoms.length > 0 ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                              <CheckCircle2 className="h-3 w-3" /> BOM Linked
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                              Recipe Only · Awaiting BOM
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-500 font-mono">
-                          {new Date(sf.updated_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
+                  {combinedSavedFormulas.map((row) => (
+                    <tr key={row.key} className="hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        <p className="font-bold text-slate-900">{row.name}</p>
+                        {row.linkedBoms.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {row.linkedBoms.slice(0, 5).map((b) => (
+                              <span key={b.id} className="rounded bg-teal-50 border border-teal-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-800">
+                                {b.code}
+                              </span>
+                            ))}
+                            {row.linkedBoms.length > 5 && (
+                              <span className="text-[10px] font-semibold text-slate-400">+{row.linkedBoms.length - 5}</span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">{row.category || '—'}</td>
+                      <td className="px-4 py-3 text-center font-mono text-xs font-semibold text-slate-700">
+                        {row.ingredientCount}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-slate-800">
+                        {row.referenceBatchKg.toLocaleString()} kg
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {row.stage === 'bom_created' ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                            <CheckCircle2 className="h-3 w-3" /> BOM Ready ({row.linkedBoms.length})
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                            Recipe Only · Awaiting BOM
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-500 font-mono whitespace-nowrap">
+                        {row.dateIso
+                          ? new Date(row.dateIso).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                          : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (row.vaultRecord) {
+                                openSavedMasterFormula(row.vaultRecord, 'formula');
+                              } else if (row.primaryFormulation) {
+                                setEditId(null);
+                                setActiveSavedFormulaId(null);
+                                setSourceFormulaId(row.primaryFormulation.id);
+                                setSourceFormulaSearch(row.name);
+                                void prefillFromFormulation(row.primaryFormulation.id).then(() => {
+                                  setFormulaStage('formula');
+                                  setEditOpen(true);
+                                });
+                              }
+                            }}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            Edit Recipe
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (row.vaultRecord) {
+                                openSavedMasterFormula(row.vaultRecord, 'bom');
+                              } else if (row.primaryFormulation) {
+                                setEditId(null);
+                                setActiveSavedFormulaId(null);
+                                setSourceFormulaId(row.primaryFormulation.id);
+                                setSourceFormulaSearch(row.name);
+                                void prefillFromFormulation(row.primaryFormulation.id).then(() => {
+                                  setFormulaStage('bom');
+                                  setEditOpen(true);
+                                });
+                              }
+                            }}
+                            className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-bold text-white hover:bg-amber-700"
+                          >
+                            Create BOM →
+                          </button>
+                          {row.vaultRecord && (
                             <button
                               type="button"
-                              onClick={() => openSavedMasterFormula(sf, 'formula')}
-                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                            >
-                              Edit Recipe
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openSavedMasterFormula(sf, 'bom')}
-                              className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-bold text-white hover:bg-amber-700"
-                            >
-                              Create BOM →
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void deleteSavedMasterFormula(sf)}
+                              onClick={() => void deleteSavedMasterFormula(row.vaultRecord!)}
                               className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
                               title="Delete saved formula"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
