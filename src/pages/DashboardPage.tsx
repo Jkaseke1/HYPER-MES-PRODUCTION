@@ -482,9 +482,9 @@ export default function DashboardPage() {
     const mapped = trends.map((row) => ({
       month: format(new Date(row.month), 'MMM yyyy'),
       shortMonth: format(new Date(row.month), 'MMM yy'),
-      production: Number(row.production_t || 0),
-      consumption: Math.abs(Number(row.consumption_t || 0)),
-      dispatch: Number(row.dispatch_t || 0),
+      production: Math.round((Number(row.production_t || 0) / 1000) * 100) / 100,
+      consumption: Math.round((Math.abs(Number(row.consumption_t || 0)) / 1000) * 100) / 100,
+      dispatch: Math.round((Number(row.dispatch_t || 0) / 1000) * 100) / 100,
     }));
     return trendRange === '6m' ? mapped.slice(-6) : mapped;
   }, [trends, trendRange]);
@@ -550,10 +550,27 @@ export default function DashboardPage() {
   const totalOrdersCount = stats.completedCount + stats.inProgressCount + stats.pendingCount + stats.pendingFinanceCount;
   const totalAttentionCount = pendingApprovalCount + filteredLowStock.length + pdLowStock.length + varianceAlerts.length;
 
-  const formatCompact = (v: number) => {
-    if (Math.abs(v) >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-    if (Math.abs(v) >= 1_000) return `${(v / 1_000).toFixed(0)}k`;
-    return String(v);
+  const formatTonnes = (kg: number, decimals = 1) =>
+    `${(Number(kg || 0) / 1000).toLocaleString(undefined, {
+      minimumFractionDigits: Math.abs(kg) > 0 && Math.abs(kg) < 100 ? 2 : 0,
+      maximumFractionDigits: Math.abs(kg) > 0 && Math.abs(kg) < 100 ? 2 : decimals,
+    })} t`;
+
+  const formatSignedTonnes = (kg: number, decimals = 1) => {
+    const t = Number(kg || 0) / 1000;
+    const prefix = t > 0 ? '+' : '';
+    return `${prefix}${t.toLocaleString(undefined, { maximumFractionDigits: decimals })} t`;
+  };
+
+  const formatQtyWithUnit = (qty: number, unit?: string | null, decimals = 1) => {
+    const u = String(unit || 'kg').trim().toLowerCase();
+    if (!u || u === 'kg' || u === 'kgs') return formatTonnes(qty, decimals);
+    return `${Math.round(Number(qty || 0)).toLocaleString()} ${unit}`;
+  };
+
+  const formatChartAxisTonnes = (v: number) => {
+    if (Math.abs(v) >= 1_000) return `${(v / 1_000).toFixed(1)}k t`;
+    return `${v} t`;
   };
 
   if (loading) {
@@ -650,7 +667,7 @@ export default function DashboardPage() {
                   {productionTonnes} <span className="text-xs font-semibold text-teal-300">t</span>
                 </p>
                 <p className="mt-0.5 truncate text-[10.5px] text-slate-300/80">
-                  {stats.totalProduction.toLocaleString()} kg · {stats.completedCount} batches
+                  {stats.completedCount} completed batches · All-time
                 </p>
               </Link>
 
@@ -776,7 +793,7 @@ export default function DashboardPage() {
               </div>
               <div className="flex items-center gap-4 text-xs">
                 <span className="font-mono font-bold text-white">
-                  {(heroOrder.actual_qty || 0).toLocaleString()} / {heroOrder.planned_qty.toLocaleString()} kg
+                  {formatTonnes(heroOrder.actual_qty || 0, 2)} / {formatTonnes(heroOrder.planned_qty, 2)}
                 </span>
                 <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
                   {yieldPct}% yield
@@ -917,17 +934,17 @@ export default function DashboardPage() {
                                 </span>
                                 <span className="text-[10px] text-slate-400">
                                   {alertInfo.hasReorderLevel
-                                    ? `Reorder: ${alertInfo.reorderLevel.toLocaleString()} ${item.unit || 'kg'}`
+                                    ? `Reorder: ${formatQtyWithUnit(alertInfo.reorderLevel, item.unit)}`
                                     : 'No reorder point set'}
                                 </span>
                               </div>
                             </div>
                             <div className="shrink-0 text-right font-mono text-[11px]">
                               <p className="font-bold text-slate-900">
-                                PC: {Math.round(alertInfo.mesStock).toLocaleString()} {item.unit || 'kg'}
+                                PC: {formatQtyWithUnit(alertInfo.mesStock, item.unit, 2)}
                               </p>
                               <p className="text-slate-500">
-                                WH 18: {alertInfo.sageStock !== null ? `${Math.round(alertInfo.sageStock).toLocaleString()} ${item.unit || 'kg'}` : '—'}
+                                WH 18: {alertInfo.sageStock !== null ? formatQtyWithUnit(alertInfo.sageStock, item.unit, 2) : '—'}
                               </p>
                             </div>
                           </div>
@@ -974,16 +991,16 @@ export default function DashboardPage() {
                                   {pdStock <= 0 ? 'PD Out of Stock' : 'PD Low — Transfer from RM'}
                                 </span>
                                 <span className="text-[10px] text-slate-400">
-                                  {hasConfiguredThreshold ? `Floor min: ${pdThreshold.toLocaleString()} ${item.unit || 'kg'}` : `Default min: ${pdThreshold} ${item.unit || 'kg'}`}
+                                  {hasConfiguredThreshold ? `Floor min: ${formatQtyWithUnit(pdThreshold, item.unit, 2)}` : `Default min: ${formatQtyWithUnit(pdThreshold, item.unit, 2)}`}
                                 </span>
                               </div>
                             </div>
                             <div className="shrink-0 text-right font-mono text-[11px]">
                               <p className={`font-bold ${pdStock <= 0 ? 'text-rose-700' : 'text-amber-700'}`}>
-                                PD: {Math.round(pdStock).toLocaleString()} {item.unit || 'kg'}
+                                PD: {formatQtyWithUnit(pdStock, item.unit, 2)}
                               </p>
                               <p className="text-teal-700">
-                                RM: {Math.round(rmStock).toLocaleString()} {item.unit || 'kg'}
+                                RM: {formatQtyWithUnit(rmStock, item.unit, 2)}
                               </p>
                             </div>
                           </div>
@@ -1014,7 +1031,7 @@ export default function DashboardPage() {
                     <div key={v.raw_material_name} className="flex items-center justify-between gap-2 text-xs">
                       <span className="truncate text-slate-700">{v.raw_material_name}</span>
                       <span className="shrink-0 font-mono font-bold text-rose-700">
-                        +{v.stock_variance.toFixed(2)} kg
+                        +{formatTonnes(v.stock_variance, 2)}
                       </span>
                     </div>
                   ))}
@@ -1031,7 +1048,7 @@ export default function DashboardPage() {
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">Production, Consumption &amp; Dispatch</h2>
                   <p className="text-[11px] text-slate-500">
-                    Monthly movement (kg) · switch focus when consumption scale dwarfs output
+                    Monthly movement (tonnes) · switch focus when consumption scale dwarfs output
                   </p>
                 </div>
 
@@ -1090,7 +1107,7 @@ export default function DashboardPage() {
                       {
                         key: 'production' as const,
                         label: `Production (${trendRange.toUpperCase()})`,
-                        value: `${(trendWindowTotals.production / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
+                        value: `${trendWindowTotals.production.toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
                         dot: 'bg-teal-600',
                         activeBorder: 'border-teal-400 bg-teal-50/70',
                         valueTone: 'text-teal-800',
@@ -1098,7 +1115,7 @@ export default function DashboardPage() {
                       {
                         key: 'consumption' as const,
                         label: `RM Consumption (${trendRange.toUpperCase()})`,
-                        value: `${(trendWindowTotals.consumption / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
+                        value: `${trendWindowTotals.consumption.toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
                         dot: 'bg-sky-500',
                         activeBorder: 'border-sky-400 bg-sky-50/70',
                         valueTone: 'text-sky-800',
@@ -1106,7 +1123,7 @@ export default function DashboardPage() {
                       {
                         key: 'dispatch' as const,
                         label: `Dispatched (${trendRange.toUpperCase()})`,
-                        value: `${(trendWindowTotals.dispatch / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
+                        value: `${trendWindowTotals.dispatch.toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
                         dot: 'bg-amber-500',
                         activeBorder: 'border-amber-400 bg-amber-50/70',
                         valueTone: 'text-amber-800',
@@ -1137,7 +1154,7 @@ export default function DashboardPage() {
                   </div>
                   {!hasAnyTrendActivity && (
                     <p className="text-[11px] font-medium text-amber-700">
-                      All months in the selected {trendRange.toUpperCase()} window show 0 kg recorded activity.
+                      All months in the selected {trendRange.toUpperCase()} window show 0 t recorded activity.
                     </p>
                   )}
                   <div className="flex-1 min-h-[175px] rounded-xl border border-slate-100 bg-gradient-to-b from-slate-50/60 to-white px-2 pt-2 pb-1">
@@ -1163,7 +1180,7 @@ export default function DashboardPage() {
                         />
                         <YAxis
                           stroke="#cbd5e1"
-                          tickFormatter={formatCompact}
+                          tickFormatter={formatChartAxisTonnes}
                           tick={{ fill: '#64748b', fontSize: 11 }}
                           axisLine={false}
                           tickLine={false}
@@ -1171,7 +1188,7 @@ export default function DashboardPage() {
                         <Tooltip
                           labelFormatter={(label, payload) => payload?.[0]?.payload?.month || label}
                           formatter={(val: any, name: any) => [
-                            `${Number(val || 0).toLocaleString()} kg (${(Number(val || 0) / 1000).toFixed(2)} t)`,
+                            `${Number(val || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} t`,
                             name,
                           ]}
                           contentStyle={{
@@ -1266,7 +1283,7 @@ export default function DashboardPage() {
                 <div className="grid flex-1 min-h-0 grid-cols-1 divide-y divide-slate-100 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
                   <div className="flex min-h-0 flex-col p-3 lg:col-span-7">
                     <div className="mb-1.5 flex shrink-0 items-center justify-between border-b border-slate-100 pb-1.5">
-                      <span className="text-xs font-bold text-slate-900">Top Raw Materials: PC RM vs Sage WH 18</span>
+                      <span className="text-xs font-bold text-slate-900">Top Raw Materials: PC RM vs Sage WH 18 (tonnes)</span>
                       <div className="flex items-center gap-2.5 text-[10px] font-semibold text-slate-500">
                         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-xs bg-teal-600" /> PC</span>
                         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-xs bg-slate-800" /> Sage</span>
@@ -1291,11 +1308,13 @@ export default function DashboardPage() {
                               <div className="flex items-center justify-between gap-2 text-[11px]">
                                 <span className="font-bold text-slate-900 truncate">{row.fullName}</span>
                                 <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] tabular-nums">
-                                  <span className="text-teal-800 font-semibold">{formatCompact(row.mes)}</span>
+                                  <span className="text-teal-800 font-semibold">{formatQtyWithUnit(row.mes, row.unit)}</span>
                                   <span className="text-slate-300">/</span>
-                                  <span className="text-slate-800 font-semibold">{formatCompact(row.sage)}</span>
+                                  <span className="text-slate-800 font-semibold">{formatQtyWithUnit(row.sage, row.unit)}</span>
                                   <span className={`rounded px-1 py-0.2 font-bold ${diffTone}`}>
-                                    {row.diff > 0 ? `+${formatCompact(row.diff)}` : formatCompact(row.diff)}
+                                    {String(row.unit || 'kg').toLowerCase() === 'kg'
+                                      ? formatSignedTonnes(row.diff)
+                                      : `${row.diff > 0 ? '+' : ''}${Math.round(row.diff).toLocaleString()}`}
                                   </span>
                                 </div>
                               </div>
@@ -1371,7 +1390,7 @@ export default function DashboardPage() {
                                 </span>
                               </div>
                               <p className="truncate text-[11px] text-slate-600">
-                                {recentOrders[0].formulations?.name || 'Formulation'} · {Number(recentOrders[0].actual_qty || recentOrders[0].planned_qty || 0).toLocaleString()} kg
+                                {recentOrders[0].formulations?.name || 'Formulation'} · {formatTonnes(Number(recentOrders[0].actual_qty || recentOrders[0].planned_qty || 0), 2)}
                               </p>
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
@@ -1473,7 +1492,7 @@ export default function DashboardPage() {
                                 {d.dispatch_type === 'customer_direct' ? d.customer_name || 'Direct customer' : (d.branches as any)?.name || 'Branch'}
                               </td>
                               <td className="px-4 py-2 text-right font-mono tabular-nums text-slate-800">
-                                {Number(d.total_weight || 0).toLocaleString()} kg
+                                {formatTonnes(Number(d.total_weight || 0), 2)}
                               </td>
                               <td className="px-4 py-2"><StatusBadge status={d.status} /></td>
                               <td className="px-4 py-2">
@@ -1520,9 +1539,9 @@ export default function DashboardPage() {
                                 </Link>
                               </td>
                               <td className="px-4 py-2 text-slate-800 truncate max-w-[200px]">{order.formulations?.name || '—'}</td>
-                              <td className="px-4 py-2 text-right font-mono tabular-nums text-slate-600">{order.planned_qty?.toLocaleString()} kg</td>
+                              <td className="px-4 py-2 text-right font-mono tabular-nums text-slate-600">{formatTonnes(order.planned_qty || 0, 2)}</td>
                               <td className="px-4 py-2 text-right font-mono tabular-nums">
-                                <span className="font-semibold text-slate-900">{order.actual_qty?.toLocaleString()} kg</span>{' '}
+                                <span className="font-semibold text-slate-900">{formatTonnes(order.actual_qty || 0, 2)}</span>{' '}
                                 <span className={`text-[10px] font-bold ${yieldColor}`}>({yieldRate}%)</span>
                               </td>
                               <td className="px-4 py-2"><StatusBadge status={order.status} /></td>

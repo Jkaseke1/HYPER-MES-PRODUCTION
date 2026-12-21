@@ -185,6 +185,9 @@ export default function QuotationsPage() {
 
   // Print Modal
   const [printQuote, setPrintQuote] = useState<PrintableQuotation | null>(null);
+  // Delete Confirmation Modal
+  const [deleteTarget, setDeleteTarget] = useState<QuotationRecord | null>(null);
+  const [deletingQuote, setDeletingQuote] = useState(false);
 
   // Create / Edit Modal
   const [showForm, setShowForm] = useState(false);
@@ -988,13 +991,32 @@ export default function QuotationsPage() {
     void loadData(true);
   };
 
-  const handleAdminDelete = async (q: QuotationRecord) => {
-    if (!isAdmin) return;
-    if (!window.confirm(`Delete quotation ${q.quote_number} (${q.customer_name})? This cannot be undone.`)) return;
-    const { error } = await supabase.from('crm_quotations').delete().eq('id', q.id);
-    if (error) return toast.error(error.message);
-    toast.success(`Deleted ${q.quote_number}`);
-    void loadData(true);
+  const canDeleteQuotation = (q: QuotationRecord) => {
+    if (isAdmin) return true;
+    if (q.status === 'converted') return false;
+    if (isFinanceOrAdmin) return true;
+    if (requiresGate) {
+      return Boolean(activeMerchandiserLabel) && q.rep_name === activeMerchandiserLabel;
+    }
+    return q.rep_id === user?.id;
+  };
+
+  const confirmDeleteQuotation = async () => {
+    if (!deleteTarget || !canDeleteQuotation(deleteTarget)) return;
+    setDeletingQuote(true);
+    try {
+      const { error } = await supabase.from('crm_quotations').delete().eq('id', deleteTarget.id);
+      if (error) {
+        toast.error(error.message || 'Failed to delete quotation');
+        return;
+      }
+      toast.success(`Deleted quotation ${deleteTarget.quote_number}`);
+      if (printQuote?.id === deleteTarget.id) setPrintQuote(null);
+      setDeleteTarget(null);
+      void loadData(true);
+    } finally {
+      setDeletingQuote(false);
+    }
   };
 
   const handleShareWhatsApp = (q: QuotationRecord) => {
@@ -1439,12 +1461,12 @@ export default function QuotationsPage() {
                                 <Copy className="h-3.5 w-3.5" />
                               </button>
 
-                              {isAdmin && (
+                              {canDeleteQuotation(q) && (
                                 <button
                                   type="button"
-                                  onClick={() => void handleAdminDelete(q)}
+                                  onClick={() => setDeleteTarget(q)}
                                   className="p-1.5 text-rose-500 transition hover:bg-rose-50 hover:text-rose-700"
-                                  title="Delete quotation (Admin only)"
+                                  title="Delete quotation"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
@@ -1476,7 +1498,9 @@ export default function QuotationsPage() {
 
           {/* Mobile Cards for Field Merchandisers */}
           <div className="lg:hidden space-y-2.5">
-            {filteredQuotes.map((q) => (
+            {filteredQuotes.map((q) => {
+              const canEditMobile = isFinanceOrAdmin || q.rep_id === user?.id;
+              return (
               <div key={q.id} className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -1516,10 +1540,31 @@ export default function QuotationsPage() {
                     >
                       <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
                     </button>
+                    {canEditMobile && (
+                      <button
+                        type="button"
+                        onClick={() => openEditOrDuplicate(q, false)}
+                        className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
+                        title="Edit quotation"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {canDeleteQuotation(q) && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(q)}
+                        className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
+                        title="Delete quotation"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </>
       )}
@@ -2166,6 +2211,86 @@ export default function QuotationsPage() {
                   {saving ? 'Saving...' : editingId ? 'Update & Preview Quote' : 'Save & Preview Quote'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Quotation Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          onClick={() => !deletingQuote && setDeleteTarget(null)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-rose-100 bg-rose-50/70 px-5 py-3.5">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-100 text-rose-600">
+                  <Trash2 className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">Delete Quotation</h3>
+                  <p className="text-[11px] text-slate-500">This action cannot be undone</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deletingQuote}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-100/60 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 p-5 text-xs">
+              <p className="text-slate-600">
+                Are you sure you want to permanently remove this quotation?
+              </p>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-sm font-black text-[#0a1829]">{deleteTarget.quote_number}</span>
+                  <span className="font-mono text-sm font-black text-slate-900">
+                    {fmtCurrency(deleteTarget.total_amount, deleteTarget.currency || 'USD')}
+                  </span>
+                </div>
+                <p className="font-bold text-slate-800">{deleteTarget.customer_name}</p>
+                <p className="text-[11px] text-slate-500">
+                  {safeDateDisplay(deleteTarget.quote_date || deleteTarget.created_at)} · Prepared by{' '}
+                  <span className="font-semibold text-slate-700">{deleteTarget.rep_name || 'Merchandiser'}</span> ·{' '}
+                  {deleteTarget.lines.length} item(s)
+                </p>
+              </div>
+
+              {deleteTarget.status === 'converted' && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                  Note: This quotation was already converted to a Dispatch ({deleteTarget.delivery_note_ref || 'linked'}). Deleting it only removes the quotation record.
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+              <button
+                type="button"
+                disabled={deletingQuote}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingQuote}
+                onClick={() => void confirmDeleteQuotation()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-rose-700 disabled:opacity-60"
+              >
+                {deletingQuote ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                {deletingQuote ? 'Deleting...' : 'Delete Quotation'}
+              </button>
             </div>
           </div>
         </div>
