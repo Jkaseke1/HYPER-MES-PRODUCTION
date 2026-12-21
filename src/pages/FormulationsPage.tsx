@@ -1545,6 +1545,7 @@ export default function FormulationsPage() {
   const userRole = (profile?.role || '').toLowerCase();
   const userEmail = (profile?.email || '').toLowerCase();
   const isFinanceUser = userRole.includes('admin') || userRole.includes('finance') || userRole === 'finance_manager' || userRole.includes('md') || userRole.includes('managing_director') || userRole.includes('director') || userRole.includes('accountant') || userEmail.includes('jonga') || userRole === 'administrator';
+  const canCreateFormula = isFinanceUser || userRole === 'production_officer' || userRole === 'production_manager';
 
   // Unified Saved Formulas list: combines Phase-1 pre-BOM recipes + all existing Master Formulas
   // grouped cleanly by base name (without bag kgs), ordered newest-first by date created/updated.
@@ -1635,7 +1636,7 @@ export default function FormulationsPage() {
           <span className="text-sm font-extrabold">{toastMessage}</span>
         </div>
       )}
-      {!isFinanceUser && (
+      {!canCreateFormula && (
         <div className="bg-slate-900 border border-slate-700 text-slate-200 rounded-2xl p-4 flex items-center justify-between shadow-sm">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400">
@@ -1678,11 +1679,13 @@ export default function FormulationsPage() {
               <GitCompare className="w-4 h-4" /> View Comparison
             </button>
           )}
-          {isFinanceUser && (
+          {canCreateFormula && (
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => setImportModalOpen(true)} className="flex items-center gap-2 px-4 py-3 bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold transition-colors whitespace-nowrap rounded-lg">
-                <Upload className="w-4 h-4" /> Import Excel
-              </button>
+              {isFinanceUser && (
+                <button onClick={() => setImportModalOpen(true)} className="flex items-center gap-2 px-4 py-3 bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold transition-colors whitespace-nowrap rounded-lg">
+                  <Upload className="w-4 h-4" /> Import Excel
+                </button>
+              )}
               <button onClick={openNew} className="flex items-center gap-2 px-5 py-3 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold transition-colors whitespace-nowrap rounded-lg">
                 <Plus className="w-4 h-4" /> New Formula
               </button>
