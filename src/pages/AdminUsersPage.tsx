@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Plus, Search, Shield, Users, Building2, Edit2, Trash2, Key, Clock, Activity, Eye, FileText, Globe, Laptop, RefreshCw, CheckCircle2, Filter, Sparkles, Zap, Radio } from 'lucide-react';
+import { Plus, Search, Shield, Users, Building2, Edit2, Trash2, Key, Clock, Activity, Eye, FileText, Globe, Laptop, RefreshCw, CheckCircle2, Filter, Sparkles, Zap, Radio, Download, Smartphone } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -43,7 +43,10 @@ export default function AdminUsersPage() {
   // Access Logs state
   const [accessLogs, setAccessLogs] = useState<any[]>([]);
   const [logFilter, setLogFilter] = useState<'all' | 'login' | 'page_view' | 'action'>('all');
+  const [logDateRange, setLogDateRange] = useState<'all' | 'today' | '7d' | '30d'>('all');
+  const [logUserFilter, setLogUserFilter] = useState<string>('all');
   const [logSearch, setLogSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState<string>('all');
 
   // System Updates Broadcast state
   const [updateVersion, setUpdateVersion] = useState(getNextVersion(APP_VERSION));
@@ -498,15 +501,95 @@ export default function AdminUsersPage() {
     u.email?.toLowerCase().includes(search.toLowerCase())
   );
 
+  const parseEnvironment = (ua?: string | null, ip?: string | null): { label: string; isMobile: boolean } => {
+    const rawUa = String(ua || '');
+    const isMobile = /iphone|ipad|android|mobile/i.test(rawUa);
+    let os = 'Desktop';
+    if (/iphone/i.test(rawUa)) os = 'iPhone';
+    else if (/ipad/i.test(rawUa)) os = 'iPad';
+    else if (/android/i.test(rawUa)) os = 'Android';
+    else if (/mac os x|macintosh/i.test(rawUa)) os = 'macOS';
+    else if (/windows/i.test(rawUa)) os = 'Windows';
+    else if (/linux/i.test(rawUa)) os = 'Linux';
+
+    let browser = '';
+    if (/edg\//i.test(rawUa)) browser = 'Edge';
+    else if (/chrome\//i.test(rawUa) && !/edg\//i.test(rawUa)) browser = 'Chrome';
+    else if (/safari\//i.test(rawUa) && !/chrome\//i.test(rawUa)) browser = 'Safari';
+    else if (/firefox\//i.test(rawUa)) browser = 'Firefox';
+
+    const cleanIp = ip && ip !== '127.0.0.1' && ip !== '::1' ? ip : '';
+    const env = browser ? `${os} · ${browser}` : os;
+    return { label: cleanIp ? `${env} (${cleanIp})` : env, isMobile };
+  };
+
+  const formatRelativeTime = (iso?: string | null) => {
+    if (!iso) return '';
+    const diffMs = Date.now() - new Date(iso).getTime();
+    if (Number.isNaN(diffMs) || diffMs < 0) return 'just now';
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    const days = Math.floor(hrs / 24);
+    return `${days}d ago`;
+  };
+
+  const logUsersList = useMemo(() => {
+    const map = new Map<string, string>();
+    accessLogs.forEach((l) => {
+      if (l.user_email) map.set(l.user_email, l.user_name || l.user_email);
+    });
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [accessLogs]);
+
   const filteredAccessLogs = accessLogs.filter((log) => {
     const matchesFilter = logFilter === 'all' || log.event_type === logFilter;
-    const matchesSearch = !logSearch || 
+    const matchesUser = logUserFilter === 'all' || log.user_email === logUserFilter;
+    let matchesDate = true;
+    if (logDateRange !== 'all' && log.created_at) {
+      const logTime = new Date(log.created_at).getTime();
+      const nowMs = Date.now();
+      if (logDateRange === 'today') {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        matchesDate = String(log.created_at).slice(0, 10) === todayStr;
+      } else if (logDateRange === '7d') {
+        matchesDate = nowMs - logTime <= 7 * 86400000;
+      } else if (logDateRange === '30d') {
+        matchesDate = nowMs - logTime <= 30 * 86400000;
+      }
+    }
+    const matchesSearch = !logSearch ||
       log.user_name?.toLowerCase().includes(logSearch.toLowerCase()) ||
       log.user_email?.toLowerCase().includes(logSearch.toLowerCase()) ||
       log.module?.toLowerCase().includes(logSearch.toLowerCase()) ||
       log.action_details?.toLowerCase().includes(logSearch.toLowerCase());
-    return matchesFilter && matchesSearch;
+    return matchesFilter && matchesUser && matchesDate && matchesSearch;
   });
+
+  const exportAuditLogsCsv = () => {
+    const headers = ['Timestamp', 'User', 'Email', 'Role', 'Event Type', 'Module', 'Action & Details', 'Environment'];
+    const rowsCsv = filteredAccessLogs.map((log) => [
+      log.created_at ? format(new Date(log.created_at), 'yyyy-MM-dd HH:mm:ss') : '',
+      `"${String(log.user_name || '').replace(/"/g, '""')}"`,
+      log.user_email || '',
+      log.role || '',
+      log.event_type || '',
+      `"${String(log.module || '').replace(/"/g, '""')}"`,
+      `"${String(log.action_details || '').replace(/"/g, '""')}"`,
+      `"${parseEnvironment(log.user_agent, log.ip_address).label}"`,
+    ]);
+    const csv = [headers, ...rowsCsv].map((r) => r.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `plantcontrol-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${filteredAccessLogs.length} audit log events`);
+  };
 
   const permissionsByModule = permissions.reduce((acc, p) => {
     if (!acc[p.module]) acc[p.module] = [];
@@ -518,6 +601,14 @@ export default function AdminUsersPage() {
   const totalUsers = users.length;
   const adminCount = users.filter(u => !['md', 'finance_viewer'].includes(u.role) && (u.role === 'admin' || u.user_roles?.some(ur => ur.roles?.code === 'admin'))).length;
   const activeRoles = roles.filter(r => r.is_active).length;
+  const todayIsoDate = new Date().toISOString().slice(0, 10);
+  const eventsToday = accessLogs.filter((l) => String(l.created_at || '').slice(0, 10) === todayIsoDate);
+  const activeUsersToday = new Set(eventsToday.map((l) => l.user_email).filter(Boolean)).size;
+  const displayedUsers = filteredUsers.filter((u) => {
+    if (userRoleFilter === 'all') return true;
+    return String(u.role || '').toLowerCase() === userRoleFilter.toLowerCase();
+  });
+  const distinctUserRoles = Array.from(new Set(users.map((u) => u.role).filter(Boolean))).sort();
 
   if (loading || permissionsLoading || authLoading) {
     return (
@@ -541,330 +632,574 @@ export default function AdminUsersPage() {
   }
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800">User & Access Management</h1>
-          <p className="text-sm text-slate-500 mt-1">Manage users, roles, and permissions</p>
-        </div>
-      </div>
+    <div className="-mx-4 -mt-4 -mb-6 min-h-[calc(100vh-4rem)] bg-gradient-to-br from-[#dfe7f0] via-[#e6edf5] to-[#dde6ef] pb-8 sm:-mx-6 sm:-mt-6">
+      {/* Executive Dark Navy-to-Teal System Admin Command Header */}
+      <header className="relative overflow-hidden bg-gradient-to-br from-[#07111f] via-[#0b1c31] to-[#0d2e3d] text-white shadow-md">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-60 w-60 rounded-full bg-teal-400/15 blur-3xl" />
+        <div className="pointer-events-none absolute -left-20 bottom-0 h-44 w-44 rounded-full bg-[#f39200]/10 blur-3xl" />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="Total Users" value={totalUsers} icon={Users} color="teal" />
-        <StatCard title="Administrators" value={adminCount} icon={Shield} color="red" />
-        <StatCard title="Active Roles" value={activeRoles} icon={Key} color="amber" />
-        <StatCard title="Branches" value={branches.length} icon={Building2} color="slate" />
-      </div>
-
-      {/* Tabs */}
-      <div className="flex border-b border-slate-200">
-        {[
-          { key: 'users', label: 'Users', icon: Users },
-          { key: 'roles', label: 'Roles & Permissions', icon: Shield },
-          { key: 'access_logs', label: 'System Access Logs', icon: Clock },
-          { key: 'system_updates', label: 'System Updates & Version Control', icon: Sparkles },
-        ].map(tab => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key as any)}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
-              activeTab === tab.key
-                ? 'border-teal-600 text-teal-600'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <tab.icon className="w-4 h-4" />
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Users Tab */}
-      {activeTab === 'users' && (
-        <div className="space-y-4">
-          <div className="flex items-center gap-4">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search users..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
-              />
+        <div className="relative mx-auto max-w-[1600px] px-4 py-4 sm:px-6 space-y-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded border border-teal-400/35 bg-teal-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-teal-300">
+                  <Shield className="h-3 w-3" /> System Administration
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+                  PlantControl v{APP_VERSION}
+                </span>
+              </div>
+              <h1 className="mt-1 text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+                User &amp; Access Management
+              </h1>
+              <p className="text-xs text-slate-300/80">
+                Identity &amp; role-based access control, security audit trail, and live system release management
+              </p>
             </div>
-            <button
-              onClick={openCreateUserModal}
-              className="flex items-center gap-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-sm font-medium transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Create User
-            </button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={fetchData}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/15"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Refresh
+              </button>
+              {activeTab === 'access_logs' && (
+                <button
+                  type="button"
+                  onClick={exportAuditLogsCsv}
+                  disabled={filteredAccessLogs.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-teal-400/35 bg-teal-500/20 px-3 py-2 text-xs font-bold text-teal-200 transition hover:bg-teal-500/30 disabled:opacity-40"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export Audit CSV
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openCreateUserModal}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#f39200] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#e08500]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Create User
+              </button>
+            </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200">
-                <tr>
-                  {['User', 'Email', 'Roles', 'Branch Access', 'Actions'].map(h => (
-                    <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-slate-600">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredUsers.map(user => (
-                  <tr key={user.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 bg-teal-100 rounded-full flex items-center justify-center">
-                          <span className="text-sm font-medium text-teal-700">
-                            {user.full_name?.charAt(0) || '?'}
-                          </span>
-                        </div>
-                        <div>
-                          <p className="font-medium text-slate-800">{user.full_name || 'No name'}</p>
-                          <p className="text-xs text-slate-500">{user.role}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">{user.email}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1">
-                        {userRoleLabels(user.role, user.user_roles || [], roles).length > 0 ? (
-                          userRoleLabels(user.role, user.user_roles || [], roles).map(role => (
-                            <span key={role.code} title={role.source} className="px-2 py-0.5 bg-teal-50 text-teal-700 text-xs rounded-full">
-                              {role.name}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="text-xs text-slate-400">No roles assigned</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1">
-                        {user.user_branch_access?.length > 0 ? (
-                          user.user_branch_access.map(uba => (
-                            <span key={uba.id} className="px-2 py-0.5 bg-slate-100 text-slate-600 text-xs rounded-full">
-                              {uba.branches?.name} ({uba.access_level})
-                            </span>
-                          ))
-                        ) : (
-                          <span className="text-xs text-slate-400">All branches</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => openUserModal(user)}
-                          className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors"
-                          title="Edit user access"
-                        >
-                          <Edit2 className="w-4 h-4 text-slate-500" />
-                        </button>
-                        <button
-                          onClick={() => openDeleteModal(user)}
-                          className="p-1.5 hover:bg-red-50 rounded-lg transition-colors"
-                          title="Delete user"
-                        >
-                          <Trash2 className="w-4 h-4 text-red-500" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          {/* 5 Frosted-Glass Admin KPI Tiles */}
+          <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
+            <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3.5 py-2.5 backdrop-blur-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-300">Total Users</span>
+                <Users className="h-3.5 w-3.5 text-teal-300" />
+              </div>
+              <p className="mt-1 text-2xl font-extrabold tabular-nums text-white">{totalUsers}</p>
+              <p className="mt-0.5 text-[11px] text-slate-300/80">{distinctUserRoles.length} distinct roles in use</p>
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3.5 py-2.5 backdrop-blur-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-300">Administrators</span>
+                <Shield className="h-3.5 w-3.5 text-rose-300" />
+              </div>
+              <p className="mt-1 text-2xl font-extrabold tabular-nums text-white">{adminCount}</p>
+              <p className="mt-0.5 text-[11px] text-slate-300/80">Elevated system access</p>
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3.5 py-2.5 backdrop-blur-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-300">Active Roles</span>
+                <Key className="h-3.5 w-3.5 text-amber-300" />
+              </div>
+              <p className="mt-1 text-2xl font-extrabold tabular-nums text-white">{activeRoles}</p>
+              <p className="mt-0.5 text-[11px] text-slate-300/80">{permissions.length} granular permissions</p>
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3.5 py-2.5 backdrop-blur-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-300">Events Today</span>
+                <Activity className="h-3.5 w-3.5 text-emerald-300" />
+              </div>
+              <p className="mt-1 text-2xl font-extrabold tabular-nums text-white">{eventsToday.length}</p>
+              <p className="mt-0.5 text-[11px] text-slate-300/80">
+                {activeUsersToday} active user{activeUsersToday === 1 ? '' : 's'} today
+              </p>
+            </div>
+
+            <div className="col-span-2 md:col-span-1 rounded-xl border border-white/10 bg-white/[0.06] px-3.5 py-2.5 backdrop-blur-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-300">Branches</span>
+                <Building2 className="h-3.5 w-3.5 text-cyan-300" />
+              </div>
+              <p className="mt-1 text-2xl font-extrabold tabular-nums text-white">{branches.length}</p>
+              <p className="mt-0.5 text-[11px] text-slate-300/80">Configured locations</p>
+            </div>
           </div>
         </div>
-      )}
+      </header>
+
+      <div className="mx-auto max-w-[1600px] space-y-4 px-4 pt-4 sm:px-6">
+        {/* Executive Dark Navy Navigation Tabs */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] p-1.5 shadow-sm">
+          <div className="flex flex-wrap items-center gap-1">
+            {[
+              { key: 'users', label: 'Users', count: totalUsers, icon: Users },
+              { key: 'roles', label: 'Roles & Permissions', count: activeRoles, icon: Shield },
+              { key: 'access_logs', label: 'System Access Logs', count: accessLogs.length, icon: Clock },
+              { key: 'system_updates', label: 'System Updates & Releases', count: null, icon: Sparkles },
+            ].map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key as any)}
+                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                    active
+                      ? 'bg-teal-500 text-slate-950 shadow-xs'
+                      : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <tab.icon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                  {tab.count !== null && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 font-mono text-[10.5px] font-extrabold tabular-nums ${
+                        active ? 'bg-slate-950/15 text-slate-950' : 'bg-white/10 text-teal-200'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Users Tab */}
+        {activeTab === 'users' && (
+          <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_12px_32px_-16px_rgba(15,23,42,0.18)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-5 py-3.5">
+              <div className="flex flex-wrap items-center gap-2.5 flex-1">
+                <div className="relative flex-1 min-w-[220px] max-w-md">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Search users by name, email, or role..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                  />
+                </div>
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                  <Filter className="h-3.5 w-3.5 text-slate-400" />
+                  <select
+                    value={userRoleFilter}
+                    onChange={(e) => setUserRoleFilter(e.target.value)}
+                    className="bg-transparent text-xs font-semibold text-slate-700 focus:outline-none"
+                    aria-label="Filter by role"
+                  >
+                    <option value="all">All Roles ({totalUsers})</option>
+                    {distinctUserRoles.map((r) => (
+                      <option key={r} value={r}>
+                        {r.replace(/_/g, ' ')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <button
+                onClick={openCreateUserModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0a1829] hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5 text-teal-300" />
+                Add User
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    {['User & Identity', 'Email', 'Assigned Roles', 'Branch Scope', 'Actions'].map(h => (
+                      <th key={h} className={`px-4 py-3 ${h === 'Actions' ? 'text-right' : 'text-left'}`}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {displayedUsers.map(user => {
+                    const initials = (user.full_name || user.email || '?')
+                      .split(/\s+/)
+                      .map((p) => p[0])
+                      .join('')
+                      .slice(0, 2)
+                      .toUpperCase();
+                    const isPriv = user.role === 'admin' || user.role === 'md';
+                    return (
+                      <tr key={user.id} className="odd:bg-white even:bg-slate-50/50 hover:bg-teal-50/40 transition-colors">
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <div className={`w-8 h-8 rounded-full flex items-center justify-center font-extrabold text-[11px] shrink-0 ${
+                              isPriv ? 'bg-[#0a1829] text-amber-300' : 'bg-teal-100 text-teal-800'
+                            }`}>
+                              {initials}
+                            </div>
+                            <div>
+                              <p className="font-bold text-slate-900">{user.full_name || 'No name'}</p>
+                              <p className="text-[10.5px] font-mono text-slate-500">{user.role}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-slate-600">{user.email}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap gap-1">
+                            {userRoleLabels(user.role, user.user_roles || [], roles).length > 0 ? (
+                              userRoleLabels(user.role, user.user_roles || [], roles).map(role => (
+                                <span
+                                  key={role.code}
+                                  title={role.source}
+                                  className={`px-2 py-0.5 text-[10.5px] font-bold rounded-full border ${
+                                    role.code === 'admin'
+                                      ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                      : 'bg-teal-50 text-teal-800 border-teal-200'
+                                  }`}
+                                >
+                                  {role.name}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-xs text-slate-400">No roles assigned</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap gap-1">
+                            {user.user_branch_access?.length > 0 ? (
+                              user.user_branch_access.map(uba => (
+                                <span key={uba.id} className="px-2 py-0.5 bg-slate-100 border border-slate-200 text-slate-700 text-[10.5px] font-semibold rounded-full">
+                                  {uba.branches?.name} ({uba.access_level})
+                                </span>
+                              ))
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600">
+                                <Globe className="h-3 w-3 text-slate-400" /> All branches
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              onClick={() => openUserModal(user)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-800 transition-colors"
+                              title="Edit user access"
+                            >
+                              <Edit2 className="w-3 h-3" /> Edit Access
+                            </button>
+                            <button
+                              onClick={() => openDeleteModal(user)}
+                              className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 transition-colors"
+                              title="Delete user"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/80 px-5 py-2.5 text-[11px] font-semibold text-slate-500">
+              <span>Showing <strong className="text-slate-900">{displayedUsers.length}</strong> of {totalUsers} user accounts</span>
+              <span>Role-based access control active</span>
+            </div>
+          </div>
+        )}
 
       {/* Roles Tab */}
       {activeTab === 'roles' && (
         <div className="space-y-4">
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-2xs">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">Configured System &amp; Custom Roles</h2>
+              <p className="text-xs text-slate-500">Define operational boundaries across Production, Warehouse, Finance, and Sales</p>
+            </div>
             <button
               onClick={() => openRoleModal()}
-              className="flex items-center gap-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-sm font-medium transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0a1829] hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition-colors"
             >
-              <Plus className="w-4 h-4" />
-              New Role
+              <Plus className="w-3.5 h-3.5 text-teal-300" />
+              New Custom Role
             </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {roles.map(role => (
-              <div key={role.id} className="bg-white rounded-xl border border-slate-200 p-4">
-                <div className="flex items-start justify-between mb-3">
-                  <div>
-                    <h3 className="font-semibold text-slate-800">{role.name}</h3>
-                    <p className="text-xs text-slate-500 font-mono">{role.code}</p>
-                  </div>
-                  {!role.is_system && (
-                    <div className="flex gap-1">
-                      <button
-                        onClick={() => openRoleModal(role)}
-                        className="p-1.5 hover:bg-slate-100 rounded transition-colors"
-                      >
-                        <Edit2 className="w-4 h-4 text-slate-500" />
-                      </button>
-                      <button
-                        onClick={() => deleteRole(role.id)}
-                        className="p-1.5 hover:bg-red-50 rounded transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4 text-red-500" />
-                      </button>
+            {roles.map(role => {
+              const assignedCount = users.filter(
+                (u) => u.role === role.code || u.user_roles?.some((ur) => ur.roles?.code === role.code)
+              ).length;
+              return (
+                <div
+                  key={role.id}
+                  className={`rounded-xl border border-slate-200/90 border-t-2 bg-white p-4 shadow-[0_8px_20px_-14px_rgba(15,23,42,0.18)] ${
+                    role.is_system ? 'border-t-teal-600' : 'border-t-amber-500'
+                  }`}
+                >
+                  <div className="flex items-start justify-between mb-2">
+                    <div>
+                      <h3 className="font-bold text-slate-900 text-sm">{role.name}</h3>
+                      <p className="text-[11px] text-slate-500 font-mono">{role.code}</p>
                     </div>
-                  )}
+                    {!role.is_system && (
+                      <div className="flex gap-1">
+                        <button
+                          onClick={() => openRoleModal(role)}
+                          className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors"
+                          title="Edit role"
+                        >
+                          <Edit2 className="w-3.5 h-3.5 text-slate-500" />
+                        </button>
+                        <button
+                          onClick={() => deleteRole(role.id)}
+                          className="p-1.5 hover:bg-red-50 rounded-lg transition-colors"
+                          title="Delete role"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-600 mb-3 min-h-[32px]">{role.description || 'Standard operational permissions'}</p>
+                  <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 text-[11px]">
+                    <div className="flex items-center gap-1.5">
+                      <span className={`px-2 py-0.5 rounded-full font-bold ${role.is_system ? 'bg-slate-100 text-slate-700' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
+                        {role.is_system ? 'System' : 'Custom'}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full font-bold ${role.is_active ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}`}>
+                        {role.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-slate-600">
+                      {assignedCount} {assignedCount === 1 ? 'user' : 'users'}
+                    </span>
+                  </div>
                 </div>
-                <p className="text-sm text-slate-600 mb-3">{role.description || 'No description'}</p>
-                <div className="flex items-center justify-between text-xs">
-                  <span className={`px-2 py-1 rounded ${role.is_system ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
-                    {role.is_system ? 'System Role' : 'Custom Role'}
-                  </span>
-                  <span className={`px-2 py-1 rounded ${role.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
-                    {role.is_active ? 'Active' : 'Inactive'}
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
       {/* System Access Logs & Audit Trail Tab */}
       {activeTab === 'access_logs' && (
-        <div className="space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center font-bold">
-                <Clock className="w-5 h-5" />
+        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_12px_32px_-16px_rgba(15,23,42,0.18)]">
+          {/* Modern Filter & Audit Toolbar */}
+          <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/90 px-5 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-600 text-white shadow-xs">
+                  <Clock className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">System Access Logs &amp; Audit Trail</h3>
+                  <p className="text-[11px] text-slate-500">Real-time user logins, module navigation, and operational actions</p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-sm font-extrabold text-slate-800 uppercase tracking-wider">System Access Logs & Audit Trail</h3>
-                <p className="text-xs text-slate-500">Track user logins, page views, and operational actions</p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Date Range Pills */}
+                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
+                  {(
+                    [
+                      { k: 'all', l: 'All Time' },
+                      { k: 'today', l: 'Today' },
+                      { k: '7d', l: '7D' },
+                      { k: '30d', l: '30D' },
+                    ] as const
+                  ).map((d) => (
+                    <button
+                      key={d.k}
+                      type="button"
+                      onClick={() => setLogDateRange(d.k)}
+                      className={`rounded-md px-2.5 py-1 transition ${
+                        logDateRange === d.k ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {d.l}
+                    </button>
+                  ))}
+                </div>
+
+                {/* User Filter */}
+                <select
+                  value={logUserFilter}
+                  onChange={(e) => setLogUserFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-teal-500 focus:outline-none"
+                  aria-label="Filter logs by user"
+                >
+                  <option value="all">All Users ({logUsersList.length})</option>
+                  {logUsersList.map(([email, name]) => (
+                    <option key={email} value={email}>
+                      {name} ({email})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="relative flex-1 min-w-[220px] max-w-md">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Search logs by user, module, details..."
+                  placeholder="Search by user, module, path, or action..."
                   value={logSearch}
                   onChange={(e) => setLogSearch(e.target.value)}
-                  className="pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl w-64 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
                 />
               </div>
 
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-                {[
-                  { id: 'all', label: 'All Events' },
-                  { id: 'login', label: '🔑 Logins' },
-                  { id: 'page_view', label: '📄 Page Views' },
-                  { id: 'action', label: '⚡ Actions' },
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => setLogFilter(f.id as any)}
-                    className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all ${
-                      logFilter === f.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5">
+                  {[
+                    { id: 'all', label: 'All Events' },
+                    { id: 'login', label: 'Logins' },
+                    { id: 'page_view', label: 'Page Views' },
+                    { id: 'action', label: 'Actions' },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setLogFilter(f.id as any)}
+                      className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition ${
+                        logFilter === f.id ? 'bg-teal-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
 
-              <button
-                onClick={fetchData}
-                className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs transition-colors"
-                title="Refresh logs"
-              >
-                <RefreshCw className="w-4 h-4" />
-              </button>
+                <button
+                  type="button"
+                  onClick={exportAuditLogsCsv}
+                  disabled={filteredAccessLogs.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-teal-400 hover:text-teal-800 disabled:opacity-40"
+                >
+                  <Download className="h-3.5 w-3.5" /> CSV
+                </button>
+
+                <button
+                  type="button"
+                  onClick={fetchData}
+                  className="p-1.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 rounded-lg transition-colors"
+                  title="Refresh logs"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-slate-900 text-white uppercase tracking-wider font-semibold">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-[#0a192b] text-white text-[10.5px] uppercase tracking-wider font-bold">
+                <tr>
+                  <th className="px-4 py-3 text-left">Timestamp</th>
+                  <th className="px-4 py-3 text-left">User &amp; Role</th>
+                  <th className="px-4 py-3 text-left">Event Type</th>
+                  <th className="px-4 py-3 text-left">Module</th>
+                  <th className="px-4 py-3 text-left">Action &amp; Details</th>
+                  <th className="px-4 py-3 text-right">Device / Client</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredAccessLogs.length === 0 ? (
                   <tr>
-                    <th className="px-4 py-3 text-left">Timestamp</th>
-                    <th className="px-4 py-3 text-left">User & Role</th>
-                    <th className="px-4 py-3 text-left">Event Type</th>
-                    <th className="px-4 py-3 text-left">Module</th>
-                    <th className="px-4 py-3 text-left">Action & Details</th>
-                    <th className="px-4 py-3 text-right">IP / Environment</th>
+                    <td colSpan={6} className="px-4 py-12 text-center text-slate-400 space-y-1">
+                      <Clock className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                      <p className="text-sm font-bold text-slate-700">No system access logs match your filter</p>
+                      <p className="text-xs text-slate-400">Try adjusting your date range, user, or event filter.</p>
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredAccessLogs.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-12 text-center text-slate-400 space-y-1">
-                        <Clock className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                        <p className="text-sm font-bold text-slate-700">No system access logs match your filter</p>
-                        <p className="text-xs text-slate-400">Try adjusting your search query or event filter.</p>
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredAccessLogs.map((log, idx) => {
-                      let typeBadge = 'bg-slate-100 text-slate-700 border-slate-200';
-                      if (log.event_type === 'login') typeBadge = 'bg-blue-50 text-blue-800 border-blue-200 font-extrabold';
-                      if (log.event_type === 'page_view') typeBadge = 'bg-teal-50 text-teal-800 border-teal-200';
-                      if (log.event_type === 'action') typeBadge = 'bg-purple-50 text-purple-800 border-purple-200 font-bold';
+                ) : (
+                  filteredAccessLogs.map((log, idx) => {
+                    let typeBadge = 'bg-slate-100 text-slate-700 border-slate-200';
+                    if (log.event_type === 'login') typeBadge = 'bg-sky-50 text-sky-800 border-sky-200 font-extrabold';
+                    if (log.event_type === 'page_view') typeBadge = 'bg-teal-50 text-teal-800 border-teal-200 font-semibold';
+                    if (log.event_type === 'action') typeBadge = 'bg-violet-50 text-violet-800 border-violet-200 font-bold';
+                    const env = parseEnvironment(log.user_agent, log.ip_address);
 
-                      return (
-                        <tr key={log.id || idx} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="px-4 py-3 font-mono text-slate-500 whitespace-nowrap">
-                            {format(new Date(log.created_at), 'dd MMM yyyy HH:mm:ss')}
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-2">
-                              <div className="w-6 h-6 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-bold text-[10px] text-slate-700 shrink-0">
-                                {log.user_name?.charAt(0) || log.user_email?.charAt(0) || 'U'}
-                              </div>
-                              <div>
-                                <p className="font-extrabold text-slate-900 leading-tight">{log.user_name || 'System User'}</p>
-                                <p className="text-[10px] text-slate-400 font-mono">{log.user_email}</p>
-                              </div>
-                              <span className="text-[9px] uppercase font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 ml-1">
-                                {log.role || 'user'}
-                              </span>
+                    return (
+                      <tr key={log.id || idx} className="odd:bg-white even:bg-slate-50/50 hover:bg-teal-50/40 transition-colors">
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <p className="font-mono font-semibold text-slate-800">
+                            {format(new Date(log.created_at), 'dd MMM yyyy · HH:mm:ss')}
+                          </p>
+                          <p className="text-[10px] text-slate-400">{formatRelativeTime(log.created_at)}</p>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-extrabold text-[10px] text-slate-700 shrink-0">
+                              {(log.user_name?.charAt(0) || log.user_email?.charAt(0) || 'U').toUpperCase()}
                             </div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className={`inline-flex items-center gap-1 text-[9.5px] uppercase px-2 py-0.5 rounded-full border ${typeBadge}`}>
-                              {log.event_type === 'login' && <Key className="w-3 h-3 text-blue-600" />}
-                              {log.event_type === 'page_view' && <Eye className="w-3 h-3 text-teal-600" />}
-                              {log.event_type === 'action' && <Activity className="w-3 h-3 text-purple-600" />}
-                              {log.event_type}
+                            <div className="min-w-0">
+                              <p className="font-bold text-slate-900 leading-tight truncate">{log.user_name || 'System User'}</p>
+                              <p className="text-[10px] text-slate-400 font-mono truncate">{log.user_email}</p>
+                            </div>
+                            <span className="text-[9.5px] uppercase font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 shrink-0">
+                              {log.role || 'user'}
                             </span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="text-[10px] font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
-                              {log.module || 'General'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-slate-800 font-medium">
-                            {log.action_details}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-500 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded">
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <span className={`inline-flex items-center gap-1 text-[10px] uppercase px-2 py-0.5 rounded-full border ${typeBadge}`}>
+                            {log.event_type === 'login' && <Key className="w-3 h-3 text-sky-600" />}
+                            {log.event_type === 'page_view' && <Eye className="w-3 h-3 text-teal-600" />}
+                            {log.event_type === 'action' && <Activity className="w-3 h-3 text-violet-600" />}
+                            {String(log.event_type || '').replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <span className="text-[10.5px] font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
+                            {log.module || 'General'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-800 font-medium">
+                          {log.action_details}
+                        </td>
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <span
+                            title={log.user_agent || undefined}
+                            className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-slate-600 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-md"
+                          >
+                            {env.isMobile ? (
+                              <Smartphone className="w-3 h-3 text-teal-600" />
+                            ) : (
                               <Laptop className="w-3 h-3 text-slate-400" />
-                              {log.ip_address || '127.0.0.1'}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                            )}
+                            {env.label}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/80 px-5 py-2.5 text-[11px] font-semibold text-slate-500">
+            <span>
+              Showing <strong className="text-slate-900">{filteredAccessLogs.length}</strong> of {accessLogs.length} audit events
+            </span>
+            <span>Client environment parsed from session telemetry</span>
           </div>
         </div>
       )}
@@ -1530,6 +1865,7 @@ export default function AdminUsersPage() {
           </div>
         </div>
       </Modal>
+      </div>
     </div>
   );
 }
