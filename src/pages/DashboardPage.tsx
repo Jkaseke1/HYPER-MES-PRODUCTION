@@ -1157,7 +1157,7 @@ export default function DashboardPage() {
                       All months in the selected {trendRange.toUpperCase()} window show 0 t recorded activity.
                     </p>
                   )}
-                  <div className="flex-1 min-h-[175px] rounded-xl border border-slate-100 bg-gradient-to-b from-slate-50/60 to-white px-2 pt-2 pb-1">
+                  <div className="flex-1 min-h-[175px] rounded-xl border border-slate-200/70 bg-gradient-to-b from-slate-100/70 via-slate-50/50 to-white px-2 pt-2 pb-1">
                     <ResponsiveContainer width="100%" height="100%">
                       <ComposedChart data={trendChartData} margin={{ top: 6, right: 10, left: -12, bottom: 0 }}>
                         <defs>
@@ -1207,7 +1207,7 @@ export default function DashboardPage() {
                             fill="url(#consFill)"
                             radius={[5, 5, 0, 0]}
                             name="Consumption"
-                            barSize={trendFocus === 'consumption' ? 30 : 18}
+                            barSize={trendFocus === 'consumption' ? 34 : 24}
                           />
                         )}
                         {(trendFocus === 'all' || trendFocus === 'production') && (
@@ -1403,46 +1403,91 @@ export default function DashboardPage() {
                         )}
                       </div>
                     ) : (
-                      <div className="my-auto flex items-center gap-3">
-                        <div className="h-[145px] w-[140px] shrink-0">
-                          <ResponsiveContainer width="100%" height="100%">
-                            <PieChart>
-                              <Pie
-                                data={orderMixData}
-                                dataKey="value"
-                                nameKey="name"
-                                innerRadius={38}
-                                outerRadius={58}
-                                paddingAngle={3}
-                              >
-                                {orderMixData.map((entry) => (
-                                  <Cell key={entry.name} fill={entry.color} />
-                                ))}
-                              </Pie>
-                              <Tooltip
-                                formatter={(val: any, name: any) => [`${val} batches`, name]}
-                                contentStyle={{
-                                  backgroundColor: '#0f172a',
-                                  color: '#fff',
-                                  border: 'none',
-                                  borderRadius: '8px',
-                                  fontSize: '11px',
-                                }}
-                              />
-                            </PieChart>
-                          </ResponsiveContainer>
-                        </div>
-                        <div className="flex-1 space-y-2">
-                          {orderMixData.map((d) => (
-                            <div key={d.name} className="flex items-center justify-between text-xs">
-                              <span className="inline-flex items-center gap-1.5 text-slate-700">
-                                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: d.color }} />
-                                {d.name}
+                      <div className="flex flex-1 flex-col justify-between gap-2.5">
+                        <div className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white px-3 py-2 shadow-2xs">
+                          <div className="relative h-[126px] w-[126px] shrink-0">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <PieChart>
+                                <Pie
+                                  data={orderMixData}
+                                  dataKey="value"
+                                  nameKey="name"
+                                  innerRadius={36}
+                                  outerRadius={54}
+                                  paddingAngle={3}
+                                >
+                                  {orderMixData.map((entry) => (
+                                    <Cell key={entry.name} fill={entry.color} />
+                                  ))}
+                                </Pie>
+                                <Tooltip
+                                  formatter={(val: any, name: any) => [`${val} batches`, name]}
+                                  contentStyle={{
+                                    backgroundColor: '#0f172a',
+                                    color: '#fff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    fontSize: '11px',
+                                  }}
+                                />
+                              </PieChart>
+                            </ResponsiveContainer>
+                            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                              <span className="font-mono text-lg font-black leading-none text-slate-900 tabular-nums">
+                                {totalOrdersCount}
                               </span>
-                              <span className="font-mono font-bold text-slate-900 tabular-nums">{d.value}</span>
+                              <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                                Orders
+                              </span>
                             </div>
-                          ))}
+                          </div>
+                          <div className="flex-1 space-y-2">
+                            {orderMixData.map((d) => {
+                              const pct = totalOrdersCount > 0 ? Math.round((d.value / totalOrdersCount) * 100) : 0;
+                              return (
+                                <div key={d.name} className="space-y-1">
+                                  <div className="flex items-center justify-between text-xs">
+                                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: d.color }} />
+                                      {d.name}
+                                    </span>
+                                    <span className="font-mono font-bold text-slate-900 tabular-nums">
+                                      {d.value} <span className="text-[10px] font-medium text-slate-400">({pct}%)</span>
+                                    </span>
+                                  </div>
+                                  <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100">
+                                    <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: d.color }} />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
+
+                        {recentOrders[0] && (
+                          <Link
+                            to={`/production-orders?orderId=${encodeURIComponent(recentOrders[0].id)}`}
+                            className="group flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white px-3 py-2 transition hover:border-teal-400/70 hover:bg-teal-50/30"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Latest Batch</span>
+                                <span className="font-mono text-xs font-extrabold text-slate-900 group-hover:text-teal-800">
+                                  {recentOrders[0].batch_number}
+                                </span>
+                              </div>
+                              <p className="truncate text-[11px] text-slate-600">
+                                {recentOrders[0].formulations?.name || 'Formulation'} · {formatTonnes(Number(recentOrders[0].actual_qty || recentOrders[0].planned_qty || 0), 2)}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <span className="text-[10px] font-medium text-slate-400">
+                                {format(new Date(recentOrders[0].created_at), 'dd MMM')}
+                              </span>
+                              <ArrowRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-teal-600" />
+                            </div>
+                          </Link>
+                        )}
                       </div>
                     )}
                   </div>
