@@ -348,27 +348,27 @@ export default function HyperfeedsFleetIntelligence({
       <div className="space-y-5">
         {/* Fuel KPIs */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-[10px] font-bold uppercase text-slate-500">Total Diesel Issued</p>
+          <div className="rounded-xl border border-slate-300/85 bg-gradient-to-b from-white to-[#eef4fa] p-4 shadow-xs">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Diesel Issued</p>
             <p className="mt-1 text-2xl font-extrabold text-slate-900 font-mono">
               {fuelSummary.totalLitres.toLocaleString(undefined, { maximumFractionDigits: 1 })} L
             </p>
           </div>
-          <div className="rounded-xl border border-amber-200 bg-white p-4">
-            <p className="text-[10px] font-bold uppercase text-amber-700">Total Fuel Spend</p>
-            <p className="mt-1 text-2xl font-extrabold text-amber-800 font-mono">
+          <div className="rounded-xl border border-amber-300/80 bg-gradient-to-b from-amber-50/70 to-white p-4 shadow-xs">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Total Fuel Spend</p>
+            <p className="mt-1 text-2xl font-extrabold text-amber-900 font-mono">
               ${fuelSummary.totalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
           </div>
-          <div className="rounded-xl border border-teal-200 bg-white p-4">
-            <p className="text-[10px] font-bold uppercase text-teal-700">Fleet Avg Efficiency</p>
-            <p className="mt-1 text-2xl font-extrabold text-teal-800 font-mono">
+          <div className="rounded-xl border border-teal-300/80 bg-gradient-to-b from-teal-50/70 to-white p-4 shadow-xs">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-teal-800">Fleet Avg Efficiency</p>
+            <p className="mt-1 text-2xl font-extrabold text-teal-900 font-mono">
               {fuelSummary.avgKml > 0 ? `${fuelSummary.avgKml.toFixed(2)} km/L` : '—'}
             </p>
           </div>
-          <div className="rounded-xl border border-sky-200 bg-white p-4 flex items-center justify-between">
+          <div className="rounded-xl border border-sky-300/80 bg-gradient-to-b from-sky-50/70 to-white p-4 shadow-xs flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-bold uppercase text-sky-700">Distance Logged</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-sky-800">Distance Logged</p>
               <p className="mt-1 text-2xl font-extrabold text-slate-900 font-mono">
                 {fuelSummary.totalKm.toLocaleString()} km
               </p>
@@ -384,12 +384,13 @@ export default function HyperfeedsFleetIntelligence({
         </div>
 
         {/* Log Fuel Issuance Form + Fleet Cost Chart */}
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-          <form onSubmit={handleSaveFuel} className="xl:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
-            <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
-              <Fuel className="h-4 w-4 text-amber-600" />
-              <h3 className="text-sm font-extrabold text-slate-900">Log Diesel Issuance &amp; Odometer</h3>
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <form onSubmit={handleSaveFuel} className="xl:col-span-5 overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-sm">
+            <div className="flex items-center gap-2 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-3 text-white">
+              <Fuel className="h-4 w-4 text-amber-300" />
+              <h3 className="text-sm font-bold text-white">Log Diesel Issuance &amp; Odometer</h3>
             </div>
+            <div className="p-4 space-y-3">
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="col-span-2">
                 <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Hyperfeeds Truck *</label>
@@ -504,32 +505,37 @@ export default function HyperfeedsFleetIntelligence({
             >
               <Plus className="h-4 w-4" /> Record Diesel Issuance
             </button>
+            </div>
           </form>
 
           {/* Visual Fleet Cost vs Tonnage Chart */}
-          <div className="xl:col-span-7 rounded-2xl border border-slate-200 bg-white p-5">
-            <h3 className="text-sm font-extrabold text-slate-900">Fleet Operating Cost (Fuel vs Maintenance USD)</h3>
-            <p className="text-xs text-slate-500 mb-3">Compare diesel spend and repair costs per Hyperfeeds truck</p>
-            <div className="h-64 w-full">
+          <div className="xl:col-span-7 overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-sm">
+            <div className="bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-3 text-white">
+              <h3 className="text-sm font-bold text-white">Fleet Operating Cost (Fuel vs Maintenance USD)</h3>
+              <p className="text-[11px] text-slate-300/85">Compare diesel spend and repair costs per Hyperfeeds truck</p>
+            </div>
+            <div className="p-4">
+            <div className="h-64 w-full rounded-xl border border-slate-300/75 bg-gradient-to-b from-[#e4edf6] via-[#edf3fa] to-[#f8fbfe] p-2">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={costChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" vertical={false} />
                   <XAxis dataKey="vehicle" tick={{ fontSize: 10.5, fill: '#475569' }} />
                   <YAxis tick={{ fontSize: 11, fill: '#64748b' }} unit="$" />
-                  <Tooltip />
+                  <Tooltip contentStyle={{ backgroundColor: '#0a192b', color: '#fff', border: 'none', borderRadius: 8, fontSize: 11 }} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
                   <Bar dataKey="fuelUsd" name="Fuel Cost (USD)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
                   <Bar dataKey="maintUsd" name="Maintenance (USD)" fill="#0d9488" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
+            </div>
           </div>
         </div>
 
         {/* Fuel Ledger Table with Abnormal Burn Alerts */}
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 px-4 py-3">
-            <h3 className="text-sm font-extrabold text-slate-900">Diesel Issuance &amp; km/L Variance Register</h3>
+        <div className="overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-sm">
+          <div className="bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-3 text-white">
+            <h3 className="text-sm font-bold text-white">Diesel Issuance &amp; km/L Variance Register</h3>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -600,13 +606,13 @@ export default function HyperfeedsFleetIntelligence({
   return (
     <div className="space-y-5">
       {/* Live Compliance & Service Due Radar */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+      <div className="overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-sm">
+        <div className="flex items-center justify-between bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-3 text-white">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-teal-600" />
+            <ShieldCheck className="h-4 w-4 text-teal-300" />
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">Hyperfeeds Fleet Compliance &amp; Service Due Radar</h3>
-              <p className="text-xs text-slate-500">Live ZINARA license, insurance expiry, and km-to-next-service alerts across all trucks</p>
+              <h3 className="text-sm font-bold text-white">Hyperfeeds Fleet Compliance &amp; Service Due Radar</h3>
+              <p className="text-[11px] text-slate-300/85">Live ZINARA license, insurance expiry, and km-to-next-service alerts across all trucks</p>
             </div>
           </div>
         </div>

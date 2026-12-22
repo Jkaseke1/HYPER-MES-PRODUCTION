@@ -5,6 +5,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   Building2,
   CheckCircle2,
   Download,
@@ -40,6 +41,7 @@ import FleetControlTower, {
   formatFleetDateTime,
   getExpiryMeta,
 } from '../components/fleet/FleetControlTower';
+import FleetAnalyticsPanel from '../components/fleet/FleetAnalyticsPanel';
 import FleetTripsPanel from '../components/fleet/FleetTripsPanel';
 import {
   CompleteTripModal,
@@ -50,7 +52,7 @@ import {
   VehicleModal,
 } from '../components/fleet/FleetModals';
 
-type FleetTab = 'tower' | 'trips' | 'fleet' | 'fuel' | 'workshop' | 'compliance';
+type FleetTab = 'tower' | 'analytics' | 'trips' | 'fleet' | 'fuel' | 'workshop' | 'compliance';
 
 export default function FleetManagementPage() {
   const { profile } = useAuth();
@@ -530,19 +532,20 @@ export default function FleetManagementPage() {
 
   const navTabs: Array<{ key: FleetTab; label: string; icon: any; badge?: number; alert?: boolean }> = [
     { key: 'tower', label: 'Control Tower', icon: Gauge },
+    { key: 'analytics', label: 'Analytics', icon: BarChart3 },
     { key: 'trips', label: 'Trips & Dispatch', icon: Navigation, badge: metrics.activeTrips + liveDispatches.length },
     { key: 'fleet', label: 'Fleet & Drivers', icon: Truck, badge: metrics.total },
     { key: 'fuel', label: 'Fuel & Cost', icon: Fuel },
     {
       key: 'workshop',
-      label: 'Workshop & Breakdowns',
+      label: 'Workshop',
       icon: Wrench,
       badge: metrics.openService + metrics.openBreakdowns,
       alert: metrics.openBreakdowns > 0,
     },
     {
       key: 'compliance',
-      label: 'Compliance & Hired',
+      label: 'Compliance',
       icon: ShieldCheck,
       badge: metrics.complianceWarnings || inboundTransporters.length,
       alert: metrics.complianceWarnings > 0,
@@ -757,7 +760,24 @@ export default function FleetManagementPage() {
               />
             )}
 
-            {/* TAB 2: TRIPS & DISPATCH */}
+            {/* TAB 2: EXECUTIVE FLEET ANALYTICS */}
+            {activeTab === 'analytics' && (
+              <FleetAnalyticsPanel
+                vehicles={vehicles}
+                allocations={allocations}
+                maintenanceRecords={maintenanceRecords}
+                breakdowns={breakdowns}
+                liveDispatches={liveDispatches}
+                fuelLogs={fuelLogs}
+                onExportExcel={exportFleetWorkbook}
+                onSelectVehicle={(id) => {
+                  setSelectedVehicleId(id);
+                  setActiveTab('tower');
+                }}
+              />
+            )}
+
+            {/* TAB 3: TRIPS & DISPATCH */}
             {activeTab === 'trips' && (
               <FleetTripsPanel
                 allocations={allocations}
