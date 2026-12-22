@@ -598,7 +598,7 @@ export default function DashboardPage() {
   const heroOrder = inProgressOrders[0] || liveOrders[0];
 
   return (
-    <div className="-mx-4 -mt-4 -mb-6 flex min-h-[calc(100vh-4rem)] flex-col bg-gradient-to-br from-[#dfe7f0] via-[#e6edf5] to-[#dde6ef] pb-3 sm:-mx-6 sm:-mt-6 xl:h-[calc(100vh-4rem)] xl:overflow-hidden">
+    <div className="-mx-4 -mt-4 -mb-6 flex min-h-[calc(100vh-4rem)] flex-col bg-gradient-to-br from-[#c6d4e3] via-[#d2dfec] to-[#bfcfe0] pb-3 sm:-mx-6 sm:-mt-6 xl:h-[calc(100vh-4rem)] xl:overflow-hidden">
       {/* 1. Compact Dark Navy-to-Teal Command Header with Integrated Frosted KPI Tiles */}
       <header className="relative overflow-hidden bg-gradient-to-br from-[#07111f] via-[#0b1c31] to-[#0d2e3d] text-white shadow-md">
         <div className="pointer-events-none absolute -right-20 -top-20 h-52 w-52 rounded-full bg-teal-400/15 blur-3xl" />
@@ -756,7 +756,7 @@ export default function DashboardPage() {
             <Link
               key={to}
               to={to}
-              className="group flex items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-2 shadow-[0_4px_14px_-6px_rgba(15,23,42,0.14)] transition-all hover:-translate-y-0.5 hover:border-teal-400/60 hover:bg-white hover:shadow-[0_10px_22px_-10px_rgba(15,23,42,0.2)] focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+              className="group flex items-center gap-2.5 rounded-xl border border-slate-300/85 bg-gradient-to-b from-[#fafcfe] to-[#ebf1f8] px-2.5 py-2 shadow-[0_6px_16px_-8px_rgba(10,25,43,0.22)] transition-all hover:-translate-y-0.5 hover:border-teal-500/70 hover:from-white hover:to-teal-50/60 hover:shadow-[0_12px_24px_-10px_rgba(10,25,43,0.28)] focus:outline-none focus:ring-2 focus:ring-teal-500/30"
             >
               <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white shadow-xs ${tint}`}>
                 <Icon className="h-3.5 w-3.5" />
@@ -809,13 +809,15 @@ export default function DashboardPage() {
         <div className="grid flex-1 min-h-0 grid-cols-1 items-stretch gap-3 xl:grid-cols-12">
           {/* NEEDS ATTENTION WORK QUEUE (order-1 on mobile, order-2 on desktop) */}
           <aside className="order-1 flex min-h-0 flex-col gap-3 xl:order-2 xl:col-span-4">
-            <div className="flex flex-1 min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200/90 border-t-2 border-t-amber-500 bg-white shadow-[0_8px_24px_-12px_rgba(15,23,42,0.16)]">
-              <div className="border-b border-slate-200/90 bg-gradient-to-r from-amber-50/90 via-white to-slate-50 px-4 py-3">
+            <div className="flex flex-1 min-h-0 flex-col overflow-hidden rounded-xl border border-slate-300/85 bg-[#f2f6fb] shadow-[0_10px_26px_-12px_rgba(10,25,43,0.24)]">
+              <div className="border-b-2 border-amber-400/90 bg-gradient-to-r from-[#0a192b] via-[#102238] to-[#1a2940] px-4 py-3 text-white">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span
-                      className={`flex h-7 w-7 items-center justify-center rounded-lg ${
-                        totalAttentionCount > 0 ? 'bg-amber-100 text-amber-700' : 'bg-teal-100 text-teal-700'
+                      className={`flex h-7 w-7 items-center justify-center rounded-lg border ${
+                        totalAttentionCount > 0
+                          ? 'border-amber-400/40 bg-amber-500/20 text-amber-300'
+                          : 'border-teal-400/40 bg-teal-500/20 text-teal-300'
                       }`}
                     >
                       {totalAttentionCount > 0 ? (
@@ -825,13 +827,13 @@ export default function DashboardPage() {
                       )}
                     </span>
                     <div>
-                      <h2 className="text-sm font-bold text-slate-900">Needs Attention</h2>
-                      <p className="text-[11px] text-slate-500">Approvals and stock exceptions</p>
+                      <h2 className="text-sm font-bold text-white">Needs Attention</h2>
+                      <p className="text-[11px] text-slate-300/85">Approvals and stock exceptions</p>
                     </div>
                   </div>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
-                      totalAttentionCount > 0 ? 'bg-amber-100 text-amber-800' : 'bg-teal-100 text-teal-800'
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${
+                      totalAttentionCount > 0 ? 'bg-amber-400 text-slate-950' : 'bg-teal-400 text-slate-950'
                     }`}
                   >
                     {totalAttentionCount}
@@ -842,23 +844,23 @@ export default function DashboardPage() {
                 {(stats.pendingFinanceCount > 0 || financeBomApprovalCount > 0) && (
                   <Link
                     to="/production-orders"
-                    className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
+                    className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-100 transition hover:bg-amber-500/25"
                   >
                     <span>
                       {Math.max(stats.pendingFinanceCount, financeBomApprovalCount)} Finance BOM review
                       {Math.max(stats.pendingFinanceCount, financeBomApprovalCount) === 1 ? '' : 's'} awaiting approval
                     </span>
-                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                   </Link>
                 )}
 
                 {/* Segmented Queue Switcher */}
-                <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-slate-200/70 p-0.5 text-[11px] font-bold">
+                <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-white/10 p-0.5 text-[11px] font-bold">
                   <button
                     type="button"
                     onClick={() => setAttentionTab('approvals')}
                     className={`rounded-md py-1.5 transition ${
-                      attentionTab === 'approvals' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      attentionTab === 'approvals' ? 'bg-amber-400 text-slate-950 shadow-xs' : 'text-slate-200 hover:bg-white/10 hover:text-white'
                     }`}
                   >
                     Approvals ({pendingApprovalCount})
@@ -867,7 +869,7 @@ export default function DashboardPage() {
                     type="button"
                     onClick={() => setAttentionTab('rm')}
                     className={`rounded-md py-1.5 transition ${
-                      attentionTab === 'rm' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      attentionTab === 'rm' ? 'bg-amber-400 text-slate-950 shadow-xs' : 'text-slate-200 hover:bg-white/10 hover:text-white'
                     }`}
                   >
                     RM ({filteredLowStock.length})
@@ -876,7 +878,7 @@ export default function DashboardPage() {
                     type="button"
                     onClick={() => setAttentionTab('pd')}
                     className={`rounded-md py-1.5 transition ${
-                      attentionTab === 'pd' ? 'bg-teal-700 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      attentionTab === 'pd' ? 'bg-teal-400 text-slate-950 shadow-xs' : 'text-slate-200 hover:bg-white/10 hover:text-white'
                     }`}
                   >
                     PD ({pdLowStock.length})
@@ -899,10 +901,10 @@ export default function DashboardPage() {
 
               {/* Tab Content: RM Stock Exceptions (Explicit reasons + configured threshold) */}
               {attentionTab === 'rm' && (
-                <div className="flex flex-1 min-h-0 flex-col">
-                  <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/50 px-4 py-2 text-[11px] text-slate-500">
+                <div className="flex flex-1 min-h-0 flex-col bg-[#f2f6fb]">
+                  <div className="flex items-center justify-between border-b border-slate-300/70 bg-[#e4edf6] px-4 py-2 text-[11px] font-medium text-slate-600">
                     <span>PlantControl RM vs Sage WH 18 (RM)</span>
-                    <Link to="/raw-materials" className="font-semibold text-teal-700 hover:underline">
+                    <Link to="/raw-materials" className="font-bold text-teal-800 hover:underline">
                       Open RM →
                     </Link>
                   </div>
@@ -912,12 +914,12 @@ export default function DashboardPage() {
                       All RM materials are within reorder and cover thresholds.
                     </div>
                   ) : (
-                    <div className="flex-1 min-h-0 divide-y divide-slate-100 overflow-y-auto">
+                    <div className="flex-1 min-h-0 divide-y divide-slate-200/80 overflow-y-auto">
                       {filteredLowStock.slice(0, 12).map(({ item, alertInfo }) => (
                         <Link
                           key={item.id}
                           to="/raw-materials"
-                          className="block px-4 py-2.5 transition hover:bg-slate-50"
+                          className="block bg-[#f7fafd] px-4 py-2.5 transition hover:bg-[#e8f1fa]"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
@@ -957,10 +959,10 @@ export default function DashboardPage() {
 
               {/* Tab Content: PD Floor Low Stock */}
               {attentionTab === 'pd' && (
-                <div className="flex flex-1 min-h-0 flex-col">
-                  <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/50 px-4 py-2 text-[11px] text-slate-500">
+                <div className="flex flex-1 min-h-0 flex-col bg-[#f2f6fb]">
+                  <div className="flex items-center justify-between border-b border-slate-300/70 bg-[#e4edf6] px-4 py-2 text-[11px] font-medium text-slate-600">
                     <span>Sage WH 19 (PD) vs WH 18 (RM Avail)</span>
-                    <Link to="/material-transfer" className="font-semibold text-teal-700 hover:underline">
+                    <Link to="/material-transfer" className="font-bold text-teal-800 hover:underline">
                       Transfer from RM →
                     </Link>
                   </div>
@@ -970,12 +972,12 @@ export default function DashboardPage() {
                       Production Warehouse (WH 19) stock is healthy.
                     </div>
                   ) : (
-                    <div className="flex-1 min-h-0 divide-y divide-slate-100 overflow-y-auto">
+                    <div className="flex-1 min-h-0 divide-y divide-slate-200/80 overflow-y-auto">
                       {pdLowStock.slice(0, 12).map(({ item, pdStock, rmStock, pdThreshold, hasConfiguredThreshold }) => (
                         <Link
                           key={item.id}
                           to="/material-transfer"
-                          className="block px-4 py-2.5 transition hover:bg-slate-50"
+                          className="block bg-[#f7fafd] px-4 py-2.5 transition hover:bg-[#e8f1fa]"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
@@ -1042,18 +1044,18 @@ export default function DashboardPage() {
 
           {/* MAIN ANALYTICS & TABBED OPERATIONAL PANEL (zero-scroll full-height viewport on desktop) */}
           <div className="order-2 flex min-h-0 flex-col gap-3 xl:order-1 xl:col-span-8">
-            {/* Production, Consumption & Dispatch Chart (layered elevated card with teal top accent) */}
-            <section className="flex flex-1 min-h-[250px] flex-col overflow-hidden rounded-xl border border-slate-200/90 border-t-2 border-t-teal-600 bg-white shadow-[0_8px_24px_-12px_rgba(15,23,42,0.16)]">
-              <div className="flex flex-col gap-2 border-b border-slate-100 bg-gradient-to-r from-slate-50/90 via-teal-50/30 to-white px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+            {/* Production, Consumption & Dispatch Chart (Executive Navy Header + Cool Slate Canvas) */}
+            <section className="flex flex-1 min-h-[250px] flex-col overflow-hidden rounded-xl border border-slate-300/85 bg-[#f2f6fb] shadow-[0_10px_26px_-12px_rgba(10,25,43,0.24)]">
+              <div className="flex flex-col gap-2 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-2.5 text-white sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">Production, Consumption &amp; Dispatch</h2>
-                  <p className="text-[11px] text-slate-500">
+                  <h2 className="text-sm font-bold text-white">Production, Consumption &amp; Dispatch</h2>
+                  <p className="text-[11px] text-slate-300/85">
                     Monthly movement (tonnes) · switch focus when consumption scale dwarfs output
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+                  <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-[11px] font-bold">
                     {(
                       [
                         { k: 'all', l: 'All' },
@@ -1067,7 +1069,7 @@ export default function DashboardPage() {
                         type="button"
                         onClick={() => setTrendFocus(s.k)}
                         className={`rounded-md px-2 py-0.5 transition ${
-                          trendFocus === s.k ? 'bg-teal-700 text-white' : 'text-slate-600 hover:text-slate-900'
+                          trendFocus === s.k ? 'bg-teal-400 text-slate-950 shadow-xs' : 'text-slate-200 hover:bg-white/10 hover:text-white'
                         }`}
                       >
                         {s.l}
@@ -1075,18 +1077,18 @@ export default function DashboardPage() {
                     ))}
                   </div>
 
-                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+                  <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-[11px] font-bold">
                     <button
                       type="button"
                       onClick={() => setTrendRange('6m')}
-                      className={`rounded-md px-2 py-0.5 ${trendRange === '6m' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
+                      className={`rounded-md px-2 py-0.5 transition ${trendRange === '6m' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-200 hover:text-white'}`}
                     >
                       6M
                     </button>
                     <button
                       type="button"
                       onClick={() => setTrendRange('12m')}
-                      className={`rounded-md px-2 py-0.5 ${trendRange === '12m' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
+                      className={`rounded-md px-2 py-0.5 transition ${trendRange === '12m' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-200 hover:text-white'}`}
                     >
                       12M
                     </button>
@@ -1096,7 +1098,7 @@ export default function DashboardPage() {
 
               <div className="flex flex-1 min-h-0 flex-col gap-2 px-4 py-2.5">
               {trendChartData.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/70 py-8 text-center text-xs text-slate-500">
+                <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-[#e8f0f8] py-8 text-center text-xs text-slate-500">
                   No monthly operational history available yet for this period.
                 </div>
               ) : (
@@ -1109,24 +1111,27 @@ export default function DashboardPage() {
                         label: `Production (${trendRange.toUpperCase()})`,
                         value: `${trendWindowTotals.production.toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
                         dot: 'bg-teal-600',
-                        activeBorder: 'border-teal-400 bg-teal-50/70',
-                        valueTone: 'text-teal-800',
+                        baseStyle: 'border-teal-200/90 bg-gradient-to-r from-teal-50/90 to-[#f7fafd] hover:border-teal-400',
+                        activeBorder: 'border-teal-500 bg-teal-100/90 ring-1 ring-teal-500/30',
+                        valueTone: 'text-teal-900',
                       },
                       {
                         key: 'consumption' as const,
                         label: `RM Consumption (${trendRange.toUpperCase()})`,
                         value: `${trendWindowTotals.consumption.toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
                         dot: 'bg-sky-500',
-                        activeBorder: 'border-sky-400 bg-sky-50/70',
-                        valueTone: 'text-sky-800',
+                        baseStyle: 'border-sky-200/90 bg-gradient-to-r from-sky-50/90 to-[#f7fafd] hover:border-sky-400',
+                        activeBorder: 'border-sky-500 bg-sky-100/90 ring-1 ring-sky-500/30',
+                        valueTone: 'text-sky-900',
                       },
                       {
                         key: 'dispatch' as const,
                         label: `Dispatched (${trendRange.toUpperCase()})`,
                         value: `${trendWindowTotals.dispatch.toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
                         dot: 'bg-amber-500',
-                        activeBorder: 'border-amber-400 bg-amber-50/70',
-                        valueTone: 'text-amber-800',
+                        baseStyle: 'border-amber-200/90 bg-gradient-to-r from-amber-50/90 to-[#f7fafd] hover:border-amber-400',
+                        activeBorder: 'border-amber-500 bg-amber-100/90 ring-1 ring-amber-500/30',
+                        valueTone: 'text-amber-900',
                       },
                     ].map((metric) => {
                       const isFocused = trendFocus === metric.key;
@@ -1135,13 +1140,11 @@ export default function DashboardPage() {
                           key={metric.key}
                           type="button"
                           onClick={() => setTrendFocus(isFocused ? 'all' : metric.key)}
-                          className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition ${
-                            isFocused
-                              ? metric.activeBorder
-                              : 'border-slate-200/80 bg-slate-50/70 hover:border-slate-300 hover:bg-slate-50'
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left shadow-2xs transition ${
+                            isFocused ? metric.activeBorder : metric.baseStyle
                           }`}
                         >
-                          <span className="inline-flex min-w-0 items-center gap-1.5 text-[10.5px] font-semibold text-slate-600">
+                          <span className="inline-flex min-w-0 items-center gap-1.5 text-[10.5px] font-bold text-slate-700">
                             <span className={`h-2 w-2 shrink-0 rounded-full ${metric.dot}`} />
                             <span className="truncate">{metric.label}</span>
                           </span>
@@ -1157,7 +1160,7 @@ export default function DashboardPage() {
                       All months in the selected {trendRange.toUpperCase()} window show 0 t recorded activity.
                     </p>
                   )}
-                  <div className="flex-1 min-h-[175px] rounded-xl border border-slate-200/70 bg-gradient-to-b from-slate-100/70 via-slate-50/50 to-white px-2 pt-2 pb-1">
+                  <div className="flex-1 min-h-[175px] rounded-xl border border-slate-300/75 bg-gradient-to-b from-[#e4edf6] via-[#edf3fa] to-[#f7fafd] px-2 pt-2 pb-1">
                     <ResponsiveContainer width="100%" height="100%">
                       <ComposedChart data={trendChartData} margin={{ top: 6, right: 10, left: -12, bottom: 0 }}>
                         <defs>
@@ -1166,11 +1169,11 @@ export default function DashboardPage() {
                             <stop offset="100%" stopColor="#0d9488" stopOpacity={0.03} />
                           </linearGradient>
                           <linearGradient id="consFill" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#0ea5e9" stopOpacity={0.95} />
-                            <stop offset="100%" stopColor="#38bdf8" stopOpacity={0.65} />
+                            <stop offset="0%" stopColor="#0284c7" stopOpacity={0.95} />
+                            <stop offset="100%" stopColor="#38bdf8" stopOpacity={0.7} />
                           </linearGradient>
                         </defs>
-                        <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
+                        <CartesianGrid stroke="#cbd5e1" strokeDasharray="3 3" vertical={false} />
                         <XAxis
                           dataKey="shortMonth"
                           stroke="#cbd5e1"
@@ -1239,7 +1242,7 @@ export default function DashboardPage() {
             </section>
 
             {/* Compact Tabbed Bottom Workspace with Executive Navy Bar */}
-            <section className="flex flex-1 min-h-[260px] flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_8px_24px_-12px_rgba(15,23,42,0.16)]">
+            <section className="flex flex-1 min-h-[260px] flex-col overflow-hidden rounded-xl border border-slate-300/85 bg-[#f2f6fb] shadow-[0_10px_26px_-12px_rgba(10,25,43,0.24)]">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-2 text-white">
                 <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-xs font-bold">
                   <button
@@ -1280,9 +1283,9 @@ export default function DashboardPage() {
               </div>
 
               {bottomTab === 'analytics' && (
-                <div className="grid flex-1 min-h-0 grid-cols-1 divide-y divide-slate-100 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-                  <div className="flex min-h-0 flex-col p-3 lg:col-span-7">
-                    <div className="mb-1.5 flex shrink-0 items-center justify-between border-b border-slate-100 pb-1.5">
+                <div className="grid flex-1 min-h-0 grid-cols-1 divide-y divide-slate-200/90 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+                  <div className="flex min-h-0 flex-col bg-[#f7fafd] p-3 lg:col-span-7">
+                    <div className="mb-1.5 flex shrink-0 items-center justify-between border-b border-slate-200/80 pb-1.5">
                       <span className="text-xs font-bold text-slate-900">Top Raw Materials: PC RM vs Sage WH 18 (tonnes)</span>
                       <div className="flex items-center gap-2.5 text-[10px] font-semibold text-slate-500">
                         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-xs bg-teal-600" /> PC</span>
@@ -1319,10 +1322,10 @@ export default function DashboardPage() {
                                 </div>
                               </div>
                               <div className="mt-1 space-y-0.5">
-                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
                                   <div className="h-full rounded-full bg-teal-600" style={{ width: `${mesPct}%` }} />
                                 </div>
-                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
                                   <div className="h-full rounded-full bg-slate-800" style={{ width: `${sagePct}%` }} />
                                 </div>
                               </div>
@@ -1333,10 +1336,10 @@ export default function DashboardPage() {
                     )}
                   </div>
 
-                  <div className="flex flex-col justify-between gap-2.5 bg-slate-50/40 p-3 lg:col-span-5">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                  <div className="flex flex-col justify-between gap-2.5 bg-[#e7eff7] p-3 lg:col-span-5">
+                    <div className="flex items-center justify-between border-b border-slate-300/70 pb-1.5">
                       <span className="text-xs font-bold text-slate-900">Production Order Mix</span>
-                      <span className="rounded-full bg-slate-200/70 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                      <span className="rounded-full bg-[#0e2339] px-2 py-0.5 font-mono text-[10px] font-bold text-teal-300">
                         {totalOrdersCount} total
                       </span>
                     </div>
@@ -1380,31 +1383,31 @@ export default function DashboardPage() {
                         {recentOrders[0] && (
                           <Link
                             to={`/production-orders?orderId=${encodeURIComponent(recentOrders[0].id)}`}
-                            className="group flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white px-3 py-2 transition hover:border-teal-400/70 hover:bg-teal-50/30"
+                            className="group flex items-center justify-between gap-2 rounded-xl border border-teal-500/30 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-3 py-2 text-white shadow-sm transition hover:border-teal-400/70"
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Latest Batch</span>
-                                <span className="font-mono text-xs font-extrabold text-slate-900 group-hover:text-teal-800">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-300">Latest Batch</span>
+                                <span className="font-mono text-xs font-extrabold text-white">
                                   {recentOrders[0].batch_number}
                                 </span>
                               </div>
-                              <p className="truncate text-[11px] text-slate-600">
+                              <p className="truncate text-[11px] text-slate-300">
                                 {recentOrders[0].formulations?.name || 'Formulation'} · {formatTonnes(Number(recentOrders[0].actual_qty || recentOrders[0].planned_qty || 0), 2)}
                               </p>
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
-                              <span className="text-[10px] font-medium text-slate-400">
+                              <span className="text-[10px] font-medium text-slate-300">
                                 {format(new Date(recentOrders[0].created_at), 'dd MMM')}
                               </span>
-                              <ArrowRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-teal-600" />
+                              <ArrowRight className="h-3.5 w-3.5 text-teal-300 transition-transform group-hover:translate-x-0.5" />
                             </div>
                           </Link>
                         )}
                       </div>
                     ) : (
                       <div className="flex flex-1 flex-col justify-between gap-2.5">
-                        <div className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white px-3 py-2 shadow-2xs">
+                        <div className="flex items-center gap-3 rounded-xl border border-slate-300/80 bg-[#f8fbfe] px-3 py-2 shadow-2xs">
                           <div className="relative h-[126px] w-[126px] shrink-0">
                             <ResponsiveContainer width="100%" height="100%">
                               <PieChart>
@@ -1467,24 +1470,24 @@ export default function DashboardPage() {
                         {recentOrders[0] && (
                           <Link
                             to={`/production-orders?orderId=${encodeURIComponent(recentOrders[0].id)}`}
-                            className="group flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white px-3 py-2 transition hover:border-teal-400/70 hover:bg-teal-50/30"
+                            className="group flex items-center justify-between gap-2 rounded-xl border border-teal-500/30 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-3 py-2 text-white shadow-sm transition hover:border-teal-400/70"
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Latest Batch</span>
-                                <span className="font-mono text-xs font-extrabold text-slate-900 group-hover:text-teal-800">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-300">Latest Batch</span>
+                                <span className="font-mono text-xs font-extrabold text-white">
                                   {recentOrders[0].batch_number}
                                 </span>
                               </div>
-                              <p className="truncate text-[11px] text-slate-600">
+                              <p className="truncate text-[11px] text-slate-300">
                                 {recentOrders[0].formulations?.name || 'Formulation'} · {formatTonnes(Number(recentOrders[0].actual_qty || recentOrders[0].planned_qty || 0), 2)}
                               </p>
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
-                              <span className="text-[10px] font-medium text-slate-400">
+                              <span className="text-[10px] font-medium text-slate-300">
                                 {format(new Date(recentOrders[0].created_at), 'dd MMM')}
                               </span>
-                              <ArrowRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-teal-600" />
+                              <ArrowRight className="h-3.5 w-3.5 text-teal-300 transition-transform group-hover:translate-x-0.5" />
                             </div>
                           </Link>
                         )}

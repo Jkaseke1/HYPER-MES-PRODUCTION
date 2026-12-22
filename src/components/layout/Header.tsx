@@ -542,7 +542,13 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 shadow-sm sm:px-6">
+    <header
+      className={`sticky top-0 z-30 flex h-16 items-center justify-between border-b px-4 shadow-sm sm:px-6 ${
+        title === 'Dashboard'
+          ? 'border-slate-300/80 bg-[#e6eef6]/95 backdrop-blur-md'
+          : 'border-slate-200 bg-white'
+      }`}
+    >
       {/* Mobile menu button & title / scrolling system banner */}
       <div className="flex min-w-0 flex-1 items-center gap-3 mr-3">
         <button

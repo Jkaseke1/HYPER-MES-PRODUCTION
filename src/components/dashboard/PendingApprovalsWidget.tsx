@@ -276,7 +276,7 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
   const headerPad = compact ? 'px-4 py-3' : 'px-6 py-4';
 
   return (
-    <div className={embedded ? 'flex flex-1 min-h-0 flex-col bg-white' : 'bg-white rounded-xl border border-slate-200 shadow-xs'}>
+    <div className={embedded ? 'flex flex-1 min-h-0 flex-col bg-[#f2f6fb]' : 'bg-white rounded-xl border border-slate-200 shadow-xs'}>
       {!embedded && (
         <div className={`${headerPad} border-b border-slate-200`}>
           <div className="flex items-center justify-between">
@@ -338,9 +338,9 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
             return (
               <div key={type}>
                 {/* Category header */}
-                <div className="px-4 py-1.5 bg-slate-50 border-y border-slate-100 flex items-center gap-2">
+                <div className={`px-4 py-1.5 border-y flex items-center gap-2 ${embedded ? 'bg-[#e4edf6] border-slate-300/70' : 'bg-slate-50 border-slate-100'}`}>
                   <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${meta.pill}`}>{meta.label}</span>
-                  <span className="text-[11px] text-slate-400">{items.length} pending</span>
+                  <span className="text-[11px] font-medium text-slate-500">{items.length} pending</span>
                 </div>
                 {/* Items in this category */}
                 {items.map((approval) => {
@@ -349,7 +349,7 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
                     <button
                       key={`${approval.entity_type}-${approval.entity_id}`}
                       onClick={() => navigateToEntity(approval)}
-                      className={`w-full ${pad} hover:bg-slate-50 transition-colors text-left group border-b border-slate-100 last:border-b-0`}
+                      className={`w-full ${pad} transition-colors text-left group border-b last:border-b-0 ${embedded ? 'bg-[#f7fafd] hover:bg-[#e8f1fa] border-slate-200/85' : 'hover:bg-slate-50 border-slate-100'}`}
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex-1 min-w-0">
@@ -395,12 +395,12 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
       </div>
 
       {approvals.length > 0 && (
-        <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
-          <p className="text-xs text-slate-500">
+        <div className={`px-4 py-2 border-t flex items-center justify-between ${embedded ? 'bg-[#e4edf6] border-slate-300/80' : 'bg-slate-50 border-slate-200'}`}>
+          <p className="text-xs font-medium text-slate-600">
             {totalCount > approvals.length ? `Showing ${approvals.length} of ${totalCount}` : 'Click an item to review'}
           </p>
           {totalCount > approvals.length && (
-            <button onClick={() => navigate('/goods-received')} className="text-xs font-semibold text-teal-600 hover:text-teal-700">
+            <button onClick={() => navigate('/goods-received')} className="text-xs font-bold text-teal-800 hover:text-teal-900">
               View all →
             </button>
           )}
