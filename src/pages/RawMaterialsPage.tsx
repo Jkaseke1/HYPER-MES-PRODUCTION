@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Plus, Search, CreditCard as Edit2, Trash2, Package, AlertTriangle, DollarSign, Layers, GitBranch, RefreshCw, BellRing, ClipboardList } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { RawMaterial } from '../types/database';
@@ -48,6 +49,7 @@ function getReorderQty(material: RawMaterial): number {
 }
 
 export default function RawMaterialsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [materials, setMaterials] = useState<RawMaterial[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('All');
@@ -146,6 +148,35 @@ export default function RawMaterialsPage() {
     fetchCurrencies();
     fetchWarehouses();
   }, []);
+
+  useEffect(() => {
+    const materialId = searchParams.get('materialId');
+    const searchQuery = searchParams.get('search');
+    if (!materialId && !searchQuery) return;
+    if (materialId && loading) return;
+
+    if (materialId) {
+      const matched = materials.find((m) => m.id === materialId);
+      if (matched) {
+        setActiveTab('All');
+        setStockFilter('all');
+        setSearch(matched.code || matched.name);
+      } else if (searchQuery) {
+        setActiveTab('All');
+        setStockFilter('all');
+        setSearch(searchQuery);
+      }
+    } else if (searchQuery) {
+      setActiveTab('All');
+      setStockFilter('all');
+      setSearch(searchQuery);
+    }
+
+    const next = new URLSearchParams(searchParams);
+    next.delete('materialId');
+    next.delete('search');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, materials, loading, setSearchParams]);
 
   const filtered = useMemo(() => {
     let list = materials;

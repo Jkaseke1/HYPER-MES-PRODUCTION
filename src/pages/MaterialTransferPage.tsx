@@ -14,7 +14,7 @@ import StatusBadge from '../components/ui/StatusBadge';
 import ApprovalHistory from '../components/approval/ApprovalHistory';
 import StockTakeFrozenBanner from '../components/stock/StockTakeFrozenBanner';
 import { useAuth } from '../context/AuthContext';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 interface MaterialTransfer {
   id: string;
@@ -538,6 +538,7 @@ function SageMaterialPicker({
 
 export default function MaterialTransferPage() {
   const { profile } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [transfers, setTransfers] = useState<MaterialTransfer[]>([]);
   const [savedTransferRequests, setSavedTransferRequests] = useState<SavedTransferRequest[]>([]);
   const [retryingTransferRequestId, setRetryingTransferRequestId] = useState<string | null>(null);
@@ -551,6 +552,29 @@ export default function MaterialTransferPage() {
   const [productionOrders, setProductionOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  useEffect(() => {
+    const transferId = searchParams.get('transferId');
+    const materialId = searchParams.get('materialId');
+    const searchQuery = searchParams.get('search');
+    if (!transferId && !materialId && !searchQuery) return;
+    if (loading) return;
+
+    if (transferId) {
+      const match = transfers.find((t) => t.id === transferId);
+      if (match) setViewTransfer(match);
+    } else if (materialId) {
+      const mat = rawMaterials.find((m) => m.id === materialId);
+      setSearchTerm(mat?.code || mat?.name || searchQuery || '');
+    } else if (searchQuery) {
+      setSearchTerm(searchQuery);
+    }
+
+    const next = new URLSearchParams(searchParams);
+    next.delete('transferId');
+    next.delete('materialId');
+    next.delete('search');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, transfers, rawMaterials, loading, setSearchParams]);
   const [syncClock, setSyncClock] = useState(Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setSyncClock(Date.now()), 30000);

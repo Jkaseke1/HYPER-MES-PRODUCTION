@@ -96,6 +96,10 @@ export default function DashboardPage() {
   const [financeBomApprovalCount, setFinanceBomApprovalCount] = useState<number>(0);
 
   const [recentOrders, setRecentOrders] = useState<ProductionOrder[]>([]);
+  const [orderSageSyncMap, setOrderSageSyncMap] = useState<
+    Record<string, { status: string; message?: string | null; reference?: string | null }>
+  >({});
+  const [refreshNonce, setRefreshNonce] = useState<number>(0);
   const [lowStockItems, setLowStockItems] = useState<RawMaterial[]>([]);
   const [sageStockByMatId, setSageStockByMatId] = useState<Record<string, number>>({});
   const [sageStockMap, setSageStockMap] = useState<Record<string, number>>({});
@@ -229,7 +233,35 @@ export default function DashboardPage() {
         pendingCount: orders.filter((o) => o.status === 'pending').length,
         pendingFinanceCount: orders.filter((o) => o.status === 'pending_finance').length,
       });
-      setRecentOrders((recentRes.data as ProductionOrder[]) || []);
+      const recentOrdersList = (recentRes.data as ProductionOrder[]) || [];
+      setRecentOrders(recentOrdersList);
+
+      // Fetch latest Sage posting status for recent production orders
+      const recentOrderIds = recentOrdersList.map((o) => o.id).filter(Boolean);
+      if (recentOrderIds.length > 0) {
+        const { data: syncRows } = await supabase
+          .from('sync_log')
+          .select('reference_id, status, message, sage_response, updated_at')
+          .in('reference_id', recentOrderIds)
+          .order('updated_at', { ascending: false });
+        const syncMap: Record<string, { status: string; message?: string | null; reference?: string | null }> = {};
+        (syncRows || []).forEach((row: any) => {
+          if (!row.reference_id || syncMap[row.reference_id]) return;
+          const ref =
+            row.sage_response?.materialIssue?.reference ||
+            row.sage_response?.manufacturing?.reference ||
+            row.sage_response?.reference ||
+            null;
+          syncMap[row.reference_id] = {
+            status: String(row.status || 'pending').toLowerCase(),
+            message: row.message || null,
+            reference: ref,
+          };
+        });
+        setOrderSageSyncMap(syncMap);
+      } else {
+        setOrderSageSyncMap({});
+      }
       setRecentDispatches((recentDispatchRes.data as DispatchOrder[]) || []);
       setLowStockItems((stockRes.data as RawMaterial[]) || []);
       setTrends((trendRes.data as MonthlyTrendRow[]) || []);
@@ -507,6 +539,11 @@ export default function DashboardPage() {
     [trendChartData]
   );
 
+  const latestTrendPeriod = useMemo(
+    () => (trendChartData.length > 0 ? trendChartData[trendChartData.length - 1] : null),
+    [trendChartData]
+  );
+
   // Ranked horizontal comparison: PlantControl RM vs Sage WH 18 (RM)
   const topStockComparison = useMemo(() => {
     const rows = lowStockItems
@@ -717,6 +754,7 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => {
+                setRefreshNonce((n) => n + 1);
                 void fetchLiveOrders();
                 void fetchDashboardData(false);
               }}
@@ -892,6 +930,7 @@ export default function DashboardPage() {
                   limit={12}
                   compact
                   embedded
+                  refreshNonce={refreshNonce}
                   onCountChange={(total, bomCount) => {
                     setPendingApprovalCount(total);
                     setFinanceBomApprovalCount(bomCount);
@@ -918,7 +957,7 @@ export default function DashboardPage() {
                       {filteredLowStock.slice(0, 12).map(({ item, alertInfo }) => (
                         <Link
                           key={item.id}
-                          to="/raw-materials"
+                          to={`/raw-materials?materialId=${encodeURIComponent(item.id)}&search=${encodeURIComponent(item.code || item.name)}`}
                           className="block bg-[#f7fafd] px-4 py-2.5 transition hover:bg-[#e8f1fa]"
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -976,7 +1015,7 @@ export default function DashboardPage() {
                       {pdLowStock.slice(0, 12).map(({ item, pdStock, rmStock, pdThreshold, hasConfiguredThreshold }) => (
                         <Link
                           key={item.id}
-                          to="/material-transfer"
+                          to={`/material-transfer?materialId=${encodeURIComponent(item.id)}&search=${encodeURIComponent(item.code || item.name)}`}
                           className="block bg-[#f7fafd] px-4 py-2.5 transition hover:bg-[#e8f1fa]"
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -1155,6 +1194,24 @@ export default function DashboardPage() {
                       );
                     })}
                   </div>
+                  {latestTrendPeriod && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300/75 bg-[#e6eef7] px-3 py-1 text-[11px]">
+                      <span className="font-bold text-slate-800">
+                        Latest Period ({latestTrendPeriod.month}):
+                      </span>
+                      <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums">
+                        <span className="font-bold text-teal-800">
+                          Prod: {latestTrendPeriod.production.toLocaleString(undefined, { maximumFractionDigits: 1 })} t
+                        </span>
+                        <span className="font-bold text-sky-800">
+                          Cons: {latestTrendPeriod.consumption.toLocaleString(undefined, { maximumFractionDigits: 1 })} t
+                        </span>
+                        <span className="font-bold text-amber-800">
+                          Disp: {latestTrendPeriod.dispatch.toLocaleString(undefined, { maximumFractionDigits: 1 })} t
+                        </span>
+                      </div>
+                    </div>
+                  )}
                   {!hasAnyTrendActivity && (
                     <p className="text-[11px] font-medium text-amber-700">
                       All months in the selected {trendRange.toUpperCase()} window show 0 t recorded activity.
@@ -1307,7 +1364,11 @@ export default function DashboardPage() {
                                 ? 'text-rose-700 bg-rose-50'
                                 : 'text-amber-800 bg-amber-50';
                           return (
-                            <div key={row.id} className="py-1 first:pt-0 last:pb-0">
+                            <Link
+                              key={row.id}
+                              to={`/raw-materials?materialId=${encodeURIComponent(row.id)}&search=${encodeURIComponent(row.code || row.fullName)}`}
+                              className="block rounded-md py-1 first:pt-0 last:pb-0 transition hover:bg-slate-100/80"
+                            >
                               <div className="flex items-center justify-between gap-2 text-[11px]">
                                 <span className="font-bold text-slate-900 truncate">{row.fullName}</span>
                                 <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] tabular-nums">
@@ -1329,7 +1390,7 @@ export default function DashboardPage() {
                                   <div className="h-full rounded-full bg-slate-800" style={{ width: `${sagePct}%` }} />
                                 </div>
                               </div>
-                            </div>
+                            </Link>
                           );
                         })}
                       </div>
@@ -1534,7 +1595,7 @@ export default function DashboardPage() {
                           recentDispatches.map((d) => (
                             <tr key={d.id} className="odd:bg-white even:bg-slate-50/60 hover:bg-teal-50/40">
                               <td className="px-4 py-2 font-mono font-bold text-slate-900">
-                                <Link to="/dispatch" className="hover:text-teal-700 hover:underline">{d.dispatch_number}</Link>
+                                <Link to={`/dispatch?dispatchId=${encodeURIComponent(d.id)}`} className="hover:text-teal-700 hover:underline">{d.dispatch_number}</Link>
                               </td>
                               <td className="px-4 py-2 text-slate-700">
                                 {d.dispatch_type === 'customer_direct' ? d.customer_name || 'Direct customer' : (d.branches as any)?.name || 'Branch'}
@@ -1563,36 +1624,62 @@ export default function DashboardPage() {
                 <div className="flex-1 min-h-0 overflow-auto">
                   <table className="w-full text-xs">
                     <thead>
-                      <tr className="border-b border-slate-100 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      <tr className="border-b border-slate-200 bg-[#e7eff7] text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
                         <th className="px-4 py-2">Batch</th>
                         <th className="px-4 py-2">Formulation</th>
                         <th className="px-4 py-2 text-right">Planned</th>
                         <th className="px-4 py-2 text-right">Actual</th>
-                        <th className="px-4 py-2">Status</th>
+                        <th className="px-4 py-2">Workflow</th>
+                        <th className="px-4 py-2">Sage</th>
                         <th className="px-4 py-2">Date</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-200/70">
                       {recentOrders.length === 0 ? (
-                        <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">No production orders yet.</td></tr>
+                        <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-400">No production orders yet.</td></tr>
                       ) : (
                         recentOrders.map((order) => {
                           const yieldRate = order.planned_qty > 0 ? Math.round(((order.actual_qty || 0) / order.planned_qty) * 100) : 0;
                           const yieldColor = yieldRate >= 95 ? 'text-teal-700' : yieldRate >= 80 ? 'text-amber-700' : 'text-rose-700';
+                          const sageLog = orderSageSyncMap[order.id];
+                          const sageStatus = sageLog?.status;
                           return (
-                            <tr key={order.id} className="odd:bg-white even:bg-slate-50/60 hover:bg-teal-50/40">
+                            <tr key={order.id} className="odd:bg-[#f8fbfe] even:bg-[#eef4fa] hover:bg-teal-50/60">
                               <td className="px-4 py-2 font-mono font-bold text-slate-900">
                                 <Link to={`/production-orders?orderId=${encodeURIComponent(order.id)}`} className="hover:text-teal-700 hover:underline">
                                   {order.batch_number}
                                 </Link>
                               </td>
-                              <td className="px-4 py-2 text-slate-800 truncate max-w-[200px]">{order.formulations?.name || '—'}</td>
+                              <td className="px-4 py-2 text-slate-800 truncate max-w-[190px]">{order.formulations?.name || '—'}</td>
                               <td className="px-4 py-2 text-right font-mono tabular-nums text-slate-600">{formatTonnes(order.planned_qty || 0, 2)}</td>
                               <td className="px-4 py-2 text-right font-mono tabular-nums">
                                 <span className="font-semibold text-slate-900">{formatTonnes(order.actual_qty || 0, 2)}</span>{' '}
                                 <span className={`text-[10px] font-bold ${yieldColor}`}>({yieldRate}%)</span>
                               </td>
                               <td className="px-4 py-2"><StatusBadge status={order.status} /></td>
+                              <td className="px-4 py-2 whitespace-nowrap">
+                                {sageStatus === 'success' || sageStatus === 'posted' ? (
+                                  <span
+                                    title={sageLog?.reference ? `Sage ref: ${sageLog.reference}` : 'Posted to Sage'}
+                                    className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800"
+                                  >
+                                    <Sparkles className="h-2.5 w-2.5" /> Posted
+                                  </span>
+                                ) : sageStatus === 'failed' || sageStatus === 'error' ? (
+                                  <span
+                                    title={sageLog?.message || 'Sage posting failed'}
+                                    className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
+                                  >
+                                    <AlertTriangle className="h-2.5 w-2.5" /> Failed
+                                  </span>
+                                ) : sageStatus === 'processing' || sageStatus === 'pending' || sageStatus === 'retry' ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                    <Clock className="h-2.5 w-2.5" /> {sageStatus === 'processing' ? 'Posting' : 'Queued'}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-medium text-slate-400">Not posted</span>
+                                )}
+                              </td>
                               <td className="px-4 py-2 whitespace-nowrap text-slate-500">{format(new Date(order.created_at), 'dd MMM HH:mm')}</td>
                             </tr>
                           );

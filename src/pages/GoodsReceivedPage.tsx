@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Plus, Trash2, Search, Eye, Package, Calendar, FileText, Hash, DollarSign, Scale, X, ChevronDown, ChevronUp, CheckCircle, AlertCircle, Loader2, RefreshCw, RotateCcw, ShieldCheck, Truck, Pencil } from 'lucide-react';
 import GRNApprovalButtons from '../components/approval/GRNApprovalButtons';
 import TransporterPicker from '../components/grn/TransporterPicker';
@@ -106,6 +107,7 @@ const RTS_STATUS_DETAILS: Record<string, { label: string; description: string; t
 
 export default function GoodsReceivedPage() {
   const { profile } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const canViewInboundTransportDetails = ['admin', 'raw_material_manager', 'rm_manager', 'warehouse_manager', 'weighbridge', 'weigh_bridge'].includes(profile?.role || '');
   const canCaptureTransportCost = ['admin', 'raw_material_manager', 'rm_manager', 'warehouse_manager'].includes(profile?.role || '');
   const canCompleteGrnCosting = ['admin', 'finance', 'production_receiver', 'supervisor', 'production_manager', 'raw_material_manager', 'rm_manager'].includes(profile?.role || '');
@@ -773,6 +775,19 @@ export default function GoodsReceivedPage() {
     setViewModalOpen(true);
     return transportClaim;
   };
+
+  useEffect(() => {
+    const grnId = searchParams.get('grnId');
+    if (!grnId || loading || grns.length === 0) return;
+    const match = grns.find((g) => g.id === grnId);
+    if (match) {
+      setSearch(match.grn_number || '');
+      void handleViewGRN(match);
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('grnId');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, grns, loading, setSearchParams]);
 
   const openCreatedGrnRecovery = async () => {
     if (!createdGrnRecovery || saving) return;

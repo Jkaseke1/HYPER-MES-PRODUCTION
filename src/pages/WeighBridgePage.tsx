@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Scale, Plus, Search, Eye, CheckCircle, X, RefreshCw,
   Truck, Calendar, User, ArrowRight, FileText, CheckCircle2, ShieldAlert, FilePlus, Loader2,
@@ -112,6 +113,7 @@ const GRN_STAGE_STYLES: Record<string, { label: string; icon: typeof CircleDot; 
 export default function WeighBridgePage() {
   const { profile } = useAuth();
   const { hasRole } = usePermissions();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tickets, setTickets] = useState<WBTicket[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -183,6 +185,19 @@ export default function WeighBridgePage() {
   }
 
   useEffect(() => { fetchTickets(); }, []);
+
+  useEffect(() => {
+    const ticketId = searchParams.get('ticketId');
+    if (!ticketId || loading || tickets.length === 0) return;
+    const match = tickets.find((t) => t.id === ticketId);
+    if (match) {
+      setSearch(match.ticket_no || '');
+      setViewTicket(match);
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('ticketId');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, tickets, loading, setSearchParams]);
 
   useRealtimeRefresh(
     'weighbridge-live',

@@ -23,6 +23,8 @@ const CATEGORY_META: Record<string, { label: string; pill: string }> = {
 const STAGE_META: Record<string, string> = {
   PENDING_RM:         'bg-sky-100 text-sky-700',
   PENDING_SUPERVISOR: 'bg-violet-100 text-violet-700',
+  awaiting_receipt:   'bg-sky-100 text-sky-800 border border-sky-200',
+  awaiting_sage:      'bg-amber-100 text-amber-800 border border-amber-200',
 };
 
 interface PendingApproval {
@@ -40,6 +42,7 @@ interface WidgetProps {
   limit?: number;
   compact?: boolean;
   embedded?: boolean;
+  refreshNonce?: number;
   onCountChange?: (total: number, financeBomCount: number) => void;
 }
 
@@ -54,7 +57,7 @@ function formatAge(iso: string): string {
   return `${diffDays}d ago`;
 }
 
-export default function PendingApprovalsWidget({ limit = 10, compact = false, embedded = false, onCountChange }: WidgetProps) {
+export default function PendingApprovalsWidget({ limit = 10, compact = false, embedded = false, refreshNonce = 0, onCountChange }: WidgetProps) {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [creatorNames, setCreatorNames] = useState<Map<string, string>>(new Map());
@@ -151,18 +154,31 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
         } catch (e) { console.warn('Production order fallback error:', e); }
       }
 
-      // ── Dispatch Orders ──
-      if (canApprove('dispatch_order', role) && canAccessPath(role, '/dispatch')) {
+      // ── Dispatch Orders (Pending, Awaiting Branch Receipt, or Awaiting Sage Posting) ──
+      if (canAccessPath(role, '/dispatch') && (canApprove('dispatch_order', role) || ['admin', 'finance', 'accountant', 'warehouse_manager', 'dispatch_officer', 'operations_manager'].includes(role))) {
         try {
           const { data: dispatches } = await supabase
             .from('dispatch_orders')
-            .select('id, dispatch_number, status, created_at, prepared_by')
-            .eq('status', 'pending')
-            .order('created_at', { ascending: false });
+            .select('id, dispatch_number, status, dispatch_type, accounts_posting_status, customer_name, created_at, prepared_by, branches(name)')
+            .neq('status', 'cancelled')
+            .order('created_at', { ascending: false })
+            .limit(40);
           dispatches?.forEach((d: any) => {
+            const isPending = d.status === 'pending' && canApprove('dispatch_order', role);
+            const isAwaitingReceipt = ['dispatched', 'in_transit'].includes(d.status) && d.dispatch_type !== 'customer_direct';
+            const isAwaitingSage = d.accounts_posting_status !== 'approved';
+            if (!isPending && !isAwaitingReceipt && !isAwaitingSage) return;
+            const derivedStatus = isPending
+              ? 'pending'
+              : isAwaitingReceipt
+                ? 'awaiting_receipt'
+                : 'awaiting_sage';
+            const destination = d.dispatch_type === 'customer_direct'
+              ? d.customer_name || d.dispatch_number
+              : d.branches?.name || d.dispatch_number;
             approvalsMap.set(`dispatch_order:${d.id}`, {
               entity_type: 'dispatch_order', entity_id: d.id, entity_number: d.dispatch_number,
-              entity_name: d.dispatch_number, status: d.status,
+              entity_name: destination, status: derivedStatus,
               created_at: d.created_at, created_by: d.prepared_by || undefined,
             });
           });
@@ -238,7 +254,7 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
 
   useEffect(() => {
     fetchPendingApprovals();
-  }, [fetchPendingApprovals]);
+  }, [fetchPendingApprovals, refreshNonce]);
 
   function navigateToEntity(approval: PendingApproval) {
     const routes: Record<string, string> = {
@@ -257,6 +273,22 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
     if (!route) return;
     if (approval.entity_type === 'production_order') {
       navigate(`${route}?orderId=${encodeURIComponent(approval.entity_id)}`);
+      return;
+    }
+    if (approval.entity_type === 'dispatch_order') {
+      navigate(`${route}?dispatchId=${encodeURIComponent(approval.entity_id)}`);
+      return;
+    }
+    if (approval.entity_type === 'grn') {
+      navigate(`${route}?grnId=${encodeURIComponent(approval.entity_id)}`);
+      return;
+    }
+    if (approval.entity_type === 'weigh_bridge_ticket') {
+      navigate(`${route}?ticketId=${encodeURIComponent(approval.entity_id)}`);
+      return;
+    }
+    if (approval.entity_type === 'material_transfer') {
+      navigate(`${route}?transferId=${encodeURIComponent(approval.entity_id)}`);
       return;
     }
     navigate(route);
@@ -368,7 +400,11 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
                               </span>
                             ) : stagePill ? (
                               <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${stagePill}`}>
-                                {approval.status.replace('_', ' ')}
+                                {approval.status === 'awaiting_receipt'
+                                  ? 'Awaiting Branch Receipt'
+                                  : approval.status === 'awaiting_sage'
+                                    ? 'Awaiting Sage Posting'
+                                    : approval.status.replace('_', ' ')}
                               </span>
                             ) : (
                               <StatusBadge status={approval.status} />
