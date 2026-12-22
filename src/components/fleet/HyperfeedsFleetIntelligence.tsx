@@ -69,6 +69,20 @@ export interface LiveDispatchSummary {
   is_hired_truck: boolean;
 }
 
+export interface LiveWeighbridgeSummary {
+  id: string;
+  ticket_no: string;
+  vehicle_reg: string;
+  driver_name: string;
+  product_name: string;
+  supplier_name: string;
+  nett_mass: number;
+  status: string;
+  transport_mode: string;
+  created_at: string;
+  is_hyperfeeds_fleet: boolean;
+}
+
 const FUEL_STORAGE_KEY = 'hyperfeeds_fleet_fuel_logs_v1';
 const PRETRIP_STORAGE_KEY = 'hyperfeeds_fleet_pretrip_v1';
 

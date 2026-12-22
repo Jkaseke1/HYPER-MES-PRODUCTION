@@ -35,6 +35,7 @@ import type {
 import HyperfeedsFleetIntelligence, {
   type FuelLogEntry,
   type LiveDispatchSummary,
+  type LiveWeighbridgeSummary,
 } from '../components/fleet/HyperfeedsFleetIntelligence';
 import FleetControlTower, {
   formatFleetDate,
@@ -67,6 +68,7 @@ export default function FleetManagementPage() {
   const [maintenanceRecords, setMaintenanceRecords] = useState<FleetMaintenanceRecord[]>([]);
   const [breakdowns, setBreakdowns] = useState<FleetBreakdown[]>([]);
   const [liveDispatches, setLiveDispatches] = useState<LiveDispatchSummary[]>([]);
+  const [liveWeighbridgeTickets, setLiveWeighbridgeTickets] = useState<LiveWeighbridgeSummary[]>([]);
   const [fuelLogs, setFuelLogs] = useState<FuelLogEntry[]>([]);
   const [inboundTransporters, setInboundTransporters] = useState<any[]>([]);
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
@@ -92,7 +94,7 @@ export default function FleetManagementPage() {
     if (isInitial) setLoading(true);
     else setRefreshing(true);
     try {
-      const [vRes, aRes, mRes, bRes, dRes, tRes, fRes, brRes] = await Promise.all([
+      const [vRes, aRes, mRes, bRes, dRes, tRes, fRes, brRes, wbRes] = await Promise.all([
         supabase.from('fleet_vehicles').select('*').order('registration_number'),
         supabase
           .from('fleet_allocations')
@@ -114,11 +116,22 @@ export default function FleetManagementPage() {
         supabase.from('inbound_transporters').select('*').eq('is_active', true).order('name'),
         supabase.from('fleet_fuel_logs').select('*').order('log_date', { ascending: false }).limit(200),
         supabase.from('branches').select('id, name').order('name'),
+        supabase
+          .from('weigh_bridge_tickets')
+          .select('id, ticket_no, vehicle_reg, driver_name, product_name, nett_mass, status, inbound_transport_mode, unregistered_supplier_name, created_at, suppliers(name)')
+          .neq('status', 'cancelled')
+          .order('created_at', { ascending: false })
+          .limit(120),
       ]);
 
+      const fleetRows = !vRes.error && vRes.data ? (vRes.data as FleetVehicle[]) : [];
+      const fleetPlateSet = new Set(
+        fleetRows.map((v) => String(v.registration_number || '').replace(/\s+/g, '').toUpperCase())
+      );
+
       if (!vRes.error && vRes.data) {
-        setVehicles(vRes.data as FleetVehicle[]);
-        setSelectedVehicleId((prev) => prev || vRes.data[0]?.id || null);
+        setVehicles(fleetRows);
+        setSelectedVehicleId((prev) => prev || fleetRows[0]?.id || null);
       }
       if (!aRes.error && aRes.data) setAllocations(aRes.data as FleetAllocation[]);
       if (!mRes.error && mRes.data) setMaintenanceRecords(mRes.data as FleetMaintenanceRecord[]);
@@ -136,6 +149,26 @@ export default function FleetManagementPage() {
             status: d.status || 'pending',
             is_hired_truck: Boolean(d.is_hired_truck || d.transporter_name),
           }))
+        );
+      }
+      if (!wbRes.error && wbRes.data) {
+        setLiveWeighbridgeTickets(
+          wbRes.data.map((w: any) => {
+            const normPlate = String(w.vehicle_reg || '').replace(/\s+/g, '').toUpperCase();
+            return {
+              id: w.id,
+              ticket_no: w.ticket_no || '—',
+              vehicle_reg: w.vehicle_reg || 'Unassigned',
+              driver_name: w.driver_name || '—',
+              product_name: w.product_name || 'Raw Material',
+              supplier_name: w.suppliers?.name || w.unregistered_supplier_name || 'Supplier',
+              nett_mass: Number(w.nett_mass || 0),
+              status: w.status || 'open',
+              transport_mode: w.inbound_transport_mode || 'supplier_provided',
+              created_at: w.created_at || '',
+              is_hyperfeeds_fleet: Boolean(normPlate && fleetPlateSet.has(normPlate)),
+            };
+          })
         );
       }
       if (!tRes.error && tRes.data) setInboundTransporters(tRes.data);
@@ -259,8 +292,24 @@ export default function FleetManagementPage() {
       if (cur) cur.breakdowns += 1;
     });
 
+    liveWeighbridgeTickets
+      .filter((w) => w.is_hyperfeeds_fleet)
+      .forEach((w) => {
+        const normPlate = String(w.vehicle_reg || '').replace(/\s+/g, '').toUpperCase();
+        const veh = vehicles.find(
+          (v) => String(v.registration_number || '').replace(/\s+/g, '').toUpperCase() === normPlate
+        );
+        const key = (veh?.assigned_driver_name || w.driver_name || '').trim().toUpperCase();
+        if (!key) return;
+        const cur = map.get(key);
+        if (cur) {
+          cur.trips += 1;
+          cur.tonnes += Number(w.nett_mass || 0) / 1000;
+        }
+      });
+
     return Array.from(map.values()).sort((a, b) => b.tonnes - a.tonnes || b.trips - a.trips);
-  }, [vehicles, allocations, fuelLogs, breakdowns]);
+  }, [vehicles, allocations, fuelLogs, breakdowns, liveWeighbridgeTickets]);
 
   /* ── Mutations ── */
   const handleSaveVehicle = async (payload: any, editingId: string | null) => {
@@ -533,7 +582,12 @@ export default function FleetManagementPage() {
   const navTabs: Array<{ key: FleetTab; label: string; icon: any; badge?: number; alert?: boolean }> = [
     { key: 'tower', label: 'Control Tower', icon: Gauge },
     { key: 'analytics', label: 'Analytics', icon: BarChart3 },
-    { key: 'trips', label: 'Trips & Dispatch', icon: Navigation, badge: metrics.activeTrips + liveDispatches.length },
+    {
+      key: 'trips',
+      label: 'Trips & Dispatch',
+      icon: Navigation,
+      badge: metrics.activeTrips + liveDispatches.length + liveWeighbridgeTickets.filter((w) => w.is_hyperfeeds_fleet).length,
+    },
     { key: 'fleet', label: 'Fleet & Drivers', icon: Truck, badge: metrics.total },
     { key: 'fuel', label: 'Fuel & Cost', icon: Fuel },
     {
@@ -732,6 +786,7 @@ export default function FleetManagementPage() {
                 maintenanceRecords={maintenanceRecords}
                 breakdowns={breakdowns}
                 liveDispatches={liveDispatches}
+                liveWeighbridgeTickets={liveWeighbridgeTickets}
                 fuelLogs={fuelLogs}
                 selectedVehicleId={selectedVehicleId}
                 onSelectVehicle={setSelectedVehicleId}
@@ -768,6 +823,7 @@ export default function FleetManagementPage() {
                 maintenanceRecords={maintenanceRecords}
                 breakdowns={breakdowns}
                 liveDispatches={liveDispatches}
+                liveWeighbridgeTickets={liveWeighbridgeTickets}
                 fuelLogs={fuelLogs}
                 onExportExcel={exportFleetWorkbook}
                 onSelectVehicle={(id) => {
@@ -783,6 +839,7 @@ export default function FleetManagementPage() {
                 allocations={allocations}
                 vehicles={vehicles}
                 liveDispatches={liveDispatches}
+                liveWeighbridgeTickets={liveWeighbridgeTickets}
                 search={search}
                 onNewAllocation={() => {
                   setDispatchPreselect(null);

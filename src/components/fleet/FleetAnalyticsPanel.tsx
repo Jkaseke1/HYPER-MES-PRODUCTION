@@ -35,7 +35,7 @@ import type {
   FleetMaintenanceRecord,
   FleetVehicle,
 } from '../../types/database';
-import type { FuelLogEntry, LiveDispatchSummary } from './HyperfeedsFleetIntelligence';
+import type { FuelLogEntry, LiveDispatchSummary, LiveWeighbridgeSummary } from './HyperfeedsFleetIntelligence';
 
 interface Props {
   vehicles: FleetVehicle[];
@@ -43,6 +43,7 @@ interface Props {
   maintenanceRecords: FleetMaintenanceRecord[];
   breakdowns: FleetBreakdown[];
   liveDispatches: LiveDispatchSummary[];
+  liveWeighbridgeTickets: LiveWeighbridgeSummary[];
   fuelLogs: FuelLogEntry[];
   onExportExcel: () => void;
   onSelectVehicle: (vehicleId: string) => void;
@@ -54,6 +55,7 @@ export default function FleetAnalyticsPanel({
   maintenanceRecords,
   breakdowns,
   liveDispatches,
+  liveWeighbridgeTickets,
   fuelLogs,
   onExportExcel,
   onSelectVehicle,
@@ -71,8 +73,12 @@ export default function FleetAnalyticsPanel({
       liveDispatches
         .filter((d) => d.is_hired_truck)
         .reduce((s, d) => s + Number(d.total_weight || 0), 0) / 1000;
+    const inboundFleetTonnes =
+      liveWeighbridgeTickets
+        .filter((w) => w.is_hyperfeeds_fleet)
+        .reduce((s, w) => s + Number(w.nett_mass || 0), 0) / 1000;
 
-    const totalTonnes = ownedAllocTonnes + ownedDispTonnes + hiredDispTonnes;
+    const totalTonnes = ownedAllocTonnes + ownedDispTonnes + hiredDispTonnes + inboundFleetTonnes;
 
     const fuelLogUsd = fuelLogs.reduce((s, f) => s + Number(f.total_cost_usd || 0), 0);
     const allocFuelUsd = allocations.reduce((s, a) => s + Number(a.fuel_cost_usd || 0), 0);
@@ -109,6 +115,7 @@ export default function FleetAnalyticsPanel({
     return {
       totalTonnes,
       ownedTonnes: ownedAllocTonnes + ownedDispTonnes,
+      inboundFleetTonnes,
       hiredTonnes: hiredDispTonnes,
       totalFuelUsd,
       totalFuelLitres,
@@ -122,9 +129,12 @@ export default function FleetAnalyticsPanel({
       costPerTonne,
       totalCapacity,
       availabilityPct,
-      totalTrips: allocations.length + liveDispatches.length,
+      totalTrips:
+        allocations.length +
+        liveDispatches.length +
+        liveWeighbridgeTickets.filter((w) => w.is_hyperfeeds_fleet).length,
     };
-  }, [vehicles, allocations, maintenanceRecords, breakdowns, liveDispatches, fuelLogs]);
+  }, [vehicles, allocations, maintenanceRecords, breakdowns, liveDispatches, liveWeighbridgeTickets, fuelLogs]);
 
   /* ── 2. Monthly Tonnage & Trips Trend (Owned vs Hired) ── */
   const monthlyTrend = useMemo(() => {
@@ -133,6 +143,7 @@ export default function FleetAnalyticsPanel({
       key: string;
       label: string;
       ownedTonnes: number;
+      inboundTonnes: number;
       hiredTonnes: number;
       trips: number;
       spendUsd: number;
@@ -144,6 +155,7 @@ export default function FleetAnalyticsPanel({
         key: format(d, 'yyyy-MM'),
         label: format(d, 'MMM yy'),
         ownedTonnes: 0,
+        inboundTonnes: 0,
         hiredTonnes: 0,
         trips: 0,
         spendUsd: 0,
@@ -172,6 +184,17 @@ export default function FleetAnalyticsPanel({
       b.trips += 1;
     });
 
+    liveWeighbridgeTickets
+      .filter((w) => w.is_hyperfeeds_fleet)
+      .forEach((w) => {
+        const dt = new Date(w.created_at);
+        if (Number.isNaN(dt.getTime())) return;
+        const b = byKey.get(format(dt, 'yyyy-MM'));
+        if (!b) return;
+        b.inboundTonnes += Number(w.nett_mass || 0) / 1000;
+        b.trips += 1;
+      });
+
     fuelLogs.forEach((f) => {
       const dt = new Date(f.log_date);
       if (Number.isNaN(dt.getTime())) return;
@@ -189,10 +212,11 @@ export default function FleetAnalyticsPanel({
     return buckets.map((b) => ({
       ...b,
       ownedTonnes: Math.round(b.ownedTonnes * 10) / 10,
+      inboundTonnes: Math.round(b.inboundTonnes * 10) / 10,
       hiredTonnes: Math.round(b.hiredTonnes * 10) / 10,
       spendUsd: Math.round(b.spendUsd),
     }));
-  }, [allocations, liveDispatches, fuelLogs, maintenanceRecords, rangeMonths]);
+  }, [allocations, liveDispatches, liveWeighbridgeTickets, fuelLogs, maintenanceRecords, rangeMonths]);
 
   /* ── 3. Per-Truck Cost & Efficiency Breakdown ── */
   const truckCostRows = useMemo(() => {
@@ -207,6 +231,9 @@ export default function FleetAnalyticsPanel({
         const vAllocs = allocations.filter((a) => a.vehicle_id === v.id);
         const vDisps = liveDispatches.filter(
           (d) => String(d.vehicle_number || '').replace(/\s+/g, '').toUpperCase() === normReg
+        );
+        const vWbs = liveWeighbridgeTickets.filter(
+          (w) => String(w.vehicle_reg || '').replace(/\s+/g, '').toUpperCase() === normReg
         );
 
         const fuelUsd =
@@ -233,7 +260,8 @@ export default function FleetAnalyticsPanel({
 
         const tonnes =
           vAllocs.reduce((s, a) => s + Number(a.planned_tonnage || 0), 0) +
-          vDisps.reduce((s, d) => s + Number(d.total_weight || 0), 0) / 1000;
+          vDisps.reduce((s, d) => s + Number(d.total_weight || 0), 0) / 1000 +
+          vWbs.reduce((s, w) => s + Number(w.nett_mass || 0), 0) / 1000;
 
         const actualKml = km > 0 && litres > 0 ? km / litres : null;
         const targetKml = Number(v.avg_fuel_consumption_kml || 0) || null;
@@ -250,7 +278,7 @@ export default function FleetAnalyticsPanel({
           brkUsd: Math.round(brkUsd),
           totalUsd: Math.round(fuelUsd + maintUsd + brkUsd),
           tonnes: Math.round(tonnes * 10) / 10,
-          trips: vAllocs.length + vDisps.length,
+          trips: vAllocs.length + vDisps.length + vWbs.length,
           litres: Math.round(litres * 10) / 10,
           km: Math.round(km),
           actualKml,
@@ -260,7 +288,7 @@ export default function FleetAnalyticsPanel({
         };
       })
       .sort((a, b) => b.totalUsd - a.totalUsd || b.tonnes - a.tonnes);
-  }, [vehicles, fuelLogs, allocations, liveDispatches, maintenanceRecords, breakdowns]);
+  }, [vehicles, fuelLogs, allocations, liveDispatches, liveWeighbridgeTickets, maintenanceRecords, breakdowns]);
 
   /* ── 4. Fleet Status Mix Donut ── */
   const statusMix = useMemo(
@@ -312,7 +340,7 @@ export default function FleetAnalyticsPanel({
             <span className="text-xs font-bold text-teal-700">t</span>
           </p>
           <p className="mt-0.5 text-[10.5px] text-slate-500">
-            Owned {kpis.ownedTonnes.toFixed(1)} t · Hired {kpis.hiredTonnes.toFixed(1)} t
+            Out {kpis.ownedTonnes.toFixed(1)}t · In WB {kpis.inboundFleetTonnes.toFixed(1)}t · Hired {kpis.hiredTonnes.toFixed(1)}t
           </p>
         </div>
 
@@ -434,7 +462,8 @@ export default function FleetAnalyticsPanel({
                     }
                   />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar yAxisId="left" dataKey="ownedTonnes" stackId="t" name="Hyperfeeds Fleet (t)" fill="#0d9488" radius={[4, 4, 0, 0]} barSize={26} />
+                  <Bar yAxisId="left" dataKey="ownedTonnes" stackId="t" name="Fleet Outbound (t)" fill="#0d9488" barSize={26} />
+                  <Bar yAxisId="left" dataKey="inboundTonnes" stackId="t" name="Fleet Inbound WB (t)" fill="#0284c7" barSize={26} />
                   <Bar yAxisId="left" dataKey="hiredTonnes" stackId="t" name="Hired Carriers (t)" fill="#7c3aed" radius={[4, 4, 0, 0]} barSize={26} />
                   <Line yAxisId="right" type="monotone" dataKey="trips" name="Trips" stroke="#f59e0b" strokeWidth={2.5} dot={{ r: 3.5, fill: '#f59e0b' }} />
                 </ComposedChart>

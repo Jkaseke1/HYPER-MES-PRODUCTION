@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { differenceInDays, format } from 'date-fns';
 import {
   AlertTriangle,
@@ -34,7 +35,7 @@ import type {
   FleetMaintenanceRecord,
   FleetVehicle,
 } from '../../types/database';
-import type { FuelLogEntry, LiveDispatchSummary } from './HyperfeedsFleetIntelligence';
+import type { FuelLogEntry, LiveDispatchSummary, LiveWeighbridgeSummary } from './HyperfeedsFleetIntelligence';
 
 interface Props {
   vehicles: FleetVehicle[];
@@ -42,6 +43,7 @@ interface Props {
   maintenanceRecords: FleetMaintenanceRecord[];
   breakdowns: FleetBreakdown[];
   liveDispatches: LiveDispatchSummary[];
+  liveWeighbridgeTickets: LiveWeighbridgeSummary[];
   fuelLogs: FuelLogEntry[];
   selectedVehicleId: string | null;
   onSelectVehicle: (id: string) => void;
@@ -124,6 +126,7 @@ export default function FleetControlTower({
   maintenanceRecords,
   breakdowns,
   liveDispatches,
+  liveWeighbridgeTickets,
   fuelLogs,
   selectedVehicleId,
   onSelectVehicle,
@@ -181,6 +184,17 @@ export default function FleetControlTower({
     ? activeAllocationByVehicle.get(selectedVehicle.id)
     : undefined;
 
+  const activeDispatchByPlate = useMemo(() => {
+    const map = new Map<string, LiveDispatchSummary>();
+    liveDispatches.forEach((d) => {
+      if (['dispatched', 'in_transit', 'loading'].includes(d.status)) {
+        const norm = String(d.vehicle_number || '').replace(/\s+/g, '').toUpperCase();
+        if (norm && !map.has(norm)) map.set(norm, d);
+      }
+    });
+    return map;
+  }, [liveDispatches]);
+
   const selectedTrips = useMemo(() => {
     if (!selectedVehicle) return [];
     const normReg = selectedVehicle.registration_number.replace(/\s+/g, '').toUpperCase();
@@ -189,25 +203,44 @@ export default function FleetControlTower({
       .slice(0, 5)
       .map((a) => ({
         id: `alloc-${a.id}`,
+        kind: 'trip' as const,
+        to: null as string | null,
         ref: a.allocation_number,
         title: a.destination,
         sub: `${a.driver_name} · ${a.planned_tonnage || 0} t${a.fuel_issued_liters ? ` · ${a.fuel_issued_liters} L` : ''}`,
         date: formatFleetDateTime(a.dispatch_time || a.created_at),
-        status: a.status,
+        sortTs: new Date(a.dispatch_time || a.created_at).getTime() || 0,
       }));
     const dispatchRows = liveDispatches
       .filter((d) => String(d.vehicle_number || '').replace(/\s+/g, '').toUpperCase() === normReg)
       .slice(0, 5)
       .map((d) => ({
         id: `disp-${d.id}`,
+        kind: 'outbound' as const,
+        to: `/dispatch?dispatchId=${encodeURIComponent(d.id)}`,
         ref: d.dispatch_number,
         title: d.destination,
-        sub: `${d.driver_name} · ${(Number(d.total_weight || 0) / 1000).toFixed(1)} t (D-Note)`,
+        sub: `${d.driver_name} · ${(Number(d.total_weight || 0) / 1000).toFixed(1)} t`,
         date: formatFleetDate(d.dispatch_date),
-        status: d.status,
+        sortTs: new Date(d.dispatch_date).getTime() || 0,
       }));
-    return [...allocRows, ...dispatchRows].slice(0, 6);
-  }, [selectedVehicle, allocations, liveDispatches]);
+    const wbRows = liveWeighbridgeTickets
+      .filter((w) => String(w.vehicle_reg || '').replace(/\s+/g, '').toUpperCase() === normReg)
+      .slice(0, 5)
+      .map((w) => ({
+        id: `wb-${w.id}`,
+        kind: 'inbound' as const,
+        to: `/weigh-bridge?ticketId=${encodeURIComponent(w.id)}`,
+        ref: w.ticket_no,
+        title: `${w.product_name} (${w.supplier_name})`,
+        sub: `${w.driver_name} · ${(Number(w.nett_mass || 0) / 1000).toFixed(2)} t net`,
+        date: formatFleetDateTime(w.created_at),
+        sortTs: new Date(w.created_at).getTime() || 0,
+      }));
+    return [...allocRows, ...dispatchRows, ...wbRows]
+      .sort((a, b) => b.sortTs - a.sortTs)
+      .slice(0, 6);
+  }, [selectedVehicle, allocations, liveDispatches, liveWeighbridgeTickets]);
 
   const selectedFuelLogs = useMemo(() => {
     if (!selectedVehicle) return [];
@@ -294,6 +327,10 @@ export default function FleetControlTower({
         liveDispatches
           .filter((d) => String(d.vehicle_number || '').replace(/\s+/g, '').toUpperCase() === normReg)
           .reduce((s, d) => s + Number(d.total_weight || 0), 0) / 1000;
+      const wbTonnes =
+        liveWeighbridgeTickets
+          .filter((w) => String(w.vehicle_reg || '').replace(/\s+/g, '').toUpperCase() === normReg)
+          .reduce((s, w) => s + Number(w.nett_mass || 0), 0) / 1000;
       const fuelCost = fuelLogs
         .filter(
           (f) =>
@@ -303,11 +340,11 @@ export default function FleetControlTower({
         .reduce((s, f) => s + Number(f.total_cost_usd || 0), 0);
       return {
         reg: v.registration_number,
-        tonnes: Math.round((allocTonnes + dispTonnes) * 10) / 10,
+        tonnes: Math.round((allocTonnes + dispTonnes + wbTonnes) * 10) / 10,
         fuelUsd: Math.round(fuelCost),
       };
     });
-  }, [vehicles, allocations, liveDispatches, fuelLogs]);
+  }, [vehicles, allocations, liveDispatches, liveWeighbridgeTickets, fuelLogs]);
 
   const statusCounts = useMemo(
     () => ({
@@ -429,7 +466,7 @@ export default function FleetControlTower({
                     </div>
                   </div>
 
-                  {activeTrip && (
+                  {activeTrip ? (
                     <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50/90 px-2.5 py-1.5 text-[11px] text-sky-900">
                       <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold truncate">
                         <Navigation className="h-3 w-3 shrink-0 text-sky-600" />
@@ -439,7 +476,23 @@ export default function FleetControlTower({
                         {activeTrip.planned_tonnage} t
                       </span>
                     </div>
-                  )}
+                  ) : (() => {
+                    const activeDisp = activeDispatchByPlate.get(
+                      v.registration_number.replace(/\s+/g, '').toUpperCase()
+                    );
+                    if (!activeDisp) return null;
+                    return (
+                      <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50/90 px-2.5 py-1.5 text-[11px] text-teal-900">
+                        <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold truncate">
+                          <Navigation className="h-3 w-3 shrink-0 text-teal-600" />
+                          <span className="truncate">D-Note → {activeDisp.destination}</span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] font-bold text-teal-800">
+                          {(Number(activeDisp.total_weight || 0) / 1000).toFixed(1)} t
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </button>
               );
             })
@@ -636,21 +689,39 @@ export default function FleetControlTower({
                   </p>
                 ) : (
                   <div className="space-y-1.5">
-                    {selectedTrips.slice(0, 4).map((t) => (
-                      <div
-                        key={t.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate font-bold text-slate-800">{t.title}</p>
-                          <p className="truncate text-[10.5px] text-slate-500">{t.sub}</p>
+                    {selectedTrips.slice(0, 4).map((t) => {
+                      const pill =
+                        t.kind === 'inbound'
+                          ? 'bg-amber-100 text-amber-800'
+                          : t.kind === 'outbound'
+                            ? 'bg-teal-100 text-teal-800'
+                            : 'bg-sky-100 text-sky-800';
+                      const label = t.kind === 'inbound' ? 'IN WB' : t.kind === 'outbound' ? 'OUT D-NOTE' : 'TRIP';
+                      const content = (
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-xs transition hover:border-teal-400">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className={`shrink-0 rounded px-1.5 py-0.2 text-[9px] font-extrabold uppercase ${pill}`}>
+                                {label}
+                              </span>
+                              <p className="truncate font-bold text-slate-800">{t.title}</p>
+                            </div>
+                            <p className="truncate text-[10.5px] text-slate-500">{t.sub}</p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <span className="block font-mono text-[10px] font-bold text-slate-600">{t.ref}</span>
+                            <span className="text-[10px] text-slate-400">{t.date}</span>
+                          </div>
                         </div>
-                        <div className="shrink-0 text-right">
-                          <span className="block font-mono text-[10px] font-bold text-slate-600">{t.ref}</span>
-                          <span className="text-[10px] text-slate-400">{t.date}</span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                      return t.to ? (
+                        <Link key={t.id} to={t.to} className="block">
+                          {content}
+                        </Link>
+                      ) : (
+                        <div key={t.id}>{content}</div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

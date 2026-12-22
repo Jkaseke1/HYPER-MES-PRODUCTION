@@ -69,6 +69,7 @@ export default function WeighBridgeTicket({ data, onChange, receivedQty, hideHea
   const [expanded, setExpanded] = useState(!!hideHeader);
   const [rawMaterials, setRawMaterials] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
+  const [fleetVehicles, setFleetVehicles] = useState<Array<{ id: string; registration_number: string; make_model: string; assigned_driver_name?: string | null; ownership?: string }>>([]);
 
   useEffect(() => {
     // Fetch raw materials (Sage-linked products)
@@ -87,7 +88,19 @@ export default function WeighBridgeTicket({ data, onChange, receivedQty, hideHea
       .order('name')
       .then(({ data }) => setSuppliers(data || []));
 
+    // Fetch Hyperfeeds fleet trucks for quick registration & driver matching
+    supabase
+      .from('fleet_vehicles')
+      .select('id, registration_number, make_model, assigned_driver_name, ownership')
+      .order('registration_number')
+      .then(({ data }) => setFleetVehicles((data || []) as any[]));
   }, [allowCompanyHiredTransport]);
+
+  const matchedFleetTruck = fleetVehicles.find(
+    (v) =>
+      data.wb_vehicle_reg &&
+      v.registration_number.replace(/\s+/g, '').toUpperCase() === data.wb_vehicle_reg.replace(/\s+/g, '').toUpperCase()
+  );
 
   const handleMassChange = (field: 'wb_first_mass' | 'wb_second_mass', value: string) => {
     onChange(field, value);
@@ -184,11 +197,33 @@ export default function WeighBridgeTicket({ data, onChange, receivedQty, hideHea
                   <Field title="Vehicle Reg">
                     <input
                       type="text"
+                      list="wb-hyperfeeds-fleet-list"
                       value={data.wb_vehicle_reg}
-                      onChange={(e) => onChange('wb_vehicle_reg', e.target.value)}
-                      placeholder="e.g. ABC 123 GP"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        onChange('wb_vehicle_reg', val);
+                        const match = fleetVehicles.find(
+                          (v) => v.registration_number.replace(/\s+/g, '').toUpperCase() === val.replace(/\s+/g, '').toUpperCase()
+                        );
+                        if (match?.assigned_driver_name && !data.wb_driver_name) {
+                          onChange('wb_driver_name', match.assigned_driver_name);
+                        }
+                      }}
+                      placeholder="Pick Hyperfeeds truck or enter reg"
                       className={input}
                     />
+                    <datalist id="wb-hyperfeeds-fleet-list">
+                      {fleetVehicles.map((v) => (
+                        <option key={v.id} value={v.registration_number}>
+                          {v.make_model}{v.assigned_driver_name ? ` · ${v.assigned_driver_name}` : ''}
+                        </option>
+                      ))}
+                    </datalist>
+                    {matchedFleetTruck && (
+                      <span className="mt-1 inline-flex items-center gap-1 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800 border border-teal-200">
+                        Hyperfeeds Fleet · {matchedFleetTruck.make_model}
+                      </span>
+                    )}
                   </Field>
                   <Field title="Product (Sage) *">
                     <select

@@ -707,10 +707,49 @@ export default function DispatchPage() {
     await performStatusUpdate(id, status);
   };
 
+  const syncFleetVehicleStatus = async (vehicleNumber: string | null | undefined, dispatchStatus: string, excludeDispatchId?: string) => {
+    const normPlate = String(vehicleNumber || '').replace(/\s+/g, '').toUpperCase();
+    if (!normPlate) return;
+    try {
+      const { data: fleetList } = await supabase
+        .from('fleet_vehicles')
+        .select('id, registration_number, status');
+      const matched = (fleetList || []).find(
+        (v: any) => String(v.registration_number || '').replace(/\s+/g, '').toUpperCase() === normPlate
+      );
+      if (!matched) return;
+      if (['breakdown', 'maintenance', 'decommissioned'].includes(matched.status)) return;
+
+      if (dispatchStatus === 'dispatched' || dispatchStatus === 'in_transit') {
+        await supabase.from('fleet_vehicles').update({ status: 'in_transit' }).eq('id', matched.id);
+      } else if (dispatchStatus === 'delivered' || dispatchStatus === 'cancelled') {
+        const { data: otherActive } = await supabase
+          .from('dispatch_orders')
+          .select('id, vehicle_number')
+          .in('status', ['dispatched', 'in_transit']);
+        const stillOnRoad = (otherActive || []).some(
+          (o: any) =>
+            o.id !== excludeDispatchId &&
+            String(o.vehicle_number || '').replace(/\s+/g, '').toUpperCase() === normPlate
+        );
+        if (!stillOnRoad) {
+          await supabase.from('fleet_vehicles').update({ status: 'available' }).eq('id', matched.id);
+        }
+      }
+    } catch (err) {
+      console.warn('Non-blocking fleet status sync skipped:', err);
+    }
+  };
+
   const performStatusUpdate = async (id: string, status: string) => {
     const updates: any = { status };
     if (status === 'delivered') updates.delivered_at = new Date().toISOString();
     await supabase.from('dispatch_orders').update(updates).eq('id', id);
+
+    const targetOrder = orders.find((o) => o.id === id) || (viewOrder?.id === id ? viewOrder : null);
+    if (targetOrder?.vehicle_number) {
+      void syncFleetVehicleStatus(targetOrder.vehicle_number, status, id);
+    }
 
     if (status === 'delivered') {
       const itemsForMovement = viewOrder?.id === id ? viewItems : [];
@@ -865,6 +904,9 @@ export default function DispatchPage() {
           .from('dispatch_orders')
           .update({ status: 'delivered', delivered_at: new Date().toISOString() })
           .eq('id', branchConfirmOrder.id);
+      }
+      if (branchConfirmOrder.vehicle_number) {
+        void syncFleetVehicleStatus(branchConfirmOrder.vehicle_number, 'delivered', branchConfirmOrder.id);
       }
 
       // Persist per-line received_qty and damaged_qty so partial/short receipts accurately reopen outstanding bags on linked branch reorders
