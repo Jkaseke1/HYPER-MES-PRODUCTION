@@ -206,7 +206,7 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
   const normalizedQuery = query.trim().toLowerCase();
   const showProductionNotices = canAccessProductionNotices(profile);
   const visibleGroups = useMemo(() => {
-    const groups = navGroups
+    const allowedGroups = navGroups
       .map((group) => ({
         ...group,
         items: group.items.filter((item) => {
@@ -215,6 +215,21 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
         }),
       }))
       .filter((group) => group.items.length > 0);
+
+    // Hide any secondary group whose ONLY accessible item(s) already exist inside a larger primary group
+    // (e.g. prevents Production Officer from seeing "Warehouse & Dispatch" solely for /finished-goods,
+    // and prevents Logistics from seeing "Production" solely for /finished-goods).
+    const groups = allowedGroups.filter((group) => {
+      const groupPaths = new Set(group.items.map((i) => i.to));
+      const fullySubsumedByLargerGroup = allowedGroups.some(
+        (other) =>
+          other.label !== group.label &&
+          other.items.length > group.items.length &&
+          Array.from(groupPaths).every((p) => other.items.some((oi) => oi.to === p))
+      );
+      return !fullySubsumedByLargerGroup;
+    });
+
     if (!normalizedQuery) return groups;
     return groups
       .map((group) => ({
