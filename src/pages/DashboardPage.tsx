@@ -44,6 +44,8 @@ import type {
 } from '../types/database';
 import StatusBadge from '../components/ui/StatusBadge';
 import PendingApprovalsWidget from '../components/dashboard/PendingApprovalsWidget';
+import { useAuth } from '../context/AuthContext';
+import { canAccessPath } from '../lib/roleAccess';
 
 interface DashboardStats {
   totalProduction: number;
@@ -70,6 +72,7 @@ type AttentionTab = 'approvals' | 'rm' | 'pd';
 type BottomPanelTab = 'analytics' | 'dispatch' | 'production';
 
 export default function DashboardPage() {
+  const { profile } = useAuth();
   const [stats, setStats] = useState<DashboardStats>({
     totalProduction: 0,
     activeOrders: 0,
@@ -623,13 +626,13 @@ export default function DashboardPage() {
   }
 
   const shortcuts = [
-    { to: '/production-orders', label: 'Production Orders', hint: 'Batches & runs', icon: ClipboardList, tint: 'bg-teal-600' },
-    { to: '/formulations', label: 'Formulations', hint: 'Active recipes', icon: FlaskConical, tint: 'bg-sky-600' },
-    { to: '/raw-materials', label: 'Raw Materials', hint: 'Stock & reorder', icon: Package, tint: 'bg-amber-500' },
-    { to: '/dispatch', label: 'Dispatch', hint: 'Loads leaving site', icon: Truck, tint: 'bg-violet-600' },
-    { to: '/goods-received', label: 'Goods Received', hint: 'Inbound deliveries', icon: Scale, tint: 'bg-emerald-600' },
-    { to: '/production-control', label: 'Control Centre', hint: 'Floor status', icon: Factory, tint: 'bg-slate-700' },
-  ];
+    { to: '/production-orders', checkPath: '/production-orders', label: 'Production Orders', hint: 'Batches & runs', icon: ClipboardList, tint: 'bg-teal-600' },
+    { to: '/formulations', checkPath: '/formulations', label: 'Formulations', hint: 'Active recipes', icon: FlaskConical, tint: 'bg-sky-600' },
+    { to: '/warehouse', checkPath: '/warehouse', label: 'Raw Materials', hint: 'Stock & reorder', icon: Package, tint: 'bg-amber-500' },
+    { to: '/dispatch', checkPath: '/dispatch', label: 'Dispatch', hint: 'Loads leaving site', icon: Truck, tint: 'bg-violet-600' },
+    { to: '/goods-received', checkPath: '/goods-received', label: 'Goods Received', hint: 'Inbound deliveries', icon: Scale, tint: 'bg-emerald-600' },
+    { to: '/production-control', checkPath: '/production-control', label: 'Control Centre', hint: 'Floor status', icon: Factory, tint: 'bg-slate-700' },
+  ].filter((item) => canAccessPath(profile?.role, item.checkPath, profile));
 
   const inProgressOrders = liveOrders.filter((o) => o.status === 'in_progress');
   const heroOrder = inProgressOrders[0] || liveOrders[0];
@@ -788,24 +791,26 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* 2. Modern Elevated Quick Links Row */}
-        <nav aria-label="Quick module shortcuts" className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-          {shortcuts.map(({ to, label, hint, icon: Icon, tint }) => (
-            <Link
-              key={to}
-              to={to}
-              className="group flex items-center gap-2.5 rounded-xl border border-slate-300/85 bg-gradient-to-b from-[#fafcfe] to-[#ebf1f8] px-2.5 py-2 shadow-[0_6px_16px_-8px_rgba(10,25,43,0.22)] transition-all hover:-translate-y-0.5 hover:border-teal-500/70 hover:from-white hover:to-teal-50/60 hover:shadow-[0_12px_24px_-10px_rgba(10,25,43,0.28)] focus:outline-none focus:ring-2 focus:ring-teal-500/30"
-            >
-              <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white shadow-xs ${tint}`}>
-                <Icon className="h-3.5 w-3.5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate text-xs font-bold leading-tight text-slate-900 group-hover:text-teal-800">{label}</span>
-                <span className="block truncate text-[10px] leading-tight text-slate-500">{hint}</span>
-              </span>
-            </Link>
-          ))}
-        </nav>
+        {/* 2. Modern Elevated Quick Links Row (only functions assigned to this user) */}
+        {shortcuts.length > 0 && (
+          <nav aria-label="Quick module shortcuts" className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+            {shortcuts.map(({ to, label, hint, icon: Icon, tint }) => (
+              <Link
+                key={to}
+                to={to}
+                className="group flex items-center gap-2.5 rounded-xl border border-slate-300/85 bg-gradient-to-b from-[#fafcfe] to-[#ebf1f8] px-2.5 py-2 shadow-[0_6px_16px_-8px_rgba(10,25,43,0.22)] transition-all hover:-translate-y-0.5 hover:border-teal-500/70 hover:from-white hover:to-teal-50/60 hover:shadow-[0_12px_24px_-10px_rgba(10,25,43,0.28)] focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+              >
+                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white shadow-xs ${tint}`}>
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-xs font-bold leading-tight text-slate-900 group-hover:text-teal-800">{label}</span>
+                  <span className="block truncate text-[10px] leading-tight text-slate-500">{hint}</span>
+                </span>
+              </Link>
+            ))}
+          </nav>
+        )}
 
         {/* Live Floor Batch Strip (sleek dark-teal accent pill bar) */}
         {heroOrder && (() => {
