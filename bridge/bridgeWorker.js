@@ -16,6 +16,7 @@ const { handleChickBookingSageSync, handleChickSalesRefresh } = require('./chick
 const { syncSageStock, syncFinishedGoodsStock } = require('./sageStockSync');
 const { syncRawMaterials } = require('./syncMasterData');
 const { syncPendingTransportersFromSage } = require('./syncTransportersFromSage');
+const { syncSageTransportCosts } = require('./sageTransportCostSync');
 const { syncSagePriceLists } = require('./syncSagePriceLists');
 
 const DEFAULT_POLL_INTERVAL_MS = 10000;
@@ -41,6 +42,28 @@ const configuredTransporterSyncInterval = Number(process.env.SAGE_TRANSPORTER_SY
 const TRANSPORTER_SYNC_INTERVAL_MS = Number.isFinite(configuredTransporterSyncInterval)
   ? Math.max(configuredTransporterSyncInterval, 5 * 60 * 1000)
   : 15 * 60 * 1000;
+const TRANSPORT_COST_SYNC_ENABLED = process.env.SAGE_TRANSPORT_COST_SYNC_ENABLED === 'true';
+const configuredTransportCostSyncInterval = Number(process.env.SAGE_TRANSPORT_COST_SYNC_INTERVAL_MS);
+const TRANSPORT_COST_SYNC_INTERVAL_MS = Number.isFinite(configuredTransportCostSyncInterval)
+  ? Math.max(configuredTransportCostSyncInterval, 5 * 60 * 1000)
+  : 15 * 60 * 1000;
+let transportCostSyncInFlight = false;
+async function refreshSageTransportCosts(reason) {
+  if (transportCostSyncInFlight) return;
+  transportCostSyncInFlight = true;
+  try {
+    const result = await syncSageTransportCosts();
+    if (result?.skipped) {
+      console.log(`  Sage transport cost sync (${reason}): skipped (${result.reason})`);
+    } else {
+      console.log(`  Sage transport cost sync (${reason}): imported ${result.entries} PostAP entries across ${result.accounts} transporter account(s).`);
+    }
+  } catch (error) {
+    console.error(`  Sage transport cost sync failed (${reason}): ${error.message}`);
+  } finally {
+    transportCostSyncInFlight = false;
+  }
+}
 const CRM_CUSTOMER_SYNC_ENABLED = process.env.SAGE_CRM_CUSTOMER_SYNC_ENABLED === 'true';
 const PRICE_LIST_SYNC_ENABLED = process.env.SAGE_PRICE_LIST_SYNC_ENABLED !== 'false';
 const configuredPriceListSyncInterval = Number(process.env.SAGE_PRICE_LIST_SYNC_INTERVAL_MS);
@@ -904,6 +927,7 @@ async function startWorker() {
   console.log(` Sage stock sync: ${STOCK_SYNC_ENABLED ? 'ENABLED' : 'DISABLED'}`);
   console.log(` Sage master sync: ${MASTER_SYNC_ENABLED ? `ENABLED (${MASTER_SYNC_INTERVAL_MS / (60 * 60 * 1000)}h; scope=${MASTER_SYNC_SCOPE_CONFIGURED ? 'configured' : 'missing, safe no-op'})` : 'DISABLED'}`);
   console.log(` Sage transporter sync: ${TRANSPORTER_SYNC_ENABLED ? `ENABLED (${TRANSPORTER_SYNC_INTERVAL_MS / (60 * 1000)}m; read-only Vendor lookup)` : 'DISABLED'}`);
+  console.log(` Sage transport cost sync: ${TRANSPORT_COST_SYNC_ENABLED ? `ENABLED (${TRANSPORT_COST_SYNC_INTERVAL_MS / (60 * 1000)}m; read-only PostAP reconciliation)` : 'DISABLED'}`);
   console.log(` Sage CRM customer sync: ${CRM_CUSTOMER_SYNC_ENABLED ? `ENABLED (${CRM_CUSTOMER_SYNC_INTERVAL_MS / (60 * 60 * 1000)}h; incremental after first seed)` : 'DISABLED'}`);
   console.log('==============================================\n');
   console.log('Watching sync_log for pending events...');
@@ -937,6 +961,9 @@ async function startWorker() {
   if (TRANSPORTER_SYNC_ENABLED && !DRY_RUN) {
     void refreshPendingTransporters('startup reconciliation');
   }
+  if (TRANSPORT_COST_SYNC_ENABLED && !DRY_RUN) {
+    void refreshSageTransportCosts('startup PostAP pull');
+  }
   if (PRICE_LIST_SYNC_ENABLED && !DRY_RUN && !TARGETED_STOCK_SYNC_ONLY) {
     void refreshSagePriceLists('startup selling price pull');
   }
@@ -957,6 +984,9 @@ async function startWorker() {
   }
   if (TRANSPORTER_SYNC_ENABLED && !DRY_RUN) {
     setInterval(() => { refreshPendingTransporters('scheduled reconciliation'); }, TRANSPORTER_SYNC_INTERVAL_MS);
+  }
+  if (TRANSPORT_COST_SYNC_ENABLED && !DRY_RUN) {
+    setInterval(() => { refreshSageTransportCosts('scheduled PostAP pull'); }, TRANSPORT_COST_SYNC_INTERVAL_MS);
   }
   if (CRM_CUSTOMER_SYNC_ENABLED && !DRY_RUN) {
     setInterval(() => { refreshCrmCustomers('scheduled incremental pull'); }, CRM_CUSTOMER_SYNC_INTERVAL_MS);
