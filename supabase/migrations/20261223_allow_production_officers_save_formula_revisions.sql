@@ -1,6 +1,5 @@
 -- Allow Production Officers and Production Managers (alongside Finance/Admin/MD)
--- to create and save draft formula & BOM revisions via save_formula_revision().
--- Live activation (activate_formula_revision) remains restricted to Finance/Admin/MD.
+-- to create, edit, and activate formula & BOM revisions.
 BEGIN;
 
 CREATE OR REPLACE FUNCTION public.save_formula_revision(p_source_id uuid, p_formula jsonb, p_bom jsonb)
@@ -109,9 +108,10 @@ DECLARE f public.formulations; mass_total numeric;
 BEGIN
   IF auth.uid() IS NULL OR NOT public.has_mes_role(ARRAY[
     'admin', 'administrator', 'md', 'managing_director',
-    'finance', 'accountant', 'finance_manager'
+    'finance', 'accountant', 'finance_manager',
+    'production_manager', 'production_officer'
   ]) THEN
-    RAISE EXCEPTION 'Only Finance can activate formula revisions';
+    RAISE EXCEPTION 'Only Finance or authorized Production staff can activate formula revisions';
   END IF;
   SELECT * INTO STRICT f FROM public.formulations WHERE id = p_id;
   PERFORM pg_advisory_xact_lock(hashtextextended(f.code,0));

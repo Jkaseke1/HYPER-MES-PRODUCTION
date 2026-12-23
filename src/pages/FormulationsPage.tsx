@@ -1141,7 +1141,7 @@ export default function FormulationsPage() {
       if (!revision?.id) throw new Error('Formula revision was not returned after save.');
       setBomEditMode(false);
       await openDetail(revision);
-      setToastMessage(revision.id === selected.id ? `BOM unchanged; v${revision.version} preserved.` : `BOM saved as draft v${revision.version}. Finance activation is required.`);
+      setToastMessage(revision.id === selected.id ? `BOM unchanged; v${revision.version} preserved.` : `BOM saved as draft v${revision.version}. Click Activate to enable for today's production.`);
       setTimeout(() => setToastMessage(null), 4000);
       fetchFormulations();
     } catch (error: any) {
@@ -2275,7 +2275,7 @@ export default function FormulationsPage() {
                           </td>
                           <td className="px-4 py-3 text-center">
                             <div className="flex items-center justify-center gap-1">
-                              {isFinanceUser && (() => {
+                              {canCreateFormula && (() => {
                                 const activeIds: string[] = JSON.parse(localStorage.getItem('daily_active_formulations') || '[]');
                                 const isActiveToday = f.status === 'active' && !!f.approved_by && (f as any).is_daily_active === true;
 
@@ -2297,7 +2297,7 @@ export default function FormulationsPage() {
                                           await fetchFormulations();
                                         } catch (err: any) {
                                           console.error('Deactivate error:', err);
-                                          alert(`Could not deactivate formula: ${err.message || err}`);
+                                          toast.error(`Could not deactivate formula: ${err.message || err}`);
                                         }
                                       }}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-md transition-colors"
@@ -2315,8 +2315,8 @@ export default function FormulationsPage() {
                                       activationInFlight.current.add(f.id);
                                       const notificationId = `formula-activation-${f.id}`;
                                       try {
-                                        if (!isFinanceUser) {
-                                          toast.error('Only Finance can approve a formula for production.', { id: notificationId });
+                                        if (!canCreateFormula) {
+                                          toast.error('Only Finance or authorized Production staff can activate a formula for production.', { id: notificationId });
                                           return;
                                         }
                                         setActivatingFormulationId(f.id);
@@ -2348,7 +2348,7 @@ export default function FormulationsPage() {
                                     }}
                                     disabled={activatingFormulationId !== null}
                                     className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-700 rounded-md transition-colors whitespace-nowrap disabled:cursor-wait disabled:opacity-70"
-                                    title="Set as Finance-Approved Active Formulation for Today"
+                                    title="Activate Formulation for Today's Production"
                                   >
                                     {activatingFormulationId === f.id
                                       ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Activating…</>
