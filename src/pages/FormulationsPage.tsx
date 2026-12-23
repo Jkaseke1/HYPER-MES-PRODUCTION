@@ -805,7 +805,7 @@ export default function FormulationsPage() {
     const firstVariantBatch = form.unit_size_variants?.[0]?.batch_size || 0;
     const resolvedBatchSize = Number(form.batch_size) || firstVariantBatch;
     if (!Number.isFinite(resolvedBatchSize) || resolvedBatchSize <= 0) {
-      notifyEditorError('Enter a valid reference batch size greater than zero kg.');
+      notifyEditorError('Enter a valid batch size greater than zero kg.');
       return;
     }
 
@@ -829,7 +829,7 @@ export default function FormulationsPage() {
       return;
     }
     if (Math.abs(ingredientTotal - resolvedBatchSize) > 0.01) {
-      notifyEditorError(`Formula mass balance must equal the reference batch size. Ingredients total ${ingredientTotal.toFixed(2)} kg; reference batch is ${resolvedBatchSize.toFixed(2)} kg.`);
+      notifyEditorError(`Formula mass balance must equal the batch size. Ingredients total ${ingredientTotal.toFixed(2)} kg; batch size is ${resolvedBatchSize.toFixed(2)} kg.`);
       return;
     }
 
@@ -1079,7 +1079,7 @@ export default function FormulationsPage() {
     try {
       const referenceBatch = Number(selected.batch_size);
       if (!(referenceBatch > 0) || selected.batch_unit !== 'kg') {
-        throw new Error('This formula needs a positive reference batch in kg before its BOM can be edited.');
+        throw new Error('This formula needs a positive batch size in kg before its BOM can be edited.');
       }
       // Filter valid ingredients and auto-normalize percentages to exact 100%
       const normalized = normalizeFormulaBom(bomEditIngs.filter(i => i.raw_material_id), materials);
@@ -1166,18 +1166,34 @@ export default function FormulationsPage() {
       .reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
     if (formulaTotal <= 0 || batchSize <= 0) return updatedIngs;
 
-    const populatedIndexes = updatedIngs
-      .map((item, index) => item.raw_material_id ? index : -1)
-      .filter(index => index >= 0);
-    const lastIndex = populatedIndexes[populatedIndexes.length - 1];
-    let allocated = 0;
+    // Put any tiny rounding remainder on the largest bulk ingredient so micro-premixes stay accurate & > 0
+    let largestIndex = -1;
+    let largestQty = -1;
+    updatedIngs.forEach((item, index) => {
+      if (item.raw_material_id && (Number(item.quantity) || 0) > largestQty) {
+        largestQty = Number(item.quantity) || 0;
+        largestIndex = index;
+      }
+    });
 
-    return updatedIngs.map((item, index) => {
+    const prelim = updatedIngs.map((item, index) => {
       if (!item.raw_material_id) return { ...item, quantity: 0, percentage: 0 };
-      const quantity = index === lastIndex
-        ? Math.round((batchSize - allocated) * 10000) / 10000
-        : Math.round(((Number(item.quantity) || 0) / formulaTotal) * batchSize * 10000) / 10000;
-      allocated += quantity;
+      const rawQty = ((Number(item.quantity) || 0) / formulaTotal) * batchSize;
+      const rounded = Math.round(rawQty * 10000) / 10000;
+      const quantity = (Number(item.quantity) || 0) > 0 && index !== largestIndex ? Math.max(0.0001, rounded) : rounded;
+      return { ...item, quantity };
+    });
+
+    const otherSum = prelim.reduce(
+      (sum, item, idx) => (item.raw_material_id && idx !== largestIndex ? sum + item.quantity : sum),
+      0
+    );
+
+    return prelim.map((item, index) => {
+      if (!item.raw_material_id) return { ...item, quantity: 0, percentage: 0 };
+      const quantity = index === largestIndex
+        ? Math.round((batchSize - otherSum) * 10000) / 10000
+        : item.quantity;
       return {
         ...item,
         quantity,
@@ -1203,6 +1219,16 @@ export default function FormulationsPage() {
   const formulaBatchSize = Number(form.batch_size) || Number(form.unit_size_variants?.[0]?.batch_size) || 0;
   const formulaBalanceDifference = formulaIngredientTotal - formulaBatchSize;
 
+  const parsePackSizeKg = (packSize: string): number | null => {
+    const trimmed = String(packSize || '').trim();
+    if (!trimmed) return null;
+    if (/^bulk$/i.test(trimmed)) return STANDARD_FORMULA_BATCH_KG;
+    const match = trimmed.match(/^(\d+(?:\.\d+)?)\s*(?:kg)?$/i);
+    if (!match) return null;
+    const parsed = Number(match[1]);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  };
+
   const updateReferenceBatch = (value: string) => {
     const previousBatch = Number(form.batch_size) || Number(form.unit_size_variants?.[0]?.batch_size) || formulaIngredientTotal;
     const nextBatch = Number(value);
@@ -1214,6 +1240,29 @@ export default function FormulationsPage() {
     if (Number.isFinite(nextBatch) && nextBatch > 0 && previousBatch > 0) {
       setIngs(recalculateFromFormula(ings, nextBatch));
       const scale = nextBatch / previousBatch;
+      setCountedBomLines(lines => lines.map(line => ({ ...line, quantity: line.quantity * scale })));
+    }
+  };
+
+  const applyPackSizeSelection = (size: string) => {
+    const previousBatch = Number(form.batch_size) || Number(form.unit_size_variants?.[0]?.batch_size) || formulaIngredientTotal;
+    const packKg = parsePackSizeKg(size);
+    const nextBatch = packKg ?? (previousBatch || STANDARD_FORMULA_BATCH_KG);
+    const variants = form.unit_size_variants.length
+      ? [...form.unit_size_variants]
+      : [{ size, batch_size: nextBatch }];
+    variants[0] = { size, batch_size: nextBatch };
+    const suggested = suggestBomCodesForPackSize(form.name, size);
+    setForm({
+      ...form,
+      unit_size_variants: variants,
+      code: suggested.code || form.code,
+      sage_code: suggested.sage_code || form.sage_code,
+      batch_size: packKg ? String(packKg) : form.batch_size,
+    });
+    if (packKg && packKg > 0 && previousBatch > 0 && Math.abs(packKg - previousBatch) > 0.0001) {
+      setIngs(recalculateFromFormula(ings, packKg));
+      const scale = packKg / previousBatch;
       setCountedBomLines(lines => lines.map(line => ({ ...line, quantity: line.quantity * scale })));
     }
   };
@@ -1307,7 +1356,7 @@ export default function FormulationsPage() {
       return;
     }
     if (!formulaBatchSize || formulaBatchSize <= 0) {
-      notifyPhase1Error('Enter a reference batch size before continuing to BOM.');
+      notifyPhase1Error('Enter a batch size before continuing to BOM.');
       return;
     }
     const entered = ings.filter(i => i.raw_material_id);
@@ -1327,7 +1376,7 @@ export default function FormulationsPage() {
     let preparedIngs: IngRow[];
     if (Math.abs(positiveTotal - formulaBatchSize) > 0.01) {
       if (!legacyBomNotice) {
-        notifyPhase1Error(`The formula total must equal the reference batch size before continuing. Current total: ${positiveTotal.toFixed(2)} kg; reference batch: ${formulaBatchSize.toFixed(2)} kg.`);
+        notifyPhase1Error(`The formula total must equal the batch size before continuing. Current total: ${positiveTotal.toFixed(2)} kg; batch size: ${formulaBatchSize.toFixed(2)} kg.`);
         return;
       }
       preparedIngs = recalculateFromFormula(positiveEntered, formulaBatchSize);
@@ -1756,7 +1805,7 @@ export default function FormulationsPage() {
                     <th className="px-4 py-2.5 text-left">Master Formula</th>
                     <th className="px-4 py-2.5 text-left">Category</th>
                     <th className="px-4 py-2.5 text-center">Ingredients</th>
-                    <th className="px-4 py-2.5 text-right">Reference Batch</th>
+                    <th className="px-4 py-2.5 text-right">Batch Size</th>
                     <th className="px-4 py-2.5 text-center">Stage</th>
                     <th className="px-4 py-2.5 text-left">Date Created</th>
                     <th className="px-4 py-2.5 text-right">Actions</th>
@@ -2994,8 +3043,8 @@ export default function FormulationsPage() {
             <div>
               <p className="text-xs font-extrabold uppercase tracking-wide">Legacy BOM needs formula confirmation</p>
               <p className="mt-1 text-xs leading-5 text-amber-800">
-                This existing BOM totals <strong>{legacyBomNotice.bomTotal.toFixed(2)} kg</strong>, while its reference batch is <strong>{legacyBomNotice.referenceBatch.toFixed(2)} kg</strong>.
-                Review the ingredient ratios above, then use <strong>Recalculate BOM from Formula</strong>. The system will scale those ratios to the reference batch; the existing BOM is not changed until you save the generated result.
+                This existing BOM totals <strong>{legacyBomNotice.bomTotal.toFixed(2)} kg</strong>, while its batch size is <strong>{legacyBomNotice.referenceBatch.toFixed(2)} kg</strong>.
+                Review the ingredient ratios above, then use <strong>Recalculate BOM from Formula</strong>. The system will scale those ratios to the batch size; the existing BOM is not changed until you save the generated result.
               </p>
             </div>
           </div>
@@ -3089,17 +3138,7 @@ export default function FormulationsPage() {
                           <button
                             key={size}
                             type="button"
-                            onClick={() => {
-                              const v = [...form.unit_size_variants];
-                              v[0] = { size, batch_size: formulaBatchSize || STANDARD_FORMULA_BATCH_KG };
-                              const suggested = suggestBomCodesForPackSize(form.name, size);
-                              setForm({
-                                ...form,
-                                unit_size_variants: v,
-                                code: suggested.code || form.code,
-                                sage_code: suggested.sage_code || form.sage_code,
-                              });
-                            }}
+                            onClick={() => applyPackSizeSelection(size)}
                             className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
                               active
                                 ? 'border-amber-600 bg-amber-600 text-white shadow-xs'
@@ -3140,9 +3179,21 @@ export default function FormulationsPage() {
                       type="text"
                       value={form.unit_size_variants[0]?.size || ''}
                       onChange={e => {
-                        const v = [...form.unit_size_variants];
-                        v[0] = { ...v[0], size: e.target.value };
-                        setForm({ ...form, unit_size_variants: v });
+                        const val = e.target.value;
+                        if (/^\s*(\d+(?:\.\d+)?\s*kg|bulk)\s*$/i.test(val)) {
+                          applyPackSizeSelection(val.trim());
+                        } else {
+                          const v = [...form.unit_size_variants];
+                          v[0] = { ...v[0], size: val };
+                          setForm({ ...form, unit_size_variants: v });
+                        }
+                      }}
+                      onBlur={e => {
+                        const val = e.target.value.trim();
+                        if (val && parsePackSizeKg(val)) {
+                          const normalized = /^bulk$/i.test(val) ? 'Bulk' : (/kg$/i.test(val) ? val : `${val}kg`);
+                          applyPackSizeSelection(normalized);
+                        }
                       }}
                       className="w-full px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs focus:outline-none focus:border-amber-600"
                       placeholder="e.g., 50kg, 25kg, 5kg"
@@ -3153,8 +3204,8 @@ export default function FormulationsPage() {
             )}
             <div><label className="block text-xs font-medium text-slate-600 mb-1">Batch Unit</label>
               <input type="text" aria-label="Batch unit" value="kg" readOnly className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500" /></div>
-            <div><label className="block text-xs font-medium text-slate-600 mb-1">Reference batch (kg) *</label>
-              <input type="number" aria-label="Reference batch (kg)" min="0.01" step="0.01" value={form.batch_size} onChange={e => updateReferenceBatch(e.target.value)} className="w-full px-3 py-2 border border-teal-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-white" placeholder="e.g., 1000.00" />
+            <div><label className="block text-xs font-medium text-slate-600 mb-1">Batch Size (kg) *</label>
+              <input type="number" aria-label="Batch Size (kg)" min="0.01" step="0.01" value={form.batch_size} onChange={e => updateReferenceBatch(e.target.value)} className="w-full px-3 py-2 border border-teal-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-white" placeholder="e.g., 50 or 1000" />
               </div>
             <div><label className="block text-xs font-medium text-slate-600 mb-1">Category</label>
               <select
@@ -3189,7 +3240,7 @@ export default function FormulationsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
                 <h4 className="formula-editor-section-title">{formulaStage === 'formula' ? 'Formula ingredients' : 'Generated BOM'} <span className="ml-1 text-slate-400">({ings.length})</span></h4>
-                <p className="formula-editor-section-help">{formulaStage === 'formula' ? 'Use the full raw-material names from the master list. The initials on the paper sheet are only shorthand.' : 'Review and adjust materials or quantities before saving the production BOM. The mass balance must still equal the reference batch.'}</p>
+                <p className="formula-editor-section-help">{formulaStage === 'formula' ? 'Use the full raw-material names from the master list. The initials on the paper sheet are only shorthand.' : 'Review and adjust materials or quantities before saving the production BOM. The mass balance must still equal the batch size.'}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`formula-editor-metric ${formulaBatchSize > 0 && Math.abs(formulaBalanceDifference) <= 0.01 ? 'is-valid' : 'is-warning'}`}>Mass balance: {formulaIngredientTotal.toFixed(2)} / {formulaBatchSize.toFixed(2)} kg</span>
