@@ -18,6 +18,20 @@ type HistoryRow = {
   posting_user: string;
   extracted_at: string;
 };
+type CashbookRow = {
+  id: string;
+  gl_account: string;
+  transaction_date: string;
+  transaction_type: string;
+  reference: string;
+  audit_number: string;
+  description: string;
+  debit: number;
+  credit: number;
+  net_amount: number;
+  posting_user: string;
+  extracted_at: string;
+};
 type SyncRun = {
   status: 'running' | 'success' | 'failed';
   finished_at: string | null;
@@ -39,9 +53,10 @@ const amount = (value: number) =>
 
 export default function SageTransportHistory() {
   const [rows, setRows] = useState<HistoryRow[]>([]);
+  const [cashbookRows, setCashbookRows] = useState<CashbookRow[]>([]);
   const [supplierMap, setSupplierMap] = useState<Record<string, string>>(FALLBACK_SUPPLIERS);
   const [account, setAccount] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'APTx' | 'CBAP'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'APTx' | 'CBAP' | 'CASHBOOK'>('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -50,7 +65,7 @@ export default function SageTransportHistory() {
 
   const load = async () => {
     setLoading(true);
-    const [result, runResult, exceptionResult, transportersResult] = await Promise.all([
+    const [result, runResult, exceptionResult, transportersResult, cashbookResult] = await Promise.all([
       supabase
         .from('inbound_transport_sage_history')
         .select('*')
@@ -71,7 +86,17 @@ export default function SageTransportHistory() {
         .select('name, sage_supplier_account, transporter_code')
         .eq('is_active', true)
         .order('name'),
+      supabase
+        .from('inbound_transport_sage_cashbook_freight')
+        .select('*')
+        .gte('transaction_date', '2026-09-01')
+        .order('transaction_date', { ascending: false })
+        .limit(500),
     ]);
+
+    if (!cashbookResult.error && cashbookResult.data) {
+      setCashbookRows(cashbookResult.data as CashbookRow[]);
+    }
 
     if (!transportersResult.error && transportersResult.data) {
       const nextMap: Record<string, string> = { ...FALLBACK_SUPPLIERS };
@@ -97,7 +122,21 @@ export default function SageTransportHistory() {
     void load();
   }, []);
 
+  const filteredCashbook = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return cashbookRows.filter((row) => {
+      if (!q) return true;
+      return (
+        (row.reference || '').toLowerCase().includes(q) ||
+        (row.audit_number || '').toLowerCase().includes(q) ||
+        (row.description || '').toLowerCase().includes(q) ||
+        (row.posting_user || '').toLowerCase().includes(q)
+      );
+    });
+  }, [cashbookRows, search]);
+
   const filtered = useMemo(() => {
+    if (typeFilter === 'CASHBOOK') return [];
     const q = search.trim().toLowerCase();
     return rows.filter((row) => {
       if (account && row.supplier_account.toUpperCase() !== account.toUpperCase()) return false;
@@ -157,9 +196,10 @@ export default function SageTransportHistory() {
           <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-[11px] font-bold">
             {(
               [
-                { k: 'all', l: 'All' },
+                { k: 'all', l: 'All AP' },
                 { k: 'APTx', l: 'Charges' },
                 { k: 'CBAP', l: 'Payments' },
+                { k: 'CASHBOOK', l: `Cashbook Direct (${cashbookRows.length})` },
               ] as const
             ).map((t) => (
               <button
@@ -272,6 +312,63 @@ export default function SageTransportHistory() {
             </div>
           ))}
 
+          {typeFilter === 'CASHBOOK' ? (
+            <div className="overflow-x-auto">
+              <div className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+                <strong>Direct Cashbook Freight (`2300-DEB-2355`):</strong> Payments made straight out of cashbook bypassing Sage Supplier AP. Verify every entry without a GRV number immediately.
+              </div>
+              <table className="w-full text-xs">
+                <thead className="border-b border-slate-200 bg-[#e6eef7] text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5">Date</th>
+                    <th className="px-3 py-2.5">GL Account</th>
+                    <th className="px-3 py-2.5">Description &amp; Control Signal</th>
+                    <th className="px-3 py-2.5">Reference</th>
+                    <th className="px-3 py-2.5">Audit #</th>
+                    <th className="px-3 py-2.5 text-right">Net Paid</th>
+                    <th className="px-3 py-2.5">Sage User</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/75">
+                  {filteredCashbook.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-slate-400">
+                        No direct cashbook freight rows synced yet. Run <code>node runTransportCostSync.js</code> on the Sage server after applying the cashbook migration.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredCashbook.map((row) => {
+                      const hasGrv = /GRV\s*\d+/i.test(row.description || '');
+                      return (
+                        <tr key={row.id} className="odd:bg-[#f9fbfd] even:bg-[#eff5fb] hover:bg-amber-50/40">
+                          <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-600">{row.transaction_date}</td>
+                          <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-slate-700">{row.gl_account}</td>
+                          <td className="min-w-64 px-3 py-2.5">
+                            <span className="block font-semibold text-slate-900">{row.description}</span>
+                            {!hasGrv && Number(row.debit) - Number(row.credit) >= 50 ? (
+                              <span className="mt-1 inline-flex items-center gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                                <AlertTriangle className="h-3 w-3" /> No GRV # — Verify Voucher
+                              </span>
+                            ) : (
+                              <span className="mt-1 inline-flex rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                Cashbook Bypass (No AP Vendor)
+                              </span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-slate-900">{row.reference || '—'}</td>
+                          <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-600">{row.audit_number || '—'}</td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono font-bold text-rose-800">
+                            {amount(Number(row.debit || 0) - Number(row.credit || 0))}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 font-semibold text-slate-700">{row.posting_user || '—'}</td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead className="border-b border-slate-200 bg-[#e6eef7] text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -361,6 +458,7 @@ export default function SageTransportHistory() {
               </tbody>
             </table>
           </div>
+          )}
           <p className="border-t border-slate-200 bg-[#e7eff7] px-4 py-2.5 text-[11px] text-slate-600">
             Latest Sage read: <strong>{extractedAt ? new Date(extractedAt).toLocaleString() : 'Not synced yet'}</strong> · Showing {filtered.length} of {rows.length} entries.
           </p>

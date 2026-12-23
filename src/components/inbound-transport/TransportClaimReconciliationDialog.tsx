@@ -34,7 +34,7 @@ type Props = {
     waybill_reference: string | null;
     inbound_transporters?: { name: string; sage_supplier_account?: string | null };
   };
-  evidence: { ticketNo?: string; grnNumber?: string };
+  evidence: { ticketNo?: string; grnNumber?: string; manualGrvNumber?: string | null };
   reconciliation?: ClaimReconciliation;
   entries: SageHistoryEntry[];
   chargeAllocations: SageAllocation[];
@@ -82,6 +82,7 @@ export default function TransportClaimReconciliationDialog({
       ?.allocated_amount || 0;
 
   const docNeedle = (claim.invoice_number || claim.waybill_reference || '').trim().toUpperCase();
+  const grvDigits = String(evidence.manualGrvNumber || '').replace(/\D/g, '');
 
   const rankedCandidates = useMemo(() => {
     return entries
@@ -93,17 +94,20 @@ export default function TransportClaimReconciliationDialog({
       .map((entry) => {
         const avail = Math.max(ledgerAmount(entry) - usedFor(entry.id) + Number(alreadyOnClaim(entry.id)), 0);
         const exactAmount = Math.abs(avail - total) <= 0.5 || Math.abs(ledgerAmount(entry) - total) <= 0.5;
+        const grvMatch =
+          grvDigits.length >= 4 &&
+          (entry.description.includes(grvDigits) || entry.reference.includes(grvDigits));
         const refMatch =
           Boolean(docNeedle) &&
           (entry.reference.toUpperCase().includes(docNeedle) ||
             entry.description.toUpperCase().includes(docNeedle));
-        const score = (refMatch ? 4 : 0) + (exactAmount ? 3 : 0) + (avail > 0 ? 1 : -5);
-        return { entry, avail, exactAmount, refMatch, score };
+        const score = (grvMatch ? 8 : 0) + (refMatch ? 4 : 0) + (exactAmount ? 3 : 0) + (avail > 0 ? 1 : -5);
+        return { entry, avail, exactAmount, grvMatch, refMatch, score };
       })
       .sort((a, b) => b.score - a.score || b.entry.transaction_date.localeCompare(a.entry.transaction_date));
-  }, [entries, mode, supplier, selectedAllocations, claim.id, total, docNeedle]);
+  }, [entries, mode, supplier, selectedAllocations, claim.id, total, docNeedle, grvDigits]);
 
-  const bestSuggestion = rankedCandidates.find((c) => c.avail > 0 && (c.refMatch || c.exactAmount));
+  const bestSuggestion = rankedCandidates.find((c) => c.avail > 0 && (c.grvMatch || c.refMatch || c.exactAmount));
   const selected = rankedCandidates.find((c) => c.entry.id === entryId)?.entry;
   const remainingClaim =
     mode === 'APTx'
@@ -189,7 +193,9 @@ export default function TransportClaimReconciliationDialog({
               <strong className="mt-1 block font-mono text-sm text-slate-900">
                 {evidence.ticketNo || 'Ticket unavailable'}
               </strong>
-              <span className="mt-0.5 block text-xs text-slate-500">{evidence.grnNumber || 'GRN unavailable'}</span>
+              <span className="mt-0.5 block text-xs text-slate-500">
+                {evidence.manualGrvNumber || evidence.grnNumber || 'GRN unavailable'}
+              </span>
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Transporter</span>
@@ -291,7 +297,11 @@ export default function TransportClaimReconciliationDialog({
                       </p>
                       <p className="truncate text-[11px] text-teal-800">
                         {bestSuggestion.entry.transaction_date} · Available {amount(bestSuggestion.avail)}
-                        {bestSuggestion.refMatch ? ' · Document ref matches!' : ' · Exact amount match!'}
+                        {bestSuggestion.grvMatch
+                          ? ` · GRV ${grvDigits} matched in Sage description!`
+                          : bestSuggestion.refMatch
+                            ? ' · Document ref matches!'
+                            : ' · Exact amount match!'}
                       </p>
                     </div>
                   </div>
@@ -315,9 +325,9 @@ export default function TransportClaimReconciliationDialog({
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
                   >
                     <option value="">Select imported Sage evidence...</option>
-                    {rankedCandidates.map(({ entry, avail, exactAmount, refMatch }) => (
+                    {rankedCandidates.map(({ entry, avail, exactAmount, grvMatch, refMatch }) => (
                       <option key={entry.id} value={entry.id}>
-                        {refMatch ? '★ REF MATCH · ' : exactAmount ? '★ EXACT AMT · ' : ''}
+                        {grvMatch ? '★ GRV MATCH · ' : refMatch ? '★ REF MATCH · ' : exactAmount ? '★ EXACT AMT · ' : ''}
                         {entry.transaction_date} · {entry.reference} / {entry.audit_number} · avail {amount(avail)}
                       </option>
                     ))}

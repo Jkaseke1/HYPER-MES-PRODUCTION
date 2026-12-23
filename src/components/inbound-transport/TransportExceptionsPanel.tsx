@@ -29,7 +29,7 @@ export default function TransportExceptionsPanel({
   onCountChange?: (total: number, high: number) => void;
 }) {
   const [rows, setRows] = useState<ExceptionRow[]>([]);
-  const [filter, setFilter] = useState<'all' | 'high' | 'unmatched_payment' | 'missing_doc'>('all');
+  const [filter, setFilter] = useState<'all' | 'high' | 'unmatched_payment' | 'cashbook' | 'missing_doc'>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -61,10 +61,15 @@ export default function TransportExceptionsPanel({
     () => rows.filter((row) => row.exception_type === 'sage_payment_unmatched').length,
     [rows]
   );
+  const cashbookDirect = useMemo(
+    () => rows.filter((row) => row.exception_type.startsWith('sage_cashbook_freight')).length,
+    [rows]
+  );
 
   const filteredRows = useMemo(() => {
     if (filter === 'high') return rows.filter((r) => r.severity === 'high');
     if (filter === 'unmatched_payment') return rows.filter((r) => r.exception_type === 'sage_payment_unmatched');
+    if (filter === 'cashbook') return rows.filter((r) => r.exception_type.startsWith('sage_cashbook_freight'));
     if (filter === 'missing_doc') return rows.filter((r) => r.exception_type === 'claim_missing_supporting_document');
     return rows;
   }, [rows, filter]);
@@ -93,7 +98,8 @@ export default function TransportExceptionsPanel({
               [
                 { k: 'all', l: `All (${rows.length})` },
                 { k: 'high', l: `High Risk (${high})` },
-                { k: 'unmatched_payment', l: `Unmatched Sage Pay (${unmatchedPayments})` },
+                { k: 'unmatched_payment', l: `Unmatched AP (${unmatchedPayments})` },
+                { k: 'cashbook', l: `Cashbook Direct (${cashbookDirect})` },
                 { k: 'missing_doc', l: 'Missing Docs' },
               ] as const
             ).map((f) => (

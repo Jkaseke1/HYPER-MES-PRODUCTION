@@ -76,7 +76,7 @@ type Ticket = {
   inbound_rate_per_tonne: number | null;
   inbound_currency_code: string | null;
 };
-type Grn = { id: string; grn_number: string; status: string; weigh_bridge_ticket_id: string | null };
+type Grn = { id: string; grn_number: string; manual_grv_number?: string | null; status: string; weigh_bridge_ticket_id: string | null };
 type Claim = {
   id: string;
   claim_number: string;
@@ -188,7 +188,7 @@ export default function InboundTransportPage() {
         .order('created_at', { ascending: false }),
       supabase
         .from('goods_received_notes')
-        .select('id, grn_number, status, weigh_bridge_ticket_id')
+        .select('id, grn_number, manual_grv_number, status, weigh_bridge_ticket_id')
         .not('weigh_bridge_ticket_id', 'is', null)
         .order('created_at', { ascending: false }),
       supabase
@@ -444,7 +444,8 @@ export default function InboundTransportPage() {
         (c.inbound_transporters?.name || '').toLowerCase().includes(q) ||
         (ticket?.ticket_no || '').toLowerCase().includes(q) ||
         (ticket?.vehicle_reg || '').toLowerCase().includes(q) ||
-        (grn?.grn_number || '').toLowerCase().includes(q)
+        (grn?.grn_number || '').toLowerCase().includes(q) ||
+        (grn?.manual_grv_number || '').toLowerCase().includes(q)
       );
     });
   }, [claims, statusFilter, transporterFilter, search, ticketById, grnById, reconByClaimId, riskFlagsByClaimId]);
@@ -1024,7 +1025,7 @@ export default function InboundTransportPage() {
                                   to={`/goods-received?grnId=${encodeURIComponent(grn.id)}`}
                                   className="font-mono hover:text-teal-700 hover:underline"
                                 >
-                                  {grn.grn_number}
+                                  {grn.manual_grv_number || grn.grn_number}
                                 </Link>
                               ) : (
                                 <span>Linked GRN</span>
@@ -1484,6 +1485,7 @@ export default function InboundTransportPage() {
           evidence={{
             ticketNo: ticketById.get(reconcileClaim.weigh_bridge_ticket_id)?.ticket_no,
             grnNumber: grnById.get(reconcileClaim.grn_id)?.grn_number,
+            manualGrvNumber: grnById.get(reconcileClaim.grn_id)?.manual_grv_number,
           }}
           reconciliation={reconByClaimId.get(reconcileClaim.id)}
           entries={sageEntries}
