@@ -1145,22 +1145,36 @@ export default function ProductionOrdersPage() {
       // Ensure planned_qty is a valid number and not multiplied
       const plannedQty = parseFloat(String(form.planned_qty));
 
-      // Guard against duplicate Sage External References (Sage _etblManufProcess blocks duplicate cOtherRefNumber)
-      const trimmedExtRef = form.sage_mfp_external_reference.trim();
-      if (trimmedExtRef) {
-        if (/^MFP$/i.test(trimmedExtRef)) {
-          throw new Error('External Reference "MFP" is already used in Sage. Enter a unique reference or leave it blank to use the Batch # automatically.');
-        }
-        const { data: existingExt } = await supabase
+      // Resolve Sage External Reference without blocking multi-batch reuse.
+      // Sage's live SDK API checks _etblManufProcess.cOtherRefNumber for uniqueness,
+      // so when a user reuses an External Reference across multiple batch sizes of the same
+      // formula/BOM (e.g. MFP045), we automatically append -2, -3, etc. so every batch posts cleanly.
+      const rawExtRef = form.sage_mfp_external_reference.trim();
+      let resolvedExtRef: string | null = rawExtRef || null;
+      let extRefAutoAdjusted = false;
+      if (rawExtRef && !/^MFP$/i.test(rawExtRef)) {
+        const escapedPrefix = rawExtRef.replace(/[%_]/g, '\\$&');
+        const { data: existingRefs } = await supabase
           .from('production_orders')
-          .select('batch_number')
-          .ilike('sage_mfp_external_reference', trimmedExtRef)
-          .limit(1)
-          .maybeSingle();
-        if (existingExt?.batch_number) {
-          throw new Error(
-            `External Reference "${trimmedExtRef}" is already used on ${existingExt.batch_number}. Sage requires a unique External Reference — enter a different value or leave it blank.`
-          );
+          .select('sage_mfp_external_reference')
+          .or(`sage_mfp_external_reference.ilike.${escapedPrefix},sage_mfp_external_reference.ilike.${escapedPrefix}-%`);
+        const usedSet = new Set(
+          (existingRefs || [])
+            .map((r: any) => String(r?.sage_mfp_external_reference || '').trim().toUpperCase())
+            .filter(Boolean)
+        );
+        if (usedSet.has(rawExtRef.toUpperCase())) {
+          let seq = 2;
+          while (seq < 500) {
+            const suffix = `-${seq}`;
+            const candidate = `${rawExtRef.slice(0, 50 - suffix.length)}${suffix}`;
+            if (!usedSet.has(candidate.toUpperCase())) {
+              resolvedExtRef = candidate;
+              extRefAutoAdjusted = true;
+              break;
+            }
+            seq++;
+          }
         }
       }
       
@@ -1172,6 +1186,13 @@ export default function ProductionOrdersPage() {
 
       for (let attempt = 0; attempt < 8; attempt++) {
         officialBatchNumber = await generateProductionBatchNumber();
+        const finalExtRef = rawExtRef && /^MFP$/i.test(rawExtRef)
+          ? `MFP-${officialBatchNumber}`.slice(0, 50)
+          : resolvedExtRef;
+        if (rawExtRef && /^MFP$/i.test(rawExtRef)) {
+          resolvedExtRef = finalExtRef;
+          extRefAutoAdjusted = true;
+        }
 
         const { data: inserted, error: insertError } = await supabase.from('production_orders').insert({
           batch_number: officialBatchNumber,
@@ -1194,7 +1215,7 @@ export default function ProductionOrdersPage() {
           labour_force: form.labour_force === '' ? null : Number(form.labour_force),
           week_number: form.week_number === '' ? null : Number(form.week_number),
           notes: form.notes,
-          sage_mfp_external_reference: form.sage_mfp_external_reference.trim() || null,
+          sage_mfp_external_reference: finalExtRef,
           sage_mfp_description: form.sage_mfp_description.trim() || null,
           status: 'pending',
         }).select('id').single();
@@ -1306,6 +1327,9 @@ export default function ProductionOrdersPage() {
       setSaving(false);
       setShowCreate(false);
       setMinimizedModal(null);
+      if (extRefAutoAdjusted && resolvedExtRef) {
+        toast.success(`Order ${officialBatchNumber} created — External Ref numbered "${resolvedExtRef}" for Sage uniqueness.`, { duration: 5000 });
+      }
       await fetchOrders(true);
       if (createdOrder?.id) {
         const { data: fullOrder } = await supabase
@@ -1981,6 +2005,7 @@ export default function ProductionOrdersPage() {
           setSelected({ ...selected, ...updatedPatch } as any);
           setOrders((prev) => prev.map((o) => (o.id === selected.id ? { ...o, ...updatedPatch } : o)));
           setTab('pending_finance');
+          setShowDetail(false);
           toast.success(`${selected.batch_number} sent to Finance.`);
         } catch (err: any) {
           setWorkflowError(`Failed to send to Finance: ${err.message}`);
@@ -3289,7 +3314,7 @@ export default function ProductionOrdersPage() {
                   maxLength={50}
                   value={form.sage_mfp_external_reference}
                   onChange={(e) => setForm({ ...form, sage_mfp_external_reference: e.target.value })}
-                  placeholder="Optional — must be unique (leave blank to use Batch #)"
+                  placeholder="Optional — reused refs auto-number (-2, -3) for Sage"
                   className={`${inputCls} font-mono`}
                 />
               </div>

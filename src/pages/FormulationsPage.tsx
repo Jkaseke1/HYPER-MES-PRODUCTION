@@ -2162,25 +2162,22 @@ export default function FormulationsPage() {
               </div>
               <div className="formula-table-card bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[1120px] text-sm [&_th]:whitespace-nowrap [&_td]:align-middle [&_td:not(:first-child)]:whitespace-nowrap">
+                  <table className="w-full text-sm [&_th]:whitespace-nowrap [&_td]:align-middle">
                     <thead className="bg-slate-50 border-b border-slate-200 [&_th]:text-slate-600 [&_th]:tracking-normal [&_th]:normal-case">
                       <tr>
-                        {compareMode && <th className="px-4 py-3 text-left w-12"><input type="checkbox" className="rounded border-slate-300" disabled /></th>}
-                        <th className="px-4 py-3 text-left text-xs font-semibold text-emerald-700 uppercase tracking-wider">Formula</th>
-                        <th className="px-4 py-3 text-left text-xs font-semibold text-emerald-700 uppercase tracking-wider">Code</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-emerald-700 uppercase tracking-wider">Ingredients</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-emerald-700 uppercase tracking-wider">Version</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-emerald-700 uppercase tracking-wider">Batch Size</th>
-                        <th className="px-4 py-3 text-right text-xs font-semibold text-emerald-700 uppercase tracking-wider">Cost/Unit</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-emerald-700 uppercase tracking-wider">Daily use</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-emerald-700 uppercase tracking-wider">Status</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-emerald-700 uppercase tracking-wider">Action</th>
+                        {compareMode && <th className="px-2.5 py-2.5 text-left w-9"><input type="checkbox" className="rounded border-slate-300" disabled /></th>}
+                        <th className="px-3 py-2.5 text-left text-xs font-semibold text-emerald-700">Formula &amp; Code</th>
+                        <th className="px-2.5 py-2.5 text-center text-xs font-semibold text-emerald-700">Items &amp; Ver</th>
+                        <th className="px-2.5 py-2.5 text-right text-xs font-semibold text-emerald-700">Batch &amp; Cost</th>
+                        <th className="px-2.5 py-2.5 text-center text-xs font-semibold text-emerald-700">Today</th>
+                        <th className="px-2.5 py-2.5 text-center text-xs font-semibold text-emerald-700">Status</th>
+                        <th className="px-3 py-2.5 text-right text-xs font-semibold text-emerald-700">Action</th>
                       </tr>
                     </thead>
                     {groupByCategory(withIngredients).map(section => (
                       <tbody key={section.label} className="divide-y divide-slate-100">
                         <tr className="formula-category-row">
-                          <th scope="rowgroup" colSpan={9 + Number(compareMode)}>
+                          <th scope="rowgroup" colSpan={6 + Number(compareMode)}>
                             {section.label} <span>{section.formulas.length} {section.formulas.length === 1 ? 'formula' : 'formulas'}</span>
                           </th>
                         </tr>
@@ -2189,14 +2186,14 @@ export default function FormulationsPage() {
                         return (
                         <tr 
                           key={f.id}
-                          className={`hover:bg-emerald-50 transition-colors ${
+                          className={`group hover:bg-emerald-50 transition-colors ${
                             compareSelected.find(c => c.id === f.id)
                               ? 'bg-amber-50'
                               : ''
                           }`}
                         >
                           {compareMode && (
-                            <td className="px-4 py-3 text-center">
+                            <td className="px-2.5 py-2.5 text-center">
                               <input 
                                 type="checkbox" 
                                 checked={!!compareSelected.find(c => c.id === f.id)}
@@ -2205,76 +2202,79 @@ export default function FormulationsPage() {
                               />
                             </td>
                           )}
-                          <td className="px-4 py-3">
+                          <td className="px-3 py-2.5">
                             <button
                               onClick={() => compareMode ? toggleCompareSelect(f) : openDetail(f)}
-                              className="flex min-w-48 items-center gap-2 text-left hover:text-emerald-600 transition-colors"
+                              className="flex items-start gap-2 text-left hover:text-emerald-600 transition-colors w-full"
                             >
-                              <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0">
-                                <FlaskConical className="w-4 h-4 text-emerald-600" />
+                              <div className="hidden 2xl:flex w-7 h-7 rounded-lg bg-emerald-50 items-center justify-center flex-shrink-0 mt-0.5">
+                                <FlaskConical className="w-3.5 h-3.5 text-emerald-600" />
                               </div>
                               <div className="min-w-0">
-                                <span className="block font-medium text-slate-800 hover:underline">{f.name}</span>
-                                <span className="block font-mono text-[11px] text-slate-400">
-                                  Updated {formatFormulaTimestamp(f.updated_at || f.created_at)}
-                                </span>
+                                <span className="block font-semibold text-slate-800 hover:underline leading-snug">{f.name}</span>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                  <code className="text-[11px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-700 font-semibold">{f.code}</code>
+                                  <span className="font-mono text-[10px] text-slate-400">
+                                    {formatFormulaTimestamp(f.updated_at || f.created_at)}
+                                  </span>
+                                </div>
                               </div>
                             </button>
                           </td>
-                          <td className="px-4 py-3">
-                            <code className="text-xs bg-slate-100 px-2 py-1 rounded text-slate-700">{f.code}</code>
+                          <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <span
+                                className="inline-flex items-center justify-center min-w-[24px] px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-xs font-semibold"
+                                title={`${formulationIngredientCounts[f.id] || 0} ingredients`}
+                              >
+                                {formulationIngredientCounts[f.id] || 0}
+                              </span>
+                              <select
+                                value={f.id}
+                                onChange={e => {
+                                  const version = group.versions.find(item => item.id === e.target.value);
+                                  if (version) openDetail(version);
+                                }}
+                                className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-xs font-semibold text-slate-700"
+                                aria-label={`Version history for ${f.name}`}
+                              >
+                                {group.versions.map(version => (
+                                  <option key={version.id} value={version.id}>
+                                    v{version.version}{version.id === f.id ? ' •' : ''}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
                           </td>
-                          <td className="px-4 py-3 text-center">
-                            <span className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-semibold">
-                              {formulationIngredientCounts[f.id] || 0}
-                            </span>
+                          <td className="px-2.5 py-2.5 text-right whitespace-nowrap">
+                            <div className="leading-tight">
+                              <span className="block text-xs font-semibold text-slate-800 tabular-nums">{f.batch_size.toLocaleString()} {f.batch_unit}</span>
+                              <span className="block text-[11px] font-semibold text-teal-700 tabular-nums">${f.estimated_cost_per_unit.toFixed(2)}</span>
+                            </div>
                           </td>
-                          <td className="px-4 py-3 text-center">
-                            <select
-                              value={f.id}
-                              onChange={e => {
-                                const version = group.versions.find(item => item.id === e.target.value);
-                                if (version) openDetail(version);
-                              }}
-                              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
-                              aria-label={`Version history for ${f.name}`}
-                            >
-                              {group.versions.map(version => (
-                                <option key={version.id} value={version.id}>
-                                  v{version.version}{version.id === f.id ? ' · Current' : ''}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <span className="text-sm text-slate-700">{f.batch_size.toLocaleString()} {f.batch_unit}</span>
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <span className="text-sm font-semibold text-teal-700">${f.estimated_cost_per_unit.toFixed(2)}</span>
-                          </td>
-                          <td className="px-4 py-3 text-center">
+                          <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
                             {(() => {
                               const isActiveToday = f.status === 'active' && !!f.approved_by && (f as any).is_daily_active === true;
 
                               if (isActiveToday) {
                                 return (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 text-white rounded-full text-xs font-extrabold shadow-sm">
-                                    Active today
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-600 text-white rounded-full text-[11px] font-bold shadow-sm">
+                                    Active
                                   </span>
                                 );
                               }
                               return (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 text-slate-500 rounded-full text-[10px] font-bold">
-                                  Inactive today
+                                  Inactive
                                 </span>
                               );
                             })()}
                           </td>
-                          <td className="px-4 py-3 text-center">
+                          <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
                             <StatusBadge status={f.status} />
                           </td>
-                          <td className="px-4 py-3 text-center">
-                            <div className="flex items-center justify-center gap-1">
+                          <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               {canCreateFormula && (() => {
                                 const activeIds: string[] = JSON.parse(localStorage.getItem('daily_active_formulations') || '[]');
                                 const isActiveToday = f.status === 'active' && !!f.approved_by && (f as any).is_daily_active === true;
@@ -2300,7 +2300,7 @@ export default function FormulationsPage() {
                                           toast.error(`Could not deactivate formula: ${err.message || err}`);
                                         }
                                       }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-md transition-colors"
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-md transition-colors"
                                       title="Deactivate Formulation for Today"
                                     >
                                       Deactivate
@@ -2347,7 +2347,7 @@ export default function FormulationsPage() {
                                       }
                                     }}
                                     disabled={activatingFormulationId !== null}
-                                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-700 rounded-md transition-colors whitespace-nowrap disabled:cursor-wait disabled:opacity-70"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-700 rounded-md transition-colors whitespace-nowrap disabled:cursor-wait disabled:opacity-70"
                                     title="Activate Formulation for Today's Production"
                                   >
                                     {activatingFormulationId === f.id
@@ -2358,7 +2358,7 @@ export default function FormulationsPage() {
                               })()}
                               <button
                                 onClick={() => openDetail(f)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-emerald-600 hover:bg-emerald-50 rounded transition-colors"
+                                className="inline-flex items-center gap-0.5 px-2 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100 rounded-md transition-colors"
                               >
                                 <ChevronRight className="w-3.5 h-3.5" />
                                 View
@@ -2385,23 +2385,21 @@ export default function FormulationsPage() {
               </div>
               <div className="formula-table-card bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[1000px] text-sm [&_th]:whitespace-nowrap [&_td]:align-middle">
+                  <table className="w-full text-sm [&_th]:whitespace-nowrap [&_td]:align-middle">
                     <thead className="bg-amber-50 border-b border-amber-200">
                       <tr>
-                        {compareMode && <th className="px-4 py-3 text-left w-12"><input type="checkbox" className="rounded border-slate-300" disabled /></th>}
-                        <th className="px-4 py-3 text-left text-xs font-semibold text-amber-700 uppercase tracking-wider">Formula</th>
-                        <th className="px-4 py-3 text-left text-xs font-semibold text-amber-700 uppercase tracking-wider">Code</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-amber-700 uppercase tracking-wider">Version</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-amber-700 uppercase tracking-wider">Batch Size</th>
-                        <th className="px-4 py-3 text-right text-xs font-semibold text-amber-700 uppercase tracking-wider">Cost/Unit</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-amber-700 uppercase tracking-wider">Status</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-amber-700 uppercase tracking-wider">Action</th>
+                        {compareMode && <th className="px-2.5 py-2.5 text-left w-9"><input type="checkbox" className="rounded border-slate-300" disabled /></th>}
+                        <th className="px-3 py-2.5 text-left text-xs font-semibold text-amber-700">Formula &amp; Code</th>
+                        <th className="px-2.5 py-2.5 text-center text-xs font-semibold text-amber-700">Ver</th>
+                        <th className="px-2.5 py-2.5 text-right text-xs font-semibold text-amber-700">Batch &amp; Cost</th>
+                        <th className="px-2.5 py-2.5 text-center text-xs font-semibold text-amber-700">Status</th>
+                        <th className="px-3 py-2.5 text-right text-xs font-semibold text-amber-700">Action</th>
                       </tr>
                     </thead>
                     {groupByCategory(withoutIngredients).map(section => (
                       <tbody key={section.label} className="divide-y divide-slate-100">
                         <tr className="formula-category-row">
-                          <th scope="rowgroup" colSpan={7 + Number(compareMode)}>
+                          <th scope="rowgroup" colSpan={5 + Number(compareMode)}>
                             {section.label} <span>{section.formulas.length} {section.formulas.length === 1 ? 'formula' : 'formulas'}</span>
                           </th>
                         </tr>
@@ -2410,14 +2408,14 @@ export default function FormulationsPage() {
                         return (
                         <tr 
                           key={f.id}
-                          className={`hover:bg-amber-50 transition-colors ${
+                          className={`group hover:bg-amber-50 transition-colors ${
                             compareSelected.find(c => c.id === f.id)
                               ? 'bg-amber-100'
                               : ''
                           }`}
                         >
                           {compareMode && (
-                            <td className="px-4 py-3 text-center">
+                            <td className="px-2.5 py-2.5 text-center">
                               <input 
                                 type="checkbox" 
                                 checked={!!compareSelected.find(c => c.id === f.id)}
@@ -2426,55 +2424,55 @@ export default function FormulationsPage() {
                               />
                             </td>
                           )}
-                          <td className="px-4 py-3">
+                          <td className="px-3 py-2.5">
                             <button
                               onClick={() => compareMode ? toggleCompareSelect(f) : openDetail(f)}
-                              className="flex items-center gap-2 hover:text-amber-600 transition-colors"
+                              className="flex items-start gap-2 hover:text-amber-600 transition-colors w-full text-left"
                             >
-                              <div className="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center flex-shrink-0">
-                                <FlaskConical className="w-4 h-4 text-amber-600" />
+                              <div className="hidden 2xl:flex w-7 h-7 rounded-lg bg-amber-50 items-center justify-center flex-shrink-0 mt-0.5">
+                                <FlaskConical className="w-3.5 h-3.5 text-amber-600" />
                               </div>
-                              <div className="min-w-0 text-left">
-                                <span className="block font-medium text-slate-800 hover:underline">{f.name}</span>
-                                <span className="block font-mono text-[11px] text-slate-400">
-                                  Updated {formatFormulaTimestamp(f.updated_at || f.created_at)}
-                                </span>
+                              <div className="min-w-0">
+                                <span className="block font-semibold text-slate-800 hover:underline leading-snug">{f.name}</span>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                  <code className="text-[11px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-700 font-semibold">{f.code}</code>
+                                  <span className="font-mono text-[10px] text-slate-400">
+                                    {formatFormulaTimestamp(f.updated_at || f.created_at)}
+                                  </span>
+                                </div>
                               </div>
                             </button>
                           </td>
-                          <td className="px-4 py-3">
-                            <code className="text-xs bg-slate-100 px-2 py-1 rounded text-slate-700">{f.code}</code>
-                          </td>
-                          <td className="px-4 py-3 text-center">
+                          <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
                             <select
                               value={f.id}
                               onChange={e => {
                                 const version = group.versions.find(item => item.id === e.target.value);
                                 if (version) openDetail(version);
                               }}
-                              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
+                              className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-xs font-semibold text-slate-700"
                               aria-label={`Version history for ${f.name}`}
                             >
                               {group.versions.map(version => (
                                 <option key={version.id} value={version.id}>
-                                  v{version.version}{version.id === f.id ? ' · Current' : ''}
+                                  v{version.version}{version.id === f.id ? ' •' : ''}
                                 </option>
                               ))}
                             </select>
                           </td>
-                          <td className="px-4 py-3 text-center">
-                            <span className="text-sm text-slate-700">{f.batch_size.toLocaleString()} {f.batch_unit}</span>
+                          <td className="px-2.5 py-2.5 text-right whitespace-nowrap">
+                            <div className="leading-tight">
+                              <span className="block text-xs font-semibold text-slate-800 tabular-nums">{f.batch_size.toLocaleString()} {f.batch_unit}</span>
+                              <span className="block text-[11px] font-semibold text-teal-700 tabular-nums">${f.estimated_cost_per_unit.toFixed(2)}</span>
+                            </div>
                           </td>
-                          <td className="px-4 py-3 text-right">
-                            <span className="text-sm font-semibold text-teal-700">${f.estimated_cost_per_unit.toFixed(2)}</span>
-                          </td>
-                          <td className="px-4 py-3 text-center">
+                          <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
                             <StatusBadge status={f.status} />
                           </td>
-                          <td className="px-4 py-3 text-center">
+                          <td className="px-3 py-2.5 text-right whitespace-nowrap">
                             <button
                               onClick={() => openDetail(f)}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-amber-600 hover:bg-amber-50 rounded transition-colors"
+                              className="inline-flex items-center gap-0.5 px-2 py-1 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-md transition-colors"
                             >
                               <ChevronRight className="w-3.5 h-3.5" />
                               View
