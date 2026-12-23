@@ -34,6 +34,13 @@ BEGIN
   IF jsonb_typeof(p_bom) IS DISTINCT FROM 'array' OR jsonb_array_length(p_bom) = 0 THEN
     RAISE EXCEPTION 'A formula needs BOM lines';
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_bom) b
+    GROUP BY (b->>'raw_material_id')::uuid
+    HAVING count(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'Duplicate raw materials are not allowed in a formula or BOM';
+  END IF;
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_bom) b
     LEFT JOIN public.raw_materials m ON m.id = (b->>'raw_material_id')::uuid
     WHERE m.id IS NULL OR coalesce((b->>'quantity')::numeric, 0) <= 0

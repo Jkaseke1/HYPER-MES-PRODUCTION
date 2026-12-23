@@ -785,12 +785,34 @@ export default function FormulationsPage() {
     });
   }
 
+  const findDuplicateMaterialNames = (rows: Array<{ raw_material_id: string }>): string[] => {
+    const seen = new Set<string>();
+    const dupes = new Set<string>();
+    for (const row of rows) {
+      const id = String(row.raw_material_id || '').trim();
+      if (!id) continue;
+      if (seen.has(id)) {
+        const mat = materials.find((m) => m.id === id);
+        dupes.add(mat ? `${mat.name}${mat.code ? ` (${mat.code})` : ''}` : id);
+      } else {
+        seen.add(id);
+      }
+    }
+    return Array.from(dupes);
+  };
+
   async function handleSave() {
     setEditorError(null);
     const notifyEditorError = (msg: string) => {
       setEditorError(msg);
       toast.error(msg);
     };
+
+    const duplicateNames = findDuplicateMaterialNames(ings);
+    if (duplicateNames.length > 0) {
+      notifyEditorError(`Duplicate raw material not allowed: ${duplicateNames.join(', ')}. Combine or remove the duplicate row before saving.`);
+      return;
+    }
 
     if (ings.some(i => i.raw_material_id && i.unit !== 'kg')) {
       notifyEditorError('Formula mass ingredients must be entered in kg. Reopen the formula to convert imported units.');
@@ -1081,6 +1103,11 @@ export default function FormulationsPage() {
       if (!(referenceBatch > 0) || selected.batch_unit !== 'kg') {
         throw new Error('This formula needs a positive batch size in kg before its BOM can be edited.');
       }
+      const duplicateEditNames = findDuplicateMaterialNames(bomEditIngs);
+      if (duplicateEditNames.length > 0) {
+        toast.error(`Duplicate raw material not allowed: ${duplicateEditNames.join(', ')}. Combine or remove the duplicate row.`);
+        return;
+      }
       // Filter valid ingredients and auto-normalize percentages to exact 100%
       const normalized = normalizeFormulaBom(bomEditIngs.filter(i => i.raw_material_id), materials);
       const validIngs = [...normalized.mass, ...normalized.counted.map(line => ({ ...line, percentage: 0 }))];
@@ -1360,6 +1387,11 @@ export default function FormulationsPage() {
       return;
     }
     const entered = ings.filter(i => i.raw_material_id);
+    const duplicatePhase1Names = findDuplicateMaterialNames(entered);
+    if (duplicatePhase1Names.length > 0) {
+      notifyPhase1Error(`Duplicate raw material not allowed: ${duplicatePhase1Names.join(', ')}. Remove or combine the duplicate row before continuing.`);
+      return;
+    }
     const positiveEntered = entered.filter(i => Number.isFinite(i.quantity) && i.quantity > 0);
     const zeroRemovedCount = entered.length - positiveEntered.length;
 
@@ -2645,9 +2677,16 @@ export default function FormulationsPage() {
                               <select
                                 value={i.raw_material_id}
                                 onChange={e => {
-                                  const selected_mat = materials.find(m => m.id === e.target.value);
+                                  const nextMatId = e.target.value;
+                                  if (nextMatId && bomEditIngs.some((row, rowIdx) => rowIdx !== idx && row.raw_material_id === nextMatId)) {
+                                    const dupMat = materials.find(m => m.id === nextMatId);
+                                    const existingRowNum = bomEditIngs.findIndex((row, rowIdx) => rowIdx !== idx && row.raw_material_id === nextMatId) + 1;
+                                    toast.error(`${dupMat ? `${dupMat.name} (${dupMat.code})` : 'This material'} is already in this BOM on row ${existingRowNum}. Edit its existing quantity instead.`);
+                                    return;
+                                  }
+                                  const selected_mat = materials.find(m => m.id === nextMatId);
                                   const u = [...bomEditIngs];
-                                  u[idx] = { ...u[idx], raw_material_id: e.target.value, raw_materials: selected_mat as any };
+                                  u[idx] = { ...u[idx], raw_material_id: nextMatId, raw_materials: selected_mat as any };
                                   setBomEditIngs(u);
                                 }}
                                 className="w-full px-2 py-1 border border-teal-200 rounded text-xs focus:outline-none focus:border-teal-500 bg-teal-50/50 font-medium"
@@ -3305,6 +3344,15 @@ export default function FormulationsPage() {
                     <SearchableSelect
                       value={ing.raw_material_id}
                       onChange={(val) => {
+                        if (val && ings.some((row, rowIdx) => rowIdx !== idx && row.raw_material_id === val)) {
+                          const dupMat = materials.find((m) => m.id === val);
+                          const existingRowNum = ings.findIndex((row, rowIdx) => rowIdx !== idx && row.raw_material_id === val) + 1;
+                          const msg = `${dupMat ? `${dupMat.name} (${dupMat.code})` : 'This material'} is already in this formula on row ${existingRowNum}. Update its existing quantity instead.`;
+                          setEditorError(msg);
+                          toast.error(msg);
+                          return;
+                        }
+                        setEditorError(null);
                         const u = [...ings];
                         u[idx] = { ...u[idx], raw_material_id: val, unit: 'kg' };
                         setIngs(u);
