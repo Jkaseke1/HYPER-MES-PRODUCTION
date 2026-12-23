@@ -515,20 +515,30 @@ export default function FormulationsPage() {
     return [...sections.values()].sort((a, b) => b.latestTs - a.latestTs || a.label.localeCompare(b.label));
   }
 
-  // Deduplicated Master Formula list (one clean name without 50kg/25kg/5kg across all pack variants)
-  const uniqueMasterFormulas = Array.from(
-    allFormulaGroups.reduce((acc, group) => {
+  // Deduplicated Master Formula list (one clean name without 50kg/25kg/5kg across all pack variants
+  // AND includes any pre-BOM formulas saved in saved_master_formulas so they are always searchable)
+  const uniqueMasterFormulas = (() => {
+    const map = allFormulaGroups.reduce((acc, group) => {
       const cleanName = stripBagSizeFromFormulaName(group.current.name) || group.current.name;
       const key = cleanName.toLowerCase();
       const existing = acc.get(key);
       const existingIngs = existing ? (formulationIngredientCounts[existing.id] || 0) : -1;
       const currentIngs = formulationIngredientCounts[group.current.id] || 0;
       if (!existing || currentIngs > existingIngs) {
-        acc.set(key, { ...group.current, cleanName });
+        acc.set(key, { id: group.current.id, cleanName, vaultRecord: undefined as SavedMasterFormula | undefined });
       }
       return acc;
-    }, new Map<string, Formulation & { cleanName: string }>()).values(),
-  ).sort((a, b) => a.cleanName.localeCompare(b.cleanName));
+    }, new Map<string, { id: string; cleanName: string; vaultRecord?: SavedMasterFormula }>());
+
+    for (const sf of savedMasterFormulas) {
+      const cleanName = stripBagSizeFromFormulaName(sf.name) || sf.name;
+      const key = cleanName.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, { id: `vault:${sf.id}`, cleanName, vaultRecord: sf });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.cleanName.localeCompare(b.cleanName));
+  })();
 
   function toggleCompareSelect(f: Formulation) {
     setCompareSelected(prev => {
@@ -935,19 +945,11 @@ export default function FormulationsPage() {
     }
   }
 
-  async function handleSaveRecipeOnly() {
-    const cleanBaseName = stripBagSizeFromFormulaName(form.name) || form.name.trim();
-    if (!cleanBaseName) {
-      toast.error('Enter a Formula Name before saving.');
-      return;
-    }
-    const entered = ings.filter(i => i.raw_material_id);
-    if (!entered.length) {
-      toast.error('Add at least one ingredient before saving the formula.');
-      return;
-    }
-    const batchKg = Number(form.batch_size) || STANDARD_FORMULA_BATCH_KG;
-    const preparedIngs = recalculatePercentages(entered, batchKg);
+  async function persistMasterFormulaToVault(
+    cleanBaseName: string,
+    batchKg: number,
+    preparedIngs: IngRow[],
+  ): Promise<SavedMasterFormula | null> {
     const nowIso = new Date().toISOString();
     const recordPayload = {
       name: cleanBaseName,
@@ -963,14 +965,21 @@ export default function FormulationsPage() {
       updated_at: nowIso,
     };
 
+    const existingVaultMatch = activeSavedFormulaId
+      ? savedMasterFormulas.find((sf) => sf.id === activeSavedFormulaId)
+      : savedMasterFormulas.find(
+          (sf) => (stripBagSizeFromFormulaName(sf.name) || sf.name).toLowerCase() === cleanBaseName.toLowerCase(),
+        );
+    const targetVaultId = activeSavedFormulaId || existingVaultMatch?.id || null;
+
     setSavingRecipeOnly(true);
     try {
       let savedRow: SavedMasterFormula | null = null;
-      if (activeSavedFormulaId) {
+      if (targetVaultId) {
         const { data, error } = await supabase
           .from('saved_master_formulas')
           .update(recordPayload)
-          .eq('id', activeSavedFormulaId)
+          .eq('id', targetVaultId)
           .select('*')
           .single();
         if (error) throw error;
@@ -986,30 +995,26 @@ export default function FormulationsPage() {
         savedRow = data as SavedMasterFormula;
       }
       if (savedRow) {
+        setActiveSavedFormulaId(savedRow.id);
         await fetchSavedMasterFormulas();
       }
-      toast.success(`Saved "${cleanBaseName}" to Saved Formulas (ready for BOM anytime).`);
-      setActiveSavedFormulaId(null);
-      setEditOpen(false);
-      setRegisterView('saved');
+      return savedRow;
     } catch {
       // Fallback to localStorage if saved_master_formulas migration hasn't been applied in Supabase yet
       const fallbackRow: SavedMasterFormula = {
-        id: activeSavedFormulaId || (crypto.randomUUID ? crypto.randomUUID() : `sf-${Date.now()}`),
+        id: targetVaultId || (crypto.randomUUID ? crypto.randomUUID() : `sf-${Date.now()}`),
         ...recordPayload,
-        created_at: nowIso,
+        created_at: existingVaultMatch?.created_at || nowIso,
       };
+      setActiveSavedFormulaId(fallbackRow.id);
       setSavedMasterFormulas((prev) => {
-        const next = activeSavedFormulaId
-          ? prev.map((r) => (r.id === activeSavedFormulaId ? fallbackRow : r))
+        const next = targetVaultId
+          ? prev.map((r) => (r.id === targetVaultId ? fallbackRow : r))
           : [fallbackRow, ...prev];
         try { localStorage.setItem(LOCAL_SAVED_FORMULAS_KEY, JSON.stringify(next)); } catch {}
         return next;
       });
-      toast.success(`Saved "${cleanBaseName}" to Saved Formulas (ready for BOM anytime).`);
-      setActiveSavedFormulaId(null);
-      setEditOpen(false);
-      setRegisterView('saved');
+      return fallbackRow;
     } finally {
       setSavingRecipeOnly(false);
     }
@@ -1334,9 +1339,15 @@ export default function FormulationsPage() {
       setForm((prev) => ({ ...prev, name: cleanBaseName }));
     }
 
-    // For a new formula (!editId), Phase 1 never writes to the database — always advance to
-    // Phase 2 (BOM) where the user picks Pack Size (50kg / 25kg / 5kg), BOM Code, and Sage Code before saving.
+    // For a new formula (!editId), ALWAYS save the Phase 1 Master Formula first so it is
+    // immediately persisted & searchable in Saved Formulas even if the user closes Phase 2 (BOM).
     if (!editId) {
+      setFormulaSaveFeedback('saving');
+      await persistMasterFormulaToVault(cleanBaseName, formulaBatchSize, preparedIngs);
+      setFormulaSaveFeedback('saved');
+      toast.success(`Formula "${cleanBaseName}" saved — now configure Pack Size & BOM.`);
+      await new Promise((resolve) => window.setTimeout(resolve, 450));
+      setFormulaSaveFeedback('idle');
       setFormulaStage('bom');
       return;
     }
@@ -1406,7 +1417,7 @@ export default function FormulationsPage() {
     } catch (error: any) {
       setFormulaSaveFeedback('idle');
       console.error('Error saving formula on formula stage:', error);
-      alert(`Failed to save formula: ${error?.message || error}`);
+      notifyEditorError(error?.message || String(error) || 'Failed to save formula.');
     } finally {
       setSaving(false);
     }
@@ -2893,28 +2904,20 @@ export default function FormulationsPage() {
           <button onClick={() => setEditOpen(false)} className="formula-editor-secondary-action px-3 py-2 text-sm font-medium text-slate-600 rounded-md hover:bg-slate-100">Cancel</button>
           {formulaStage === 'bom' && <button type="button" onClick={() => setFormulaStage('formula')} className="formula-editor-secondary-action px-3 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-md">← Back to Phase 1 (Formula)</button>}
           {formulaStage === 'formula' ? (
-            <>
-              {!editId && (
-                <button
-                  type="button"
-                  onClick={() => void handleSaveRecipeOnly()}
-                  disabled={saving || savingRecipeOnly || !form.name.trim()}
-                  className="formula-editor-secondary-action inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold text-teal-800 bg-teal-50 border border-teal-300 rounded-md hover:bg-teal-100 disabled:opacity-50"
-                >
-                  {savingRecipeOnly && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {savingRecipeOnly ? 'Saving...' : 'Save Formula (Recipe Only)'}
-                </button>
-              )}
-              <button type="button" onClick={() => void continueToBom()} disabled={saving || savingRecipeOnly || !form.name.trim()} className="formula-editor-primary-action inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 disabled:opacity-50">
-                {formulaSaveFeedback === 'saving' && <Loader2 className="h-4 w-4 animate-spin" />}
-                {formulaSaveFeedback === 'saved' && <CheckCircle2 className="h-4 w-4" />}
-                {formulaSaveFeedback === 'saving'
-                  ? 'Saving Formula...'
-                  : formulaSaveFeedback === 'saved'
-                    ? 'Formula Saved!'
-                    : editId ? 'Save Formula & Continue to BOM →' : 'Continue to Phase 2: BOM & Pack Size →'}
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => void continueToBom()}
+              disabled={saving || savingRecipeOnly || !form.name.trim()}
+              className="formula-editor-primary-action inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 disabled:opacity-50"
+            >
+              {(formulaSaveFeedback === 'saving' || savingRecipeOnly) && <Loader2 className="h-4 w-4 animate-spin" />}
+              {formulaSaveFeedback === 'saved' && <CheckCircle2 className="h-4 w-4" />}
+              {formulaSaveFeedback === 'saving' || savingRecipeOnly
+                ? 'Saving Formula...'
+                : formulaSaveFeedback === 'saved'
+                  ? 'Formula Saved!'
+                  : 'Save Formula & Continue to BOM →'}
+            </button>
           ) : (
             <button onClick={handleSave} disabled={saving || !form.name.trim() || !form.code.trim()} className="formula-editor-primary-action px-4 py-2 text-sm font-semibold text-white bg-amber-600 rounded-md hover:bg-amber-700 disabled:opacity-50">{saving ? 'Saving BOM...' : 'Save Production BOM'}</button>
           )}
@@ -2973,8 +2976,8 @@ export default function FormulationsPage() {
             </p>
             <p className="formula-editor-stepper-subtitle">
               {formulaStage === 'formula'
-                ? 'Pick one unified formula name without bag size (e.g. Broiler Starter Crumbs). Code & Sage Code are set in Phase 2.'
-                : 'BOM inherits the Phase 1 recipe — differentiate 50kg / 25kg / 5kg variants by Pack Size, Code, and Sage Code.'}
+                ? 'Pick one unified formula name without bag size (e.g. Broiler Starter Crumbs). Clicking Save & Continue saves the formula first, then opens BOM.'
+                : '✓ Master Formula is already saved & searchable. Pick Pack Size (50kg / 25kg / 5kg), BOM Code & Sage Code — or close safely anytime.'}
             </p>
           </div>
           <div className="formula-editor-stepper-badges" aria-label="Formula workflow progress">
@@ -3019,7 +3022,12 @@ export default function FormulationsPage() {
                   setSourceFormulaSearch(value);
                   const selectedMaster = uniqueMasterFormulas.find(m => m.cleanName === value);
                   if (selectedMaster) {
-                    handleSourceFormulaChange(selectedMaster.id);
+                    if (selectedMaster.vaultRecord) {
+                      openSavedMasterFormula(selectedMaster.vaultRecord, 'formula');
+                      setSourceFormulaSearch(selectedMaster.cleanName);
+                    } else {
+                      handleSourceFormulaChange(selectedMaster.id);
+                    }
                   } else if (!value) {
                     handleSourceFormulaChange('');
                   }
