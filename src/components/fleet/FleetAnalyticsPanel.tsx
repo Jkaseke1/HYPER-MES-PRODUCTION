@@ -567,9 +567,18 @@ export default function FleetAnalyticsPanel({
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={truckCostRows.slice(0, 10)} margin={{ top: 8, right: 10, left: -12, bottom: 0 }}>
+                  <BarChart data={truckCostRows.slice(0, 10)} margin={{ top: 8, right: 10, left: -12, bottom: 16 }}>
                     <CartesianGrid stroke="#cbd5e1" strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="reg" tick={{ fontSize: 10, fill: '#475569' }} axisLine={false} tickLine={false} />
+                    <XAxis
+                      dataKey="reg"
+                      interval={0}
+                      angle={-18}
+                      textAnchor="end"
+                      height={42}
+                      tick={{ fontSize: 10, fill: '#475569', fontWeight: 600 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
                     <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(v) => `$${v}`} />
                     <Tooltip
                       formatter={(val: any, name: any) => [`$${Number(val).toLocaleString()}`, name]}

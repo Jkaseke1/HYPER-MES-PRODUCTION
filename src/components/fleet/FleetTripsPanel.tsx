@@ -42,6 +42,7 @@ export default function FleetTripsPanel({
   onNewAllocation,
   onCompleteTrip,
 }: Props) {
+  const [movementView, setMovementView] = useState<'allocations' | 'outbound' | 'inbound'>('allocations');
   const [tripStatusFilter, setTripStatusFilter] = useState<'all' | 'active' | 'returned'>('all');
   const [wbFilter, setWbFilter] = useState<'fleet' | 'all'>('all');
 
@@ -132,7 +133,49 @@ export default function FleetTripsPanel({
 
   return (
     <div className="space-y-4">
+      {/* Clean Movement Stream Switcher (no endless stacked tables) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300/85 bg-[#f8fbfe] px-4 py-2.5 shadow-xs">
+        <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#e6eef7] p-1 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setMovementView('allocations')}
+            className={`rounded-md px-3 py-1.5 transition ${
+              movementView === 'allocations' ? 'bg-[#0d1f35] text-teal-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            1. Fleet Trips ({allocations.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMovementView('outbound')}
+            className={`rounded-md px-3 py-1.5 transition ${
+              movementView === 'outbound' ? 'bg-[#0d1f35] text-teal-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            2. Outbound D-Notes ({liveDispatches.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMovementView('inbound')}
+            className={`rounded-md px-3 py-1.5 transition ${
+              movementView === 'inbound' ? 'bg-[#0d1f35] text-amber-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            3. Inbound Weighbridge ({liveWeighbridgeTickets.length})
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onNewAllocation}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-teal-700"
+        >
+          <Play className="h-3.5 w-3.5" /> Dispatch New Trip
+        </button>
+      </div>
+
       {/* 1. Fleet Trip Allocations */}
+      {movementView === 'allocations' && (
       <section className="overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-[0_10px_26px_-12px_rgba(10,25,43,0.22)]">
         <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-3 text-white">
           <div className="flex items-center gap-2.5">
@@ -302,8 +345,10 @@ export default function FleetTripsPanel({
           </table>
         </div>
       </section>
+      )}
 
       {/* 2. Live Outbound Dispatch Orders (Synced from Dispatch Hub) */}
+      {movementView === 'outbound' && (
       <section className="overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-[0_10px_26px_-12px_rgba(10,25,43,0.22)]">
         <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-2.5 text-white">
           <div className="flex items-center gap-2">
@@ -399,8 +444,10 @@ export default function FleetTripsPanel({
           </table>
         </div>
       </section>
+      )}
 
       {/* 3. Inbound Raw-Material Haulage (Synced from Weighbridge) */}
+      {movementView === 'inbound' && (
       <section className="overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-[0_10px_26px_-12px_rgba(10,25,43,0.22)]">
         <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0a192b] via-[#10243b] to-[#1a2e44] px-4 py-2.5 text-white border-b-2 border-amber-400/80">
           <div className="flex items-center gap-2">
@@ -518,6 +565,7 @@ export default function FleetTripsPanel({
           </table>
         </div>
       </section>
+      )}
     </div>
   );
 }

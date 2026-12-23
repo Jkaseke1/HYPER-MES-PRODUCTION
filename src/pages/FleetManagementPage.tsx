@@ -53,11 +53,13 @@ import {
   VehicleModal,
 } from '../components/fleet/FleetModals';
 
-type FleetTab = 'tower' | 'analytics' | 'trips' | 'fleet' | 'fuel' | 'workshop' | 'compliance';
+type FleetTab = 'tower' | 'trips' | 'fuel_workshop' | 'assets_compliance' | 'analytics';
 
 export default function FleetManagementPage() {
   const { profile } = useAuth();
   const [activeTab, setActiveTab] = useState<FleetTab>('tower');
+  const [fuelWorkshopView, setFuelWorkshopView] = useState<'fuel' | 'workshop'>('fuel');
+  const [assetsView, setAssetsView] = useState<'fleet' | 'compliance' | 'hired'>('fleet');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -204,7 +206,9 @@ export default function FleetManagementPage() {
       return l === 'expired' || l === 'warn' || i === 'expired' || i === 'warn';
     }).length;
     const availabilityPct = total > 0 ? Math.round(((available + onRoad) / total) * 100) : 0;
-    const totalFuelUsd = fuelLogs.reduce((s, f) => s + Number(f.total_cost_usd || 0), 0);
+    const fuelLogUsd = fuelLogs.reduce((s, f) => s + Number(f.total_cost_usd || 0), 0);
+    const allocFuelUsd = allocations.reduce((s, a) => s + Number(a.fuel_cost_usd || 0), 0);
+    const totalFuelUsd = fuelLogUsd > 0 ? fuelLogUsd : allocFuelUsd;
     const totalMaintUsd = maintenanceRecords.reduce((s, m) => s + Number(m.cost_usd || 0), 0);
     return {
       total,
@@ -580,30 +584,28 @@ export default function FleetManagementPage() {
   };
 
   const navTabs: Array<{ key: FleetTab; label: string; icon: any; badge?: number; alert?: boolean }> = [
-    { key: 'tower', label: 'Control Tower', icon: Gauge },
-    { key: 'analytics', label: 'Analytics', icon: BarChart3 },
+    { key: 'tower', label: '1. Fleet Overview', icon: Gauge },
     {
       key: 'trips',
-      label: 'Trips & Dispatch',
+      label: '2. Movements (In & Out)',
       icon: Navigation,
       badge: metrics.activeTrips + liveDispatches.length + liveWeighbridgeTickets.filter((w) => w.is_hyperfeeds_fleet).length,
     },
-    { key: 'fleet', label: 'Fleet & Drivers', icon: Truck, badge: metrics.total },
-    { key: 'fuel', label: 'Fuel & Cost', icon: Fuel },
     {
-      key: 'workshop',
-      label: 'Workshop',
+      key: 'fuel_workshop',
+      label: '3. Fuel & Workshop',
       icon: Wrench,
       badge: metrics.openService + metrics.openBreakdowns,
       alert: metrics.openBreakdowns > 0,
     },
     {
-      key: 'compliance',
-      label: 'Compliance',
+      key: 'assets_compliance',
+      label: '4. Assets & Compliance',
       icon: ShieldCheck,
-      badge: metrics.complianceWarnings || inboundTransporters.length,
+      badge: metrics.complianceWarnings || metrics.total,
       alert: metrics.complianceWarnings > 0,
     },
+    { key: 'analytics', label: '5. Analytics', icon: BarChart3 },
   ];
 
   const vehicleMap = useMemo(() => new Map(vehicles.map((v) => [v.id, v])), [vehicles]);
@@ -810,30 +812,19 @@ export default function FleetManagementPage() {
                   setBreakdownPreselect(v);
                   setShowBreakdownModal(true);
                 }}
-                onOpenFuelTab={() => setActiveTab('fuel')}
-                onOpenComplianceTab={() => setActiveTab('compliance')}
-              />
-            )}
-
-            {/* TAB 2: EXECUTIVE FLEET ANALYTICS */}
-            {activeTab === 'analytics' && (
-              <FleetAnalyticsPanel
-                vehicles={vehicles}
-                allocations={allocations}
-                maintenanceRecords={maintenanceRecords}
-                breakdowns={breakdowns}
-                liveDispatches={liveDispatches}
-                liveWeighbridgeTickets={liveWeighbridgeTickets}
-                fuelLogs={fuelLogs}
-                onExportExcel={exportFleetWorkbook}
-                onSelectVehicle={(id) => {
-                  setSelectedVehicleId(id);
-                  setActiveTab('tower');
+                onOpenFuelTab={() => {
+                  setFuelWorkshopView('fuel');
+                  setActiveTab('fuel_workshop');
                 }}
+                onOpenComplianceTab={() => {
+                  setAssetsView('compliance');
+                  setActiveTab('assets_compliance');
+                }}
+                onOpenAnalyticsTab={() => setActiveTab('analytics')}
               />
             )}
 
-            {/* TAB 3: TRIPS & DISPATCH */}
+            {/* TAB 2: MOVEMENTS (IN & OUT) */}
             {activeTab === 'trips' && (
               <FleetTripsPanel
                 allocations={allocations}
@@ -849,189 +840,43 @@ export default function FleetManagementPage() {
               />
             )}
 
-            {/* TAB 3: FLEET & DRIVERS */}
-            {activeTab === 'fleet' && (
+            {/* TAB 3: FUEL & WORKSHOP */}
+            {activeTab === 'fuel_workshop' && (
               <div className="space-y-4">
-                <section className="overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-3 text-white">
-                    <div>
-                      <h2 className="text-sm font-bold text-white">Hyperfeeds Vehicle Asset Register</h2>
-                      <p className="text-[11px] text-slate-300/85">Click Edit on any truck to update odometer, driver, ZINARA, or insurance dates</p>
-                    </div>
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-300/85 bg-[#f8fbfe] px-4 py-2.5 shadow-xs">
+                  <div className="inline-flex gap-1 rounded-lg bg-[#e6eef7] p-1 text-xs font-bold">
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingVehicle(null);
-                        setShowVehicleModal(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-teal-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-teal-300"
+                      onClick={() => setFuelWorkshopView('fuel')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
+                        fuelWorkshopView === 'fuel' ? 'bg-[#0d1f35] text-teal-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
-                      <Plus className="h-3.5 w-3.5" /> Register Vehicle
+                      <Fuel className="h-3.5 w-3.5" /> Diesel &amp; Fuel Control
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFuelWorkshopView('workshop')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
+                        fuelWorkshopView === 'workshop' ? 'bg-[#0d1f35] text-amber-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Wrench className="h-3.5 w-3.5" /> Workshop &amp; Breakdowns ({metrics.openService + metrics.openBreakdowns})
                     </button>
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-[#e6eef7] text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          <th className="px-4 py-2.5">Registration &amp; Model</th>
-                          <th className="px-4 py-2.5">Driver</th>
-                          <th className="px-4 py-2.5 text-right">Capacity</th>
-                          <th className="px-4 py-2.5 text-right">Odometer</th>
-                          <th className="px-4 py-2.5">ZINARA / License</th>
-                          <th className="px-4 py-2.5">Insurance</th>
-                          <th className="px-4 py-2.5">Status</th>
-                          <th className="px-4 py-2.5 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200/80">
-                        {vehicles
-                          .filter(
-                            (v) =>
-                              !search.trim() ||
-                              v.registration_number.toLowerCase().includes(search.toLowerCase()) ||
-                              v.make_model.toLowerCase().includes(search.toLowerCase()) ||
-                              (v.assigned_driver_name || '').toLowerCase().includes(search.toLowerCase())
-                          )
-                          .map((v) => {
-                            const lic = getExpiryMeta(v.license_expiry_date);
-                            const ins = getExpiryMeta(v.insurance_expiry_date);
-                            return (
-                              <tr key={v.id} className="odd:bg-[#f9fbfd] even:bg-[#eff5fb] hover:bg-teal-50/50">
-                                <td className="px-4 py-2.5">
-                                  <span className="font-mono font-extrabold text-slate-900">{v.registration_number}</span>
-                                  <span className="ml-1.5 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-600">
-                                    {v.ownership}
-                                  </span>
-                                  <span className="block text-[11px] text-slate-600">{v.make_model}</span>
-                                </td>
-                                <td className="px-4 py-2.5">
-                                  <span className="block font-semibold text-slate-800">{v.assigned_driver_name || 'Unassigned'}</span>
-                                  <span className="text-[10.5px] text-slate-500">{v.driver_phone || '—'}</span>
-                                </td>
-                                <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">{v.capacity_tons} t</td>
-                                <td className="px-4 py-2.5 text-right font-mono text-slate-800">
-                                  {Number(v.current_odometer_km || 0).toLocaleString()} km
-                                  {v.next_service_due_km ? (
-                                    <span className="block text-[10px] text-slate-500">
-                                      Svc @ {v.next_service_due_km.toLocaleString()}
-                                    </span>
-                                  ) : null}
-                                </td>
-                                <td className="px-4 py-2.5">
-                                  <span
-                                    className={`font-semibold ${
-                                      lic.tone === 'expired'
-                                        ? 'text-rose-700'
-                                        : lic.tone === 'warn'
-                                          ? 'text-amber-700'
-                                          : lic.tone === 'ok'
-                                            ? 'text-emerald-700'
-                                            : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {lic.label}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-2.5">
-                                  <span
-                                    className={`font-semibold ${
-                                      ins.tone === 'expired'
-                                        ? 'text-rose-700'
-                                        : ins.tone === 'warn'
-                                          ? 'text-amber-700'
-                                          : ins.tone === 'ok'
-                                            ? 'text-emerald-700'
-                                            : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {ins.label}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-2.5">
-                                  <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700">
-                                    {v.status.replace('_', ' ')}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-2.5 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingVehicle(v);
-                                      setShowVehicleModal(true);
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                                  >
-                                    <Edit2 className="h-3 w-3" /> Edit
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
+                </div>
 
-                {/* Driver Performance Scorecard */}
-                <section className="overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-sm">
-                  <div className="flex items-center justify-between bg-[#e6eef7] border-b border-slate-200 px-4 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <User className="h-4 w-4 text-teal-800" />
-                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                        Driver Operations Scorecard
-                      </h3>
-                    </div>
-                    <span className="font-mono text-[11px] font-bold text-slate-500">{driverScorecard.length} drivers</span>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          <th className="px-4 py-2">Driver</th>
-                          <th className="px-4 py-2">Primary Truck</th>
-                          <th className="px-4 py-2">Phone</th>
-                          <th className="px-4 py-2 text-right">Trips</th>
-                          <th className="px-4 py-2 text-right">Tonnes Hauled</th>
-                          <th className="px-4 py-2 text-right">Avg Fuel Efficiency</th>
-                          <th className="px-4 py-2 text-right">Breakdowns</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200/70">
-                        {driverScorecard.map((d) => (
-                          <tr key={d.driver} className="odd:bg-white even:bg-[#f2f6fb]">
-                            <td className="px-4 py-2 font-bold text-slate-900">{d.driver}</td>
-                            <td className="px-4 py-2 font-mono font-semibold text-teal-800">{d.truck}</td>
-                            <td className="px-4 py-2 text-slate-600">{d.phone}</td>
-                            <td className="px-4 py-2 text-right font-mono font-bold">{d.trips}</td>
-                            <td className="px-4 py-2 text-right font-mono font-bold text-slate-900">{d.tonnes.toFixed(1)} t</td>
-                            <td className="px-4 py-2 text-right font-mono text-slate-700">
-                              {d.km > 0 && d.litres > 0 ? `${(d.km / d.litres).toFixed(2)} km/L` : '—'}
-                            </td>
-                            <td className="px-4 py-2 text-right font-mono font-bold">
-                              <span className={d.breakdowns > 0 ? 'text-rose-700' : 'text-emerald-700'}>{d.breakdowns}</span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              </div>
-            )}
+                {fuelWorkshopView === 'fuel' && (
+                  <HyperfeedsFleetIntelligence
+                    mode="fuel"
+                    vehicles={vehicles}
+                    maintenanceRecords={maintenanceRecords}
+                    liveDispatches={liveDispatches}
+                    userId={profile?.id}
+                  />
+                )}
 
-            {/* TAB 4: FUEL & COST */}
-            {activeTab === 'fuel' && (
-              <HyperfeedsFleetIntelligence
-                mode="fuel"
-                vehicles={vehicles}
-                maintenanceRecords={maintenanceRecords}
-                liveDispatches={liveDispatches}
-                userId={profile?.id}
-              />
-            )}
-
-            {/* TAB 5: WORKSHOP & BREAKDOWNS */}
-            {activeTab === 'workshop' && (
+                {fuelWorkshopView === 'workshop' && (
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
                 {/* Service & Repairs */}
                 <section className="overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-sm xl:col-span-7">
@@ -1193,20 +1038,202 @@ export default function FleetManagementPage() {
                   </div>
                 </section>
               </div>
+                )}
+              </div>
             )}
 
-            {/* TAB 6: COMPLIANCE, PRE-TRIP & HIRED TRANSPORTERS */}
-            {activeTab === 'compliance' && (
+            {/* TAB 4: ASSETS, COMPLIANCE & HIRED CARRIERS */}
+            {activeTab === 'assets_compliance' && (
               <div className="space-y-4">
-                <HyperfeedsFleetIntelligence
-                  mode="compliance"
-                  vehicles={vehicles}
-                  maintenanceRecords={maintenanceRecords}
-                  liveDispatches={liveDispatches}
-                  userId={profile?.id}
-                />
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300/85 bg-[#f8fbfe] px-4 py-2.5 shadow-xs">
+                  <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#e6eef7] p-1 text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setAssetsView('fleet')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
+                        assetsView === 'fleet' ? 'bg-[#0d1f35] text-teal-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Truck className="h-3.5 w-3.5" /> Trucks &amp; Drivers ({vehicles.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssetsView('compliance')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
+                        assetsView === 'compliance' ? 'bg-[#0d1f35] text-teal-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" /> ZINARA &amp; Pre-Trip
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssetsView('hired')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
+                        assetsView === 'hired' ? 'bg-[#0d1f35] text-teal-300 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Building2 className="h-3.5 w-3.5" /> Hired Carriers ({inboundTransporters.length})
+                    </button>
+                  </div>
+                </div>
 
-                {/* Approved Hired Transporters Directory */}
+                {assetsView === 'fleet' && (
+                  <div className="space-y-4">
+                    <section className="overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-3 text-white">
+                        <div>
+                          <h2 className="text-sm font-bold text-white">Hyperfeeds Vehicle Asset Register</h2>
+                          <p className="text-[11px] text-slate-300/85">Click Edit on any truck to update odometer, driver, ZINARA, or insurance dates</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingVehicle(null);
+                            setShowVehicleModal(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-teal-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-teal-300"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Register Vehicle
+                        </button>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 bg-[#e6eef7] text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              <th className="px-4 py-2.5">Registration &amp; Model</th>
+                              <th className="px-4 py-2.5">Driver</th>
+                              <th className="px-4 py-2.5 text-right">Capacity</th>
+                              <th className="px-4 py-2.5 text-right">Odometer</th>
+                              <th className="px-4 py-2.5">ZINARA / License</th>
+                              <th className="px-4 py-2.5">Insurance</th>
+                              <th className="px-4 py-2.5">Status</th>
+                              <th className="px-4 py-2.5 text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200/80">
+                            {vehicles
+                              .filter(
+                                (v) =>
+                                  !search.trim() ||
+                                  v.registration_number.toLowerCase().includes(search.toLowerCase()) ||
+                                  v.make_model.toLowerCase().includes(search.toLowerCase()) ||
+                                  (v.assigned_driver_name || '').toLowerCase().includes(search.toLowerCase())
+                              )
+                              .map((v) => {
+                                const lic = getExpiryMeta(v.license_expiry_date);
+                                const ins = getExpiryMeta(v.insurance_expiry_date);
+                                return (
+                                  <tr key={v.id} className="odd:bg-[#f9fbfd] even:bg-[#eff5fb] hover:bg-teal-50/50">
+                                    <td className="px-4 py-2.5">
+                                      <span className="font-mono font-extrabold text-slate-900">{v.registration_number}</span>
+                                      <span className="ml-1.5 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                                        {v.ownership}
+                                      </span>
+                                      <span className="block text-[11px] text-slate-600">{v.make_model}</span>
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      <span className="block font-semibold text-slate-800">{v.assigned_driver_name || 'Unassigned'}</span>
+                                      <span className="text-[10.5px] text-slate-500">{v.driver_phone || '—'}</span>
+                                    </td>
+                                    <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">{v.capacity_tons} t</td>
+                                    <td className="px-4 py-2.5 text-right font-mono text-slate-800">
+                                      {Number(v.current_odometer_km || 0) > 0 ? `${Number(v.current_odometer_km).toLocaleString()} km` : '—'}
+                                      {v.next_service_due_km ? (
+                                        <span className="block text-[10px] text-slate-500">Svc @ {v.next_service_due_km.toLocaleString()}</span>
+                                      ) : null}
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      <span className={`font-semibold ${lic.tone === 'expired' ? 'text-rose-700' : lic.tone === 'warn' ? 'text-amber-700' : lic.tone === 'ok' ? 'text-emerald-700' : 'text-slate-400'}`}>
+                                        {lic.label}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      <span className={`font-semibold ${ins.tone === 'expired' ? 'text-rose-700' : ins.tone === 'warn' ? 'text-amber-700' : ins.tone === 'ok' ? 'text-emerald-700' : 'text-slate-400'}`}>
+                                        {ins.label}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700">
+                                        {v.status.replace('_', ' ')}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-2.5 text-right">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingVehicle(v);
+                                          setShowVehicleModal(true);
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                                      >
+                                        <Edit2 className="h-3 w-3" /> Edit
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+
+                    <section className="overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-sm">
+                      <div className="flex items-center justify-between border-b border-slate-200 bg-[#e6eef7] px-4 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <User className="h-4 w-4 text-teal-800" />
+                          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                            Driver Operations Scorecard
+                          </h3>
+                        </div>
+                        <span className="font-mono text-[11px] font-bold text-slate-500">{driverScorecard.length} drivers</span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              <th className="px-4 py-2">Driver</th>
+                              <th className="px-4 py-2">Primary Truck</th>
+                              <th className="px-4 py-2">Phone</th>
+                              <th className="px-4 py-2 text-right">Trips</th>
+                              <th className="px-4 py-2 text-right">Tonnes Hauled</th>
+                              <th className="px-4 py-2 text-right">Avg Fuel Efficiency</th>
+                              <th className="px-4 py-2 text-right">Breakdowns</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200/70">
+                            {driverScorecard.map((d) => (
+                              <tr key={d.driver} className="odd:bg-white even:bg-[#f2f6fb]">
+                                <td className="px-4 py-2 font-bold text-slate-900">{d.driver}</td>
+                                <td className="px-4 py-2 font-mono font-semibold text-teal-800">{d.truck}</td>
+                                <td className="px-4 py-2 text-slate-600">{d.phone}</td>
+                                <td className="px-4 py-2 text-right font-mono font-bold">{d.trips}</td>
+                                <td className="px-4 py-2 text-right font-mono font-bold text-slate-900">{d.tonnes.toFixed(1)} t</td>
+                                <td className="px-4 py-2 text-right font-mono text-slate-700">
+                                  {d.km > 0 && d.litres > 0 ? `${(d.km / d.litres).toFixed(2)} km/L` : '—'}
+                                </td>
+                                <td className="px-4 py-2 text-right font-mono font-bold">
+                                  <span className={d.breakdowns > 0 ? 'text-rose-700' : 'text-emerald-700'}>{d.breakdowns}</span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  </div>
+                )}
+
+                {assetsView === 'compliance' && (
+                  <HyperfeedsFleetIntelligence
+                    mode="compliance"
+                    vehicles={vehicles}
+                    maintenanceRecords={maintenanceRecords}
+                    liveDispatches={liveDispatches}
+                    userId={profile?.id}
+                  />
+                )}
+
+                {assetsView === 'hired' && (
                 <section className="overflow-hidden rounded-xl border border-slate-300/85 bg-[#f7fafd] shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-3 text-white">
                     <div className="flex items-center gap-2">
@@ -1256,7 +1283,26 @@ export default function FleetManagementPage() {
                     </table>
                   </div>
                 </section>
+                )}
               </div>
+            )}
+
+            {/* TAB 5: EXECUTIVE FLEET ANALYTICS */}
+            {activeTab === 'analytics' && (
+              <FleetAnalyticsPanel
+                vehicles={vehicles}
+                allocations={allocations}
+                maintenanceRecords={maintenanceRecords}
+                breakdowns={breakdowns}
+                liveDispatches={liveDispatches}
+                liveWeighbridgeTickets={liveWeighbridgeTickets}
+                fuelLogs={fuelLogs}
+                onExportExcel={exportFleetWorkbook}
+                onSelectVehicle={(id) => {
+                  setSelectedVehicleId(id);
+                  setActiveTab('tower');
+                }}
+              />
             )}
           </>
         )}
