@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Search, Eye, Play, Check, Package, CheckCircle2, Clock, RefreshCw, Layers, AlertCircle, AlertTriangle, ArrowRight, X, Factory, FileText, CalendarDays, ClipboardList, Activity, Radio, SquarePen, Trash2, Minimize2, Maximize2, Truck } from 'lucide-react';
+import { Plus, Search, Eye, Play, Check, Package, CheckCircle2, Clock, RefreshCw, Layers, AlertCircle, AlertTriangle, ArrowRight, ArrowRightLeft, X, Factory, FileText, CalendarDays, ClipboardList, Activity, Radio, SquarePen, Trash2, Minimize2, Maximize2, Truck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
@@ -228,6 +228,12 @@ export default function ProductionOrdersPage() {
     onConfirm: null,
   });
   const [confirmingAction, setConfirmingAction] = useState(false);
+  const [replacingMaterial, setReplacingMaterial] = useState<any | null>(null);
+  const [replacementCatalog, setReplacementCatalog] = useState<any[]>([]);
+  const [loadingReplacementCatalog, setLoadingReplacementCatalog] = useState(false);
+  const [replacementMaterialId, setReplacementMaterialId] = useState('');
+  const [alsoUpdateBomOnReplace, setAlsoUpdateBomOnReplace] = useState(true);
+  const [replacingSaving, setReplacingSaving] = useState(false);
   const [sageIssueStatus, setSageIssueStatus] = useState<SageIssueStatus | null>(null);
   const [retryingSageIssue, setRetryingSageIssue] = useState(false);
   const [sageCompletionStatus, setSageCompletionStatus] = useState<SageIssueStatus | null>(null);
@@ -1909,7 +1915,120 @@ export default function ProductionOrdersPage() {
     return { lines, total, currency, syncedAt, complete };
   };
 
-  const canValidateBom = ['admin', 'finance', 'accountant'].includes((profile?.role || '').toLowerCase());
+  const canValidateBom = ['admin', 'administrator', 'md', 'managing_director', 'finance', 'finance_manager', 'accountant'].includes((profile?.role || '').toLowerCase());
+
+  const openReplaceMaterialModal = async (material: any) => {
+    if (!canValidateBom || !selected || material.issued) return;
+    setReplacingMaterial(material);
+    setReplacementMaterialId('');
+    setAlsoUpdateBomOnReplace(true);
+    setLoadingReplacementCatalog(true);
+    try {
+      const { data, error } = await supabase
+        .from('raw_materials')
+        .select('id, name, code, sage_code, unit, category, current_stock, cost_per_unit')
+        .eq('is_active', true)
+        .order('name');
+      if (error) throw error;
+      setReplacementCatalog(data || []);
+    } catch (err: any) {
+      toast.error(`Failed to load raw materials: ${err?.message || err}`);
+      setReplacingMaterial(null);
+    } finally {
+      setLoadingReplacementCatalog(false);
+    }
+  };
+
+  const confirmReplaceMaterial = async () => {
+    if (!selected || !replacingMaterial || !replacementMaterialId) return;
+    const oldMatId = replacingMaterial.raw_material_id;
+    if (replacementMaterialId === oldMatId) {
+      toast.error('Select a different raw material to replace with.');
+      return;
+    }
+    const alreadyOnOrder = detailMaterials.some(
+      (m) => m.id !== replacingMaterial.id && m.raw_material_id === replacementMaterialId
+    );
+    if (alreadyOnOrder) {
+      toast.error('That material is already listed on this production order.');
+      return;
+    }
+    const targetMat = replacementCatalog.find((m) => m.id === replacementMaterialId);
+    if (!targetMat) {
+      toast.error('Selected replacement material not found.');
+      return;
+    }
+
+    setReplacingSaving(true);
+    try {
+      const newUnitCost = Number(targetMat.cost_per_unit || 0);
+      const plannedQty = Number(replacingMaterial.planned_qty || 0);
+      const { error: updateErr } = await supabase
+        .from('production_order_materials')
+        .update({
+          raw_material_id: replacementMaterialId,
+          unit_cost: newUnitCost,
+          total_cost: plannedQty * newUnitCost,
+        })
+        .eq('id', replacingMaterial.id)
+        .eq('issued', false);
+      if (updateErr) throw updateErr;
+
+      let bomUpdatedNote = '';
+      if (alsoUpdateBomOnReplace && selected.formulation_id) {
+        const { data: existingBomTarget } = await supabase
+          .from('formulation_ingredients')
+          .select('id')
+          .eq('formulation_id', selected.formulation_id)
+          .eq('raw_material_id', replacementMaterialId)
+          .limit(1);
+
+        if (!existingBomTarget || existingBomTarget.length === 0) {
+          await supabase
+            .from('formulation_ingredients')
+            .update({ raw_material_id: replacementMaterialId })
+            .eq('formulation_id', selected.formulation_id)
+            .eq('raw_material_id', oldMatId);
+
+          const { data: specRow } = await supabase
+            .from('formula_specs')
+            .select('id')
+            .eq('formulation_id', selected.formulation_id)
+            .maybeSingle();
+          if (specRow?.id) {
+            await supabase
+              .from('formula_spec_lines')
+              .update({ raw_material_id: replacementMaterialId })
+              .eq('formula_spec_id', specRow.id)
+              .eq('raw_material_id', oldMatId);
+          }
+          bomUpdatedNote = ' (BOM updated too)';
+        }
+      }
+
+      const oldLabel = `${replacingMaterial.raw_materials?.name || 'Old material'} (${replacingMaterial.raw_materials?.code || ''})`;
+      const newLabel = `${targetMat.name} (${targetMat.code || ''})`;
+      await supabase.rpc('log_approval_action', {
+        p_entity_type: 'production_order',
+        p_entity_id: selected.id,
+        p_action: 'material_replaced',
+        p_previous_status: selected.status,
+        p_new_status: selected.status,
+        p_approved_by: profile?.id || null,
+        p_comments: `Replaced ${oldLabel} with ${newLabel} (${plannedQty} ${replacingMaterial.unit})${bomUpdatedNote}.`,
+      });
+
+      toast.success(`Replaced ${replacingMaterial.raw_materials?.name || 'material'} with ${newLabel}${bomUpdatedNote}.`);
+      setReplacingMaterial(null);
+      setReplacementMaterialId('');
+      await openDetail(selected);
+    } catch (err: any) {
+      console.error('Replace material error:', err);
+      toast.error(`Failed to replace material: ${err?.message || err}`);
+    } finally {
+      setReplacingSaving(false);
+    }
+  };
 
   const requestFinanceReview = () => {
     if (!selected || selected.status !== 'pending') return;
@@ -4632,24 +4751,37 @@ export default function ProductionOrdersPage() {
                                 )}
                               </td>
                               <td className="px-3 py-3 text-center">
-                                {!material.issued && selected.status === 'pending_finance' && canValidateBom && (
+                                {!material.issued && (selected.status === 'pending_finance' || selected.status === 'pending') && canValidateBom && (
                                   <div className="flex flex-col items-center gap-1">
-                                    {isOutOfStock && (
+                                    {selected.status === 'pending_finance' && isOutOfStock && (
                                       <span className="text-[10px] text-red-600 font-bold flex items-center gap-0.5">
                                         <AlertTriangle className="w-3 h-3" /> Out of stock
                                       </span>
                                     )}
-                                    <button
-                                      onClick={() => issueIndividualIngredient(material)}
-                                      disabled={saving || isOutOfStock}
-                                      className={`inline-flex items-center gap-1 px-3 py-1 text-xs font-bold rounded-lg transition-all ${
-                                        isOutOfStock
-                                          ? 'bg-red-100 text-red-700 cursor-not-allowed opacity-50'
-                                          : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm'
-                                      }`}
-                                    >
-                                      <Check className="w-3 h-3" /> Issue
-                                    </button>
+                                    <div className="flex items-center justify-center gap-1.5">
+                                      {selected.status === 'pending_finance' && (
+                                        <button
+                                          onClick={() => issueIndividualIngredient(material)}
+                                          disabled={saving || isOutOfStock}
+                                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-lg transition-all ${
+                                            isOutOfStock
+                                              ? 'bg-red-100 text-red-700 cursor-not-allowed opacity-50'
+                                              : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm'
+                                          }`}
+                                        >
+                                          <Check className="w-3 h-3" /> Issue
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => openReplaceMaterialModal(material)}
+                                        disabled={saving}
+                                        title="Admin / Finance: swap this material before issuing stock"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 transition-colors"
+                                      >
+                                        <ArrowRightLeft className="w-3 h-3" /> Replace
+                                      </button>
+                                    </div>
                                   </div>
                                 )}
                               </td>
@@ -5709,6 +5841,111 @@ export default function ProductionOrdersPage() {
           </button>
         </div>
       )}
+
+      {/* Admin / Finance Replace Material Dialog */}
+      <Dialog
+        open={!!replacingMaterial}
+        onOpenChange={(open) => {
+          if (!open && !replacingSaving) {
+            setReplacingMaterial(null);
+            setReplacementMaterialId('');
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg p-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+          <div className="bg-gradient-to-r from-[#0a1829] via-[#0d2238] to-[#0b3542] px-5 py-4 text-white">
+            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+              Admin &amp; Finance Material Swap
+            </div>
+            <h3 className="mt-1 text-base font-extrabold">Replace Raw Material on {selected?.batch_number}</h3>
+            <p className="text-xs text-slate-300 mt-0.5">
+              Swap an incorrect or deleted material before stock is issued to Sage. Quantity ({replacingMaterial?.planned_qty?.toLocaleString?.() || 0} {replacingMaterial?.unit || 'kg'}) stays unchanged.
+            </p>
+          </div>
+          <div className="p-5 space-y-4">
+            <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-rose-700">Current Material (Replacing)</div>
+              <div className="mt-0.5 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-sm font-bold text-slate-900">{replacingMaterial?.raw_materials?.name || 'Unknown'}</span>
+                  <span className="ml-2 rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-rose-700 border border-rose-200">
+                    {replacingMaterial?.raw_materials?.code}
+                  </span>
+                </div>
+                <span className="font-mono text-xs font-bold text-slate-700">
+                  {Number(replacingMaterial?.planned_qty || 0).toLocaleString()} {replacingMaterial?.unit || 'kg'}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Replacement Material (Active Sage Stock) *</label>
+              {loadingReplacementCatalog ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+                  Loading active raw materials...
+                </div>
+              ) : (
+                <SearchableSelect
+                  value={replacementMaterialId}
+                  onChange={setReplacementMaterialId}
+                  title="Active Raw Materials Catalogue"
+                  placeholder="Search replacement material (e.g. Broiler Finisher Premix / BFP0001)..."
+                  searchPlaceholder="Type material name or Sage code..."
+                  options={replacementCatalog
+                    .filter((m) => !detailMaterials.some((dm) => dm.raw_material_id === m.id))
+                    .map((m) => ({
+                      value: m.id,
+                      code: m.code || m.sage_code || '',
+                      label: m.name,
+                      sublabel: `Stock: ${Number(m.current_stock || 0).toLocaleString()} ${m.unit || 'kg'} · Cost: $${Number(m.cost_per_unit || 0).toFixed(4)}`,
+                      unit: m.unit || 'kg',
+                      group: m.category || 'Raw Materials',
+                      keywords: `${m.code || ''} ${m.sage_code || ''} ${m.name || ''}`,
+                    }))}
+                />
+              )}
+            </div>
+
+            {selected?.formulation_id && (
+              <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alsoUpdateBomOnReplace}
+                  onChange={(e) => setAlsoUpdateBomOnReplace(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                />
+                <span className="text-xs text-slate-700 leading-relaxed">
+                  <strong className="text-slate-900">Also update this formula&apos;s BOM ({(selected as any)?.formulations?.code || 'BOM'})</strong> so future production orders automatically use the new material instead of {replacingMaterial?.raw_materials?.code}.
+                </span>
+              </label>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setReplacingMaterial(null);
+                  setReplacementMaterialId('');
+                }}
+                disabled={replacingSaving}
+                className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmReplaceMaterial}
+                disabled={replacingSaving || !replacementMaterialId}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold text-white bg-teal-600 hover:bg-teal-700 rounded-xl shadow-sm transition-colors disabled:opacity-50"
+              >
+                {replacingSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ArrowRightLeft className="w-3.5 h-3.5" />}
+                {replacingSaving ? 'Replacing...' : 'Confirm Replacement'}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {minimizedModal === 'create' && showCreate && (
         <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-2xl border border-slate-700 bg-gradient-to-r from-[#0a1829] via-[#0d2137] to-[#0b2336] px-4 py-3 text-white shadow-2xl shadow-slate-950/40">
