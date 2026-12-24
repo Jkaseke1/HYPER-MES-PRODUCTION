@@ -67,13 +67,11 @@ BEGIN
       );
   END IF;
 
-  -- Deactivate all deleted Sage MAXIPACK items so nobody can select them again
+  -- Deactivate only deleted Sage Broiler MAXIPACK items (keep Beef Maxi Pack BMP00001 active)
   UPDATE public.raw_materials
   SET is_active = false
-  WHERE name ILIKE '%MAXIPACK%'
-     OR name ILIKE '%MAXI PACK%'
-     OR upper(trim(code)) LIKE '%MAX'
-     OR upper(trim(coalesce(sage_code, ''))) LIKE '%MAX';
+  WHERE upper(trim(code)) = 'BFPMAX'
+     OR (name ILIKE '%BROILER%' AND (name ILIKE '%MAXIPACK%' OR name ILIKE '%MAXI PACK%'));
 END $$;
 
 COMMIT;
