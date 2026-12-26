@@ -83,9 +83,9 @@ const navGroups: NavGroup[] = [
       { to: '/production-orders', icon: Factory, label: 'Production Orders' },
       { to: '/reports/bulk-rm-position', icon: Factory, label: 'RM & Manufacturing' },
       { to: '/production-control', icon: ClipboardCheck, label: 'Production Control Centre' },
-      { to: '/production-warehouse', icon: ArrowRightLeft, label: 'Incoming Materials' },
+      { to: '/incoming-materials', icon: ArrowRightLeft, label: 'Incoming Materials' },
       { to: '/macropack', icon: Beaker, label: 'Macropack Manufacturing' },
-      { to: '/production-warehouse', icon: Boxes, label: 'Production Warehouse' },
+      { to: '/production-warehouse', icon: Boxes, label: 'Production Warehouse (PD)' },
       { to: '/finished-goods', icon: Boxes, label: 'Finished Goods' },
       // Reporting
       { to: '/production-efficiency', icon: Gauge, label: 'Efficiency Dashboard' },

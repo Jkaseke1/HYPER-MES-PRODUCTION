@@ -35,7 +35,7 @@ const CANDIDATE_TABS: NavItem[] = [
     to: '/finished-goods',
     label: 'FG / DEB',
     icon: Package,
-    matchPrefixes: ['/finished-goods', '/production-warehouse'],
+    matchPrefixes: ['/finished-goods', '/production-warehouse', '/incoming-materials'],
   },
   {
     to: '/warehouse',

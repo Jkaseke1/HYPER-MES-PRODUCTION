@@ -27,7 +27,7 @@ const modules: DashboardModule[] = [
   { path: '/material-transfer', label: 'Material transfers', table: 'material_transfers', pending: ['pending', 'approved', 'in_transit'] },
   { path: '/formulations', label: 'Formulas', table: 'formulations', pending: ['draft'] },
   { path: '/production-orders', label: 'Production orders', table: 'production_orders', pending: ['pending', 'materials_issued', 'in_progress'] },
-  { path: '/production-warehouse', label: 'Incoming production transfers', table: 'material_transfers', statuses: ['in_buffer', 'received'], pending: ['in_buffer'] },
+  { path: '/incoming-materials', label: 'Incoming production transfers', table: 'material_transfers', statuses: ['in_buffer', 'received'], pending: ['in_buffer'] },
   { path: '/dispatch', label: 'Dispatch orders', table: 'dispatch_orders', pending: ['pending', 'loading'] },
   { path: '/maintenance-procurement', label: 'Maintenance requests', table: 'maintenance_procurement_requests', pending: ['submitted', 'quoting', 'pending_approval'] },
   { path: '/maintenance-work-orders', label: 'Maintenance work orders', table: 'maintenance_work_orders' },

@@ -12,6 +12,7 @@ import {
   normalizeMaterialCode,
 } from '../lib/productionWarehouseFilter';
 import SageTransferHistory from '../components/SageTransferHistory';
+import ProductionWarehouseERP from '../components/warehouse/ProductionWarehouseERP';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { bagSizeKg, bagsFromKg } from '../lib/bagUnits';
@@ -35,6 +36,8 @@ interface AggregatedMaterial {
   name: string;
   code: string;
   sage_code?: string | null;
+  category?: string | null;
+  cost_per_unit?: number;
   unit: string;
   mes_ledger_quantity: number;
   sage_pd_quantity: number | null;
@@ -45,7 +48,7 @@ interface AggregatedMaterial {
   production_reorder_level: number;
 }
 
-interface ProductionMaterialSetting { id: string; name: string; code: string; sage_code?: string | null; category?: string | null; unit: string; reorder_level: number; production_reorder_level?: number; }
+interface ProductionMaterialSetting { id: string; name: string; code: string; sage_code?: string | null; category?: string | null; cost_per_unit?: number; unit: string; reorder_level: number; production_reorder_level?: number; }
 
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -123,7 +126,7 @@ type ReceiptNotice = { tone: 'success' | 'error'; message: string } | null;
 const formatWarehouseQuantity = (value: number) =>
   value.toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 
-export default function ProductionWarehousePage() {
+export default function ProductionWarehousePage({ mode = 'warehouse' }: { mode?: 'warehouse' | 'receiving' }) {
   const { profile } = useAuth();
   const isProductionReceiver = profile?.role === 'production_receiver';
   // Keep the UI aligned with approve_material_transfer_to_production on the API.
@@ -194,7 +197,11 @@ export default function ProductionWarehousePage() {
   const [receiptToConfirm, setReceiptToConfirm] = useState<PendingTransfer | null>(null);
   const [receiptNotice, setReceiptNotice] = useState<ReceiptNotice>(null);
   const [loading, setLoading] = useState(true);
-  const [pageView, setPageView] = useState<'receiving' | 'stock' | 'sage'>('receiving');
+  const [pageView, setPageView] = useState<'receiving' | 'stock' | 'sage'>(mode === 'receiving' ? 'receiving' : 'stock');
+
+  useEffect(() => {
+    setPageView(mode === 'receiving' ? 'receiving' : 'stock');
+  }, [mode]);
   const [incomingFilter, setIncomingFilter] = useState<'all' | 'awaiting' | 'processed'>('all');
   const [incomingSearch, setIncomingSearch] = useState('');
   const [search, setSearch] = useState('');
@@ -639,6 +646,9 @@ export default function ProductionWarehousePage() {
           raw_material_id: id,
           name: (t.raw_materials as any)?.name || 'Unknown',
           code: transferCode,
+          sage_code: setting?.sage_code,
+          category: setting?.category,
+          cost_per_unit: Number(setting?.cost_per_unit || 0),
           unit: (t.raw_materials as any)?.unit || t.unit,
           mes_ledger_quantity: 0,
           sage_pd_quantity: null,
@@ -676,6 +686,8 @@ export default function ProductionWarehousePage() {
           name: setting.name,
           code: setting.code,
           sage_code: setting.sage_code,
+          category: setting.category,
+          cost_per_unit: Number(setting.cost_per_unit || 0),
           unit: setting.unit,
           mes_ledger_quantity: 0,
           sage_pd_quantity: null,
@@ -688,6 +700,8 @@ export default function ProductionWarehousePage() {
       } else {
         map[setting.id].production_reorder_level = threshold;
         map[setting.id].sage_code = setting.sage_code;
+        map[setting.id].category = setting.category;
+        map[setting.id].cost_per_unit = Number(setting.cost_per_unit || 0);
       }
     }
     for (const id of Object.keys(map)) {
@@ -987,37 +1001,69 @@ export default function ProductionWarehousePage() {
   };
 
   return (
-    <div className="production-workspace mx-auto max-w-[1500px] space-y-4 p-4 lg:p-6">
+    <div className={mode === 'warehouse' ? 'min-w-0' : 'production-workspace mx-auto max-w-[1500px] space-y-4 p-4 lg:p-6'}>
+      {mode === 'warehouse' ? (
+        <ProductionWarehouseERP
+          aggregated={aggregated}
+          transfers={transfers}
+          pdFinishedGoods={pdFinishedGoods}
+          varianceMaterials={varianceMaterials}
+          pendingAcceptanceCount={pendingAcceptanceTransfers.length}
+          pendingReceiptQuantity={pendingReceiptQuantity}
+          totalSagePdQty={totalSagePdQty}
+          lastSagePdSync={lastSagePdSync}
+          lastRefresh={lastRefresh}
+          loading={loading}
+          isProductionReceiver={isProductionReceiver}
+          canAlignPdBalance={canAlignPdBalance}
+          hideZeroStock={hideZeroStock}
+          onToggleHideZeroStock={toggleHideZeroStock}
+          thresholdDraft={thresholdDraft}
+          onChangeThresholdDraft={(materialId, value) =>
+            setThresholdDraft((draft) => ({ ...draft, [materialId]: value }))
+          }
+          onSaveThreshold={saveProductionThreshold}
+          onOpenAlignModal={openAlignModal}
+          onOpenBulkAlignModal={openBulkAlignModal}
+          onRefresh={() => void fetchTransfers()}
+        />
+      ) : (
+      <>
       <section className="warehouse-heading flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="warehouse-heading-tag">Hyperfeeds Production</span>
+            <span className="warehouse-heading-tag">RM → PD Receiving Desk</span>
             <span className="warehouse-heading-live"><Radio className="h-3 w-3" /> Live Sage</span>
           </div>
-          <h1 className="mt-3 text-2xl font-bold">Production Warehouse</h1>
-          <p className="mt-1 text-sm text-slate-300">Warehouse 19 · {totalMaterials} materials available for production</p>
+          <h1 className="mt-3 text-2xl font-bold">Incoming Materials</h1>
+          <p className="mt-1 text-sm text-slate-300">Holding Bay to Warehouse 19 · {pendingAcceptanceTransfers.length} IST line{pendingAcceptanceTransfers.length === 1 ? '' : 's'} awaiting receipt</p>
         </div>
-        <button
-          onClick={() => fetchTransfers()}
-          className="warehouse-refresh flex items-center gap-2 px-4 py-2.5 text-sm font-semibold"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/production-warehouse"
+            className="warehouse-refresh inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold"
+          >
+            <Boxes className="w-4 h-4" />
+            Production Warehouse (PD)
+          </Link>
+          <button
+            onClick={() => fetchTransfers()}
+            className="warehouse-refresh flex items-center gap-2 px-4 py-2.5 text-sm font-semibold"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
       </section>
 
-      <nav className="warehouse-tabs" aria-label="Production warehouse views">
+      <nav className="warehouse-tabs" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr)) auto' }} aria-label="Incoming materials views">
         <button type="button" onClick={() => setPageView('receiving')} className={`warehouse-tab ${pageView === 'receiving' ? 'is-active' : ''}`}>
           <span className="warehouse-tab-icon"><Truck className="h-4 w-4" /></span>
-          <span><strong>Receiving</strong><small>{pendingAcceptanceTransfers.length} awaiting receipt</small></span>
-        </button>
-        <button type="button" onClick={() => setPageView('stock')} className={`warehouse-tab ${pageView === 'stock' ? 'is-active' : ''}`}>
-          <span className="warehouse-tab-icon"><Package className="h-4 w-4" /></span>
-          <span><strong>Floor stock</strong><small>Warehouse 19 balances</small></span>
+          <span><strong>Incoming IST Queue</strong><small>{pendingAcceptanceTransfers.length} awaiting receipt</small></span>
         </button>
         <button type="button" onClick={() => setPageView('sage')} className={`warehouse-tab ${pageView === 'sage' ? 'is-active' : ''}`}>
           <span className="warehouse-tab-icon"><Radio className="h-4 w-4" /></span>
-          <span><strong>Sage activity</strong><small>Posting and transfer audit</small></span>
+          <span><strong>Sage Transfer Audit</strong><small>Posting and reversal history</small></span>
         </button>
         <span className="ml-auto hidden px-3 text-xs font-medium text-slate-400 md:inline">Last refresh {format(lastRefresh, 'HH:mm:ss')}</span>
       </nav>
@@ -1446,6 +1492,8 @@ export default function ProductionWarehousePage() {
           </div>
         );
       })()}
+      </>
+      )}
 
       {aligningMaterial && (() => {
         const currentMes = Math.max(0, aligningMaterial.mes_ledger_quantity);
@@ -1780,7 +1828,7 @@ export default function ProductionWarehousePage() {
         </div>
       )}
 
-      {pageView === 'stock' && <>
+      {mode === 'receiving' && pageView === 'stock' && <>
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">

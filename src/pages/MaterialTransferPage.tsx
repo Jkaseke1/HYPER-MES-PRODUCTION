@@ -1348,10 +1348,10 @@ export default function MaterialTransferPage() {
             </button>
             {canReceiveInProduction && statusCounts.in_buffer > 0 && (
               <Link
-                to="/production-warehouse"
+                to="/incoming-materials"
                 className="inline-flex items-center gap-2 border border-cyan-300/50 bg-cyan-400/10 px-4 py-2.5 text-sm font-semibold text-cyan-200 transition-colors hover:bg-cyan-400/20"
               >
-                <CheckCircle2 className="h-4 w-4" /> Production Receiving ({statusCounts.in_buffer})
+                <CheckCircle2 className="h-4 w-4" /> Incoming Materials ({statusCounts.in_buffer})
               </Link>
             )}
             {canCreateTransfer && (
@@ -2134,9 +2134,9 @@ export default function MaterialTransferPage() {
                     {viewTransfer.status === 'in_buffer' && canReceiveInProduction && (
                       <div className="rounded-xl border border-teal-200 bg-teal-50 p-5">
                         <p className="text-xs font-bold uppercase tracking-wide text-teal-800">Production receipt pending</p>
-                        <p className="mt-1 text-sm text-slate-700">This transfer is ready in the Holding Bay. Receipt approval is performed in Production Warehouse.</p>
-                        <Link to="/production-warehouse" onClick={() => setViewTransfer(null)} className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950">
-                          Open Production Receiving <ArrowRight className="h-4 w-4" />
+                        <p className="mt-1 text-sm text-slate-700">This transfer is ready in the Holding Bay. Receipt approval is performed in Incoming Materials.</p>
+                        <Link to="/incoming-materials" onClick={() => setViewTransfer(null)} className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950">
+                          Open Incoming Materials <ArrowRight className="h-4 w-4" />
                         </Link>
                       </div>
                     )}

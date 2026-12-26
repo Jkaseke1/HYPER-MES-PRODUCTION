@@ -192,7 +192,8 @@ export default function App() {
               <Route path="maintenance" element={<MaintenanceOverviewPage />} />
               <Route path="maintenance-procurement" element={<MaintenanceProcurementPage />} />
               <Route path="finished-goods" element={<FinishedGoodsPage />} />
-              <Route path="production-warehouse" element={<ProductionWarehousePage />} />
+              <Route path="incoming-materials" element={<ProductionWarehousePage mode="receiving" />} />
+              <Route path="production-warehouse" element={<ProductionWarehousePage mode="warehouse" />} />
               <Route path="chick" element={<ChickHubPage />} />
               <Route path="chick-bookings" element={<ChickPurchaseOrders />} />
               <Route path="chick/purchase-orders" element={<ChickPurchaseOrders />} />

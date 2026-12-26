@@ -279,7 +279,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
                 type="button"
                 onClick={() => {
                   toast.dismiss(notification.id);
-                  navigate('/production-warehouse');
+                  navigate('/incoming-materials');
                 }}
                 className="mt-3 flex w-full items-center justify-between rounded-md bg-slate-900 px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
               >
@@ -709,7 +709,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
                     type="button"
                     onClick={() => {
                       setOpen(false);
-                      navigate('/production-warehouse');
+                      navigate('/incoming-materials');
                     }}
                     className="w-full rounded-md border border-teal-200 bg-teal-50 p-3 text-left transition-colors hover:border-teal-300 hover:bg-teal-100"
                   >
