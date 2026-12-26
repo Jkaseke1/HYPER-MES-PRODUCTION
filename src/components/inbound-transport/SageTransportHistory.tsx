@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Landmark, Loader2, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, Landmark, Layers, Loader2, RefreshCw, RotateCcw, Search } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import {
+  classifySageTransportRefGroups,
+  sageTransportRefKey,
+} from '../../lib/sageTransportRefClassification';
 
 type HistoryRow = {
   id: string;
@@ -165,14 +169,10 @@ export default function SageTransportHistory() {
     return [...currencies.entries()];
   }, [filtered]);
 
-  const referenceCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    rows.forEach((row) => {
-      const key = `${row.supplier_account}|${row.transaction_type}|${row.reference.trim().toUpperCase()}`;
-      if (row.reference.trim()) counts.set(key, (counts.get(key) || 0) + 1);
-    });
-    return counts;
-  }, [rows]);
+  const referenceClassifications = useMemo(
+    () => classifySageTransportRefGroups(rows),
+    [rows],
+  );
 
   const extractedAt = rows[0]?.extracted_at;
 
@@ -399,10 +399,15 @@ export default function SageTransportHistory() {
                   </tr>
                 ) : (
                   filtered.map((row) => {
-                    const repeated =
-                      (referenceCounts.get(
-                        `${row.supplier_account}|${row.transaction_type}|${row.reference.trim().toUpperCase()}`
-                      ) || 0) > 1;
+                    const refClass = referenceClassifications.get(sageTransportRefKey(row));
+                    const refBadgeToneClass =
+                      refClass?.tone === 'rose'
+                        ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                        : refClass?.tone === 'amber'
+                          ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                          : refClass?.tone === 'sky'
+                            ? 'bg-sky-100 text-sky-800 border border-sky-200'
+                            : 'bg-slate-100 text-slate-600 border border-slate-200';
                     return (
                       <tr key={row.id} className="odd:bg-[#f9fbfd] even:bg-[#eff5fb] hover:bg-teal-50/50">
                         <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-600">{row.transaction_date}</td>
@@ -426,12 +431,19 @@ export default function SageTransportHistory() {
                         </td>
                         <td className="px-3 py-2.5">
                           <p className="font-mono font-semibold text-slate-900">{row.reference || '—'}</p>
-                          {repeated && (
+                          {refClass && (
                             <span
-                              className="mt-1 inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
-                              title="Reference appears on multiple entries — verify against source invoices."
+                              className={`mt-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${refBadgeToneClass}`}
+                              title={refClass.detail}
                             >
-                              <AlertTriangle className="h-3 w-3" /> Repeated ref
+                              {refClass.isAlert ? (
+                                <AlertTriangle className="h-3 w-3" />
+                              ) : refClass.kind === 'split_invoice' ? (
+                                <Layers className="h-3 w-3" />
+                              ) : (
+                                <RotateCcw className="h-3 w-3" />
+                              )}
+                              {refClass.label}
                             </span>
                           )}
                         </td>
