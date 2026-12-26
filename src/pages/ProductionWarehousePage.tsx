@@ -1,10 +1,16 @@
 import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
-import { Boxes, Search, RefreshCw, AlertTriangle, Package, Calendar, CheckCircle2, Loader2, Truck, UserRound, X, SlidersHorizontal, Radio, Activity, ArrowUpRight, ChevronDown, ChevronRight, Pencil } from 'lucide-react';
+import { Boxes, Search, RefreshCw, AlertTriangle, Package, Calendar, CheckCircle2, Loader2, Truck, UserRound, X, SlidersHorizontal, Radio, Activity, ArrowUpRight, ChevronDown, ChevronRight, Pencil, Scale } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { transferSyncStatus } from '../lib/transferSyncStatus';
 import { incomingIstDate } from '../lib/incomingIstDate';
 import { incomingReceiptBlockReason } from '../lib/incomingReceiptSafety';
 import { transferQuantitySummary } from '../lib/transferQuantitySummary';
+import {
+  buildFinishedGoodExclusionSets,
+  isExcludedFromProductionRawMaterials,
+  NON_STOCK_SAGE_CODES,
+  normalizeMaterialCode,
+} from '../lib/productionWarehouseFilter';
 import SageTransferHistory from '../components/SageTransferHistory';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
@@ -20,6 +26,7 @@ interface TransferRow {
   batch_number: string;
   notes: string;
   created_at: string;
+  reference_type?: string | null;
   raw_materials?: { name: string; code: string; unit: string };
 }
 
@@ -38,7 +45,7 @@ interface AggregatedMaterial {
   production_reorder_level: number;
 }
 
-interface ProductionMaterialSetting { id: string; name: string; code: string; sage_code?: string | null; unit: string; reorder_level: number; production_reorder_level?: number; }
+interface ProductionMaterialSetting { id: string; name: string; code: string; sage_code?: string | null; category?: string | null; unit: string; reorder_level: number; production_reorder_level?: number; }
 
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -133,16 +140,30 @@ export default function ProductionWarehousePage() {
   const canAdminEditIstLine = ['admin', 'administrator', 'md', 'managing_director', 'finance'].includes(
     String(profile?.role || '').toLowerCase()
   );
+  const canAlignPdBalance = ['admin', 'administrator', 'md', 'managing_director', 'finance', 'accountant'].includes(
+    String(profile?.role || '').toLowerCase()
+  );
   const [editingTransferLine, setEditingTransferLine] = useState<PendingTransfer | null>(null);
   const [editMaterialId, setEditMaterialId] = useState('');
   const [editMaterialSearch, setEditMaterialSearch] = useState('');
   const [editQuantity, setEditQuantity] = useState('');
   const [editReason, setEditReason] = useState('');
   const [savingTransferEdit, setSavingTransferEdit] = useState(false);
+  const [aligningMaterial, setAligningMaterial] = useState<AggregatedMaterial | null>(null);
+  const [alignTargetQty, setAlignTargetQty] = useState('');
+  const [alignReason, setAlignReason] = useState('');
+  const [alignReference, setAlignReference] = useState('');
+  const [savingAlignment, setSavingAlignment] = useState(false);
+  const [showBulkAlignModal, setShowBulkAlignModal] = useState(false);
+  const [bulkAlignReason, setBulkAlignReason] = useState('');
+  const [bulkAlignReference, setBulkAlignReference] = useState('');
+  const [savingBulkAlignment, setSavingBulkAlignment] = useState(false);
   const [transfers, setTransfers] = useState<TransferRow[]>([]);
   const [balances, setBalances] = useState<Record<string, number>>({});
   const [sageProductionBalances, setSageProductionBalances] = useState<Record<string, { quantity: number; syncedAt: string | null }>>({});
   const [sageProductionByCode, setSageProductionByCode] = useState<Record<string, { quantity: number; syncedAt: string | null }>>({});
+  const [finishedGoodCodes, setFinishedGoodCodes] = useState<Set<string>>(() => new Set());
+  const [finishedGoodRawMaterialIds, setFinishedGoodRawMaterialIds] = useState<Set<string>>(() => new Set());
   const [pdFinishedGoods, setPdFinishedGoods] = useState<Array<{ code: string; name: string; bags: number; bagKg: number; totalKg: number; syncedAt: string | null }>>([]);
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low' | 'variance'>('all');
   const [pendingAcceptanceTransfers, setPendingAcceptanceTransfers] = useState<PendingTransfer[]>([]);
@@ -187,11 +208,12 @@ export default function ProductionWarehousePage() {
       { data: wbData, error: wbError },
       { data: sagePdData, error: sagePdError },
       { data: incomingData, error: pendingError },
-      { data: settingsData, error: settingsError }
+      { data: settingsData, error: settingsError },
+      { data: formulationsData, error: formulationsError },
     ] = await Promise.all([
       supabase
         .from('stock_movements')
-        .select('id, raw_material_id, quantity, unit, movement_date, batch_number, notes, created_at, raw_materials(name, code, unit)')
+        .select('id, raw_material_id, quantity, unit, movement_date, batch_number, notes, created_at, reference_type, raw_materials(name, code, unit)')
         .eq('movement_type', 'production_input')
         .order('created_at', { ascending: false }),
       supabase
@@ -209,12 +231,14 @@ export default function ProductionWarehousePage() {
         .order('created_at', { ascending: false })
         .limit(500),
       supabase.from('raw_materials').select('*').eq('is_active', true).order('name'),
+      supabase.from('formulations').select('code, sage_code'),
     ]);
     if (smError) console.error('Failed to load production movements:', smError);
     if (wbError) console.error('Failed to load production balances:', wbError);
     if (sagePdError) console.error('Failed to load Sage Production balances:', sagePdError);
     if (pendingError) console.error('Failed to load incoming production transfers:', pendingError);
     if (settingsError) console.error('Failed to load production stock thresholds:', settingsError);
+    if (formulationsError) console.error('Failed to load formulations for PD filtering:', formulationsError);
     if (pendingError) throw new Error('Incoming transfer checks failed. Refresh before receiving.');
 
     setTransfers((smData as any) || []);
@@ -286,13 +310,25 @@ export default function ProductionWarehousePage() {
       balMap[b.raw_material_id] = Number(b.quantity || 0);
     });
     setBalances(balMap);
+    const { finishedGoodCodes: nextFgCodes, finishedGoodRawMaterialIds: nextFgRawMaterialIds } =
+      buildFinishedGoodExclusionSets(formulationsData as any, sagePdData as any);
+    setFinishedGoodCodes(nextFgCodes);
+    setFinishedGoodRawMaterialIds(nextFgRawMaterialIds);
+
     const sagePdMap: Record<string, { quantity: number; syncedAt: string | null }> = {};
     const sagePdCodeMap: Record<string, { quantity: number; syncedAt: string | null }> = {};
-    const NON_STOCK_SAGE_CODES = new Set(['SERVICE ITEM', 'CIF0001', 'DIS0001']);
     (sagePdData as any || []).forEach((balance: any) => {
       const qty = Number(balance.quantity || 0);
-      const codeKey = String(balance.sage_code || '').trim().toUpperCase();
+      const codeKey = normalizeMaterialCode(balance.sage_code);
       if (NON_STOCK_SAGE_CODES.has(codeKey) || qty >= 2147483647) return;
+      // Finished goods are shown in their own dedicated PD Finished Goods section.
+      if (
+        balance.formulation_id ||
+        (codeKey && nextFgCodes.has(codeKey)) ||
+        (balance.raw_material_id && nextFgRawMaterialIds.has(balance.raw_material_id))
+      ) {
+        return;
+      }
       const entry = {
         quantity: qty,
         syncedAt: balance.last_synced_at || null,
@@ -332,6 +368,110 @@ export default function ProductionWarehousePage() {
         refreshQueued.current = false;
         window.setTimeout(() => void fetchTransfers(true), 150);
       }
+    }
+  }
+
+  function openAlignModal(material: AggregatedMaterial) {
+    const defaultTarget = material.sage_pd_quantity !== null
+      ? material.sage_pd_quantity
+      : Math.max(0, material.mes_ledger_quantity);
+    setAligningMaterial(material);
+    setAlignTargetQty(String(defaultTarget));
+    setAlignReference(`PD-ALIGN-${format(new Date(), 'yyyyMMdd')}`);
+    setAlignReason('');
+  }
+
+  async function handleConfirmAlignMaterial() {
+    if (!aligningMaterial) return;
+    const targetNum = Number(alignTargetQty);
+    if (!Number.isFinite(targetNum) || targetNum < 0) {
+      toast.error('Target PD floor balance must be zero or greater');
+      return;
+    }
+    if (!alignReason.trim()) {
+      toast.error('Please enter a written reason for the audit trail');
+      return;
+    }
+    setSavingAlignment(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user?.id) throw new Error('User not authenticated');
+
+      const { data, error } = await supabase.rpc('align_pd_floor_balance', {
+        p_raw_material_id: aligningMaterial.raw_material_id,
+        p_target_quantity: targetNum,
+        p_aligned_by: user.id,
+        p_reason: alignReason.trim(),
+        p_reference: alignReference.trim() || null,
+      });
+
+      if (error) throw error;
+      const result = data as any;
+      if (result?.status === 'already_aligned') {
+        toast.success(`${aligningMaterial.name} is already aligned at ${formatWarehouseQuantity(targetNum)} ${aligningMaterial.unit}`);
+      } else {
+        toast.success(
+          `Aligned ${aligningMaterial.name} (${aligningMaterial.code}) PD floor ledger to ${formatWarehouseQuantity(targetNum)} ${aligningMaterial.unit}`
+        );
+      }
+      setAligningMaterial(null);
+      await fetchTransfers(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not align PD floor balance');
+    } finally {
+      setSavingAlignment(false);
+    }
+  }
+
+  function openBulkAlignModal() {
+    setBulkAlignReference(`PD-ALIGN-${format(new Date(), 'yyyyMMdd')}`);
+    setBulkAlignReason('');
+    setShowBulkAlignModal(true);
+  }
+
+  async function handleConfirmBulkAlign() {
+    if (!bulkAlignReason.trim()) {
+      toast.error('Please enter a written reason for the audit trail');
+      return;
+    }
+    if (varianceMaterials.length === 0) {
+      setShowBulkAlignModal(false);
+      return;
+    }
+    setSavingBulkAlignment(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user?.id) throw new Error('User not authenticated');
+
+      let alignedCount = 0;
+      const failures: string[] = [];
+      for (const m of varianceMaterials) {
+        if (m.sage_pd_quantity === null) continue;
+        const { error } = await supabase.rpc('align_pd_floor_balance', {
+          p_raw_material_id: m.raw_material_id,
+          p_target_quantity: m.sage_pd_quantity,
+          p_aligned_by: user.id,
+          p_reason: bulkAlignReason.trim(),
+          p_reference: bulkAlignReference.trim() || null,
+        });
+        if (error) {
+          failures.push(`${m.code}: ${error.message}`);
+        } else {
+          alignedCount += 1;
+        }
+      }
+
+      await fetchTransfers(true);
+      if (failures.length > 0) {
+        toast.error(`Aligned ${alignedCount} item(s); ${failures.length} failed (${failures[0]})`);
+      } else {
+        toast.success(`Aligned ${alignedCount} PD floor material${alignedCount === 1 ? '' : 's'} to live Sage PD (WH 19)`);
+        setShowBulkAlignModal(false);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not complete bulk PD floor alignment');
+    } finally {
+      setSavingBulkAlignment(false);
     }
   }
 
@@ -463,11 +603,15 @@ export default function ProductionWarehousePage() {
     const map: Record<string, AggregatedMaterial> = {};
     for (const t of transfers) {
       const id = t.raw_material_id;
+      const transferCode = (t.raw_materials as any)?.code || '';
+      if (isExcludedFromProductionRawMaterials({ id, code: transferCode }, finishedGoodCodes, finishedGoodRawMaterialIds)) {
+        continue;
+      }
       if (!map[id]) {
         map[id] = {
           raw_material_id: id,
           name: (t.raw_materials as any)?.name || 'Unknown',
-          code: (t.raw_materials as any)?.code || '',
+          code: transferCode,
           unit: (t.raw_materials as any)?.unit || t.unit,
           mes_ledger_quantity: 0,
           sage_pd_quantity: null,
@@ -485,10 +629,10 @@ export default function ProductionWarehousePage() {
         map[id].last_transfer = t.movement_date || t.created_at;
       }
     }
-    const NON_STOCK_SAGE_CODES = new Set(['SERVICE ITEM', 'CIF0001', 'DIS0001']);
     for (const setting of materialSettings) {
-      const settingCode = String(setting.sage_code || setting.code || '').trim().toUpperCase();
-      if (NON_STOCK_SAGE_CODES.has(settingCode)) continue;
+      if (isExcludedFromProductionRawMaterials(setting, finishedGoodCodes, finishedGoodRawMaterialIds)) {
+        continue;
+      }
       const threshold = Number(setting.production_reorder_level ?? setting.reorder_level ?? 0);
       if (!map[setting.id]) {
         map[setting.id] = {
@@ -514,7 +658,7 @@ export default function ProductionWarehousePage() {
       if (balances[id] !== undefined) {
         map[id].mes_ledger_quantity = balances[id];
       }
-      const codeKey = String(map[id].sage_code || map[id].code || '').trim().toUpperCase();
+      const codeKey = normalizeMaterialCode(map[id].sage_code || map[id].code);
       const pdEntry = sageProductionBalances[id] ?? (codeKey ? sageProductionByCode[codeKey] : undefined);
       if (pdEntry !== undefined) {
         map[id].sage_pd_quantity = pdEntry.quantity;
@@ -522,7 +666,12 @@ export default function ProductionWarehousePage() {
       }
     }
     return Object.values(map).sort((a, b) => a.name.localeCompare(b.name));
-  }, [transfers, balances, sageProductionBalances, sageProductionByCode, materialSettings]);
+  }, [transfers, balances, sageProductionBalances, sageProductionByCode, materialSettings, finishedGoodCodes, finishedGoodRawMaterialIds]);
+
+  const varianceMaterials = useMemo(
+    () => aggregated.filter((m) => m.sage_pd_quantity !== null && Math.abs(m.sage_pd_quantity - Math.max(0, m.mes_ledger_quantity)) > 0.01),
+    [aggregated],
+  );
 
   const stockCounts = useMemo(() => {
     let inStock = 0;
@@ -1044,10 +1193,11 @@ export default function ProductionWarehousePage() {
         const q = editMaterialSearch.trim().toLowerCase();
         const filteredMaterials = materialSettings
           .filter((m) =>
-            !q ||
-            m.name.toLowerCase().includes(q) ||
-            m.code.toLowerCase().includes(q) ||
-            String(m.sage_code || '').toLowerCase().includes(q)
+            !isExcludedFromProductionRawMaterials(m, finishedGoodCodes, finishedGoodRawMaterialIds) &&
+            (!q ||
+              m.name.toLowerCase().includes(q) ||
+              m.code.toLowerCase().includes(q) ||
+              String(m.sage_code || '').toLowerCase().includes(q))
           )
           .sort((a, b) => a.name.localeCompare(b.name));
         const selectedMat = materialSettings.find((m) => m.id === editMaterialId);
@@ -1256,6 +1406,308 @@ export default function ProductionWarehousePage() {
         );
       })()}
 
+      {aligningMaterial && (() => {
+        const currentMes = Math.max(0, aligningMaterial.mes_ledger_quantity);
+        const sagePd = aligningMaterial.sage_pd_quantity;
+        const parsedTarget = Number(alignTargetQty);
+        const validTarget = alignTargetQty.trim() !== '' && Number.isFinite(parsedTarget) && parsedTarget >= 0;
+        const delta = validTarget ? parsedTarget - currentMes : null;
+        const quickReasons = [
+          'Physical stock take verified against Sage PD (WH 19)',
+          'Opening balance aligned to Sage PD (WH 19)',
+          'Direct Sage PD transfer / adjustment reconciled',
+        ];
+        return (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="align-pd-balance-title">
+            <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-950 px-6 py-4 text-white">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-teal-400/30 bg-teal-500/15 text-teal-300">
+                    <Scale className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-teal-300">MES Floor Ledger Reconciliation</p>
+                    <h2 id="align-pd-balance-title" className="mt-0.5 text-base font-extrabold text-white">
+                      Align PD Floor Balance — {aligningMaterial.name}
+                    </h2>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAligningMaterial(null)}
+                  disabled={savingAlignment}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white"
+                  aria-label="Close alignment modal"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-4 p-5 sm:p-6 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Current MES Floor</span>
+                    <p className="mt-1 font-mono text-sm font-bold text-slate-800">
+                      {formatWarehouseQuantity(currentMes)} {aligningMaterial.unit}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Live Sage PD (19)</span>
+                    <p className="mt-1 font-mono text-sm font-bold text-emerald-800">
+                      {sagePd !== null ? `${formatWarehouseQuantity(sagePd)} ${aligningMaterial.unit}` : 'Not synced'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700">Ledger Delta</span>
+                    <p className={`mt-1 font-mono text-sm font-bold ${delta === null ? 'text-slate-400' : Math.abs(delta) <= 0.0001 ? 'text-emerald-700' : delta > 0 ? 'text-teal-800' : 'text-rose-700'}`}>
+                      {delta === null ? '—' : `${delta > 0 ? '+' : ''}${formatWarehouseQuantity(delta)} ${aligningMaterial.unit}`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label htmlFor="align-target-qty" className="font-bold text-slate-700">
+                        Verified Target PD Balance ({aligningMaterial.unit}) *
+                      </label>
+                      {sagePd !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setAlignTargetQty(String(sagePd))}
+                          className="text-[11px] font-bold text-teal-700 hover:underline"
+                        >
+                          Use Sage PD
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="align-target-qty"
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={alignTargetQty}
+                      onChange={(e) => setAlignTargetQty(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm font-extrabold text-slate-900 outline-none focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/15"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="align-reference" className="block font-bold text-slate-700 mb-1.5">
+                      Stock Take / Alignment Ref
+                    </label>
+                    <input
+                      id="align-reference"
+                      type="text"
+                      value={alignReference}
+                      onChange={(e) => setAlignReference(e.target.value)}
+                      placeholder="e.g. ST-2026-001 or PD-ALIGN-20261226"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-xs font-medium text-slate-800 outline-none focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/15"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="align-reason" className="block font-bold text-slate-700 mb-1.5">
+                    Audit Reason *
+                  </label>
+                  <input
+                    id="align-reason"
+                    type="text"
+                    value={alignReason}
+                    onChange={(e) => setAlignReason(e.target.value)}
+                    placeholder="e.g. Physical stock take verified against Sage PD (WH 19)"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-medium text-slate-800 outline-none focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/15"
+                  />
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Quick reason:</span>
+                    {quickReasons.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setAlignReason(r)}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                          alignReason === r
+                            ? 'border-teal-500 bg-teal-50 text-teal-800'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/80 px-6 py-4">
+                <p className="text-[11px] text-slate-500">
+                  Local MES floor ledger only · Sage WH 19 and RM balances are untouched.
+                </p>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAligningMaterial(null)}
+                    disabled={savingAlignment}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmAlignMaterial()}
+                    disabled={savingAlignment || !validTarget || !alignReason.trim()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50"
+                  >
+                    {savingAlignment ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                    Confirm Alignment
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {showBulkAlignModal && (() => {
+        const quickReasons = [
+          'Physical stock take verified against Sage PD (WH 19)',
+          'PD opening balances aligned to verified Sage PD (WH 19)',
+        ];
+        return (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="bulk-align-pd-title">
+            <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-950 px-6 py-4 text-white">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-teal-400/30 bg-teal-500/15 text-teal-300">
+                    <Scale className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-teal-300">Bulk PD Floor Alignment</p>
+                    <h2 id="bulk-align-pd-title" className="mt-0.5 text-base font-extrabold text-white">
+                      Align {varianceMaterials.length} Raw Material{varianceMaterials.length === 1 ? '' : 's'} to Live Sage PD (19)
+                    </h2>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowBulkAlignModal(false)}
+                  disabled={savingBulkAlignment}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white"
+                  aria-label="Close bulk alignment modal"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-4 p-5 sm:p-6 text-xs">
+                <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="py-2 px-3">Material</th>
+                        <th className="py-2 px-3 text-right">MES Floor</th>
+                        <th className="py-2 px-3 text-right">Sage PD (19)</th>
+                        <th className="py-2 px-3 text-right">Adjustment</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {varianceMaterials.map((m) => {
+                        const mes = Math.max(0, m.mes_ledger_quantity);
+                        const sage = m.sage_pd_quantity ?? 0;
+                        const diff = sage - mes;
+                        return (
+                          <tr key={m.raw_material_id}>
+                            <td className="py-2 px-3">
+                              <p className="font-semibold text-slate-900">{m.name}</p>
+                              <p className="font-mono text-[10px] text-slate-400">{m.code}</p>
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono text-slate-600">{formatWarehouseQuantity(mes)} {m.unit}</td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-emerald-700">{formatWarehouseQuantity(sage)} {m.unit}</td>
+                            <td className={`py-2 px-3 text-right font-mono font-bold ${diff >= 0 ? 'text-teal-700' : 'text-rose-700'}`}>
+                              {diff > 0 ? '+' : ''}{formatWarehouseQuantity(diff)} {m.unit}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label htmlFor="bulk-align-reference" className="block font-bold text-slate-700 mb-1.5">
+                      Stock Take / Alignment Ref
+                    </label>
+                    <input
+                      id="bulk-align-reference"
+                      type="text"
+                      value={bulkAlignReference}
+                      onChange={(e) => setBulkAlignReference(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-xs font-medium text-slate-800 outline-none focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/15"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bulk-align-reason" className="block font-bold text-slate-700 mb-1.5">
+                      Audit Reason *
+                    </label>
+                    <input
+                      id="bulk-align-reason"
+                      type="text"
+                      value={bulkAlignReason}
+                      onChange={(e) => setBulkAlignReason(e.target.value)}
+                      placeholder="e.g. Physical stock take verified against Sage PD"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-medium text-slate-800 outline-none focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/15"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Quick reason:</span>
+                  {quickReasons.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setBulkAlignReason(r)}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                        bulkAlignReason === r
+                          ? 'border-teal-500 bg-teal-50 text-teal-800'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/80 px-6 py-4">
+                <p className="text-[11px] text-slate-500">
+                  Writes one auditable PD Alignment movement per item · Sage WH 19 is never modified.
+                </p>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkAlignModal(false)}
+                    disabled={savingBulkAlignment}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmBulkAlign()}
+                    disabled={savingBulkAlignment || !bulkAlignReason.trim() || varianceMaterials.length === 0}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50"
+                  >
+                    {savingBulkAlignment ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                    Align All ({varianceMaterials.length})
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {receiptToConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4" role="dialog" aria-modal="true" aria-labelledby="receive-transfer-title">
           <div className="w-full max-w-lg border border-slate-200 bg-white shadow-2xl">
@@ -1352,8 +1804,8 @@ export default function ProductionWarehousePage() {
       )}
 
       <div className="floor-inventory-panel bg-white rounded-xl border border-slate-200 shadow-sm">
-        <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-          <div className="relative max-w-sm flex-1">
+        <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="relative max-w-sm flex-1 min-w-[220px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
               type="text"
@@ -1363,7 +1815,7 @@ export default function ProductionWarehousePage() {
               className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
             />
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 ml-0 md:ml-4">
+          <div className="flex flex-wrap items-center gap-1.5 ml-0 md:ml-2">
             {[
               { id: 'all', label: 'All Items', count: stockCounts.all },
               { id: 'in_stock', label: 'In Stock (PD)', count: stockCounts.inStock },
@@ -1388,6 +1840,17 @@ export default function ProductionWarehousePage() {
                 </span>
               </button>
             ))}
+            {canAlignPdBalance && varianceMaterials.length > 0 && (
+              <button
+                type="button"
+                onClick={openBulkAlignModal}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-600 hover:text-white transition-colors"
+                title="Align all raw-material MES floor variances to verified Sage PD (WH 19) balances"
+              >
+                <Scale className="w-3.5 h-3.5" />
+                Align All ({varianceMaterials.length})
+              </button>
+            )}
           </div>
           <p className="text-xs text-slate-400 ml-auto hidden xl:block">Refreshed {format(lastRefresh, 'HH:mm:ss')}</p>
         </div>
@@ -1472,9 +1935,24 @@ export default function ProductionWarehousePage() {
                               Aligned
                             </span>
                           ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
-                              {variance > 0 ? '+' : ''}{formatWarehouseQuantity(variance)} {m.unit}
-                            </span>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
+                                {variance > 0 ? '+' : ''}{formatWarehouseQuantity(variance)} {m.unit}
+                              </span>
+                              {canAlignPdBalance && (
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    openAlignModal(m);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md border border-teal-300 bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800 hover:bg-teal-600 hover:text-white transition-colors"
+                                  title="Align MES floor ledger to verified Sage PD / physical stock count"
+                                >
+                                  <Scale className="h-3 w-3" /> Align
+                                </button>
+                              )}
+                            </div>
                           )}
                         </td>
                         {!isProductionReceiver && (
@@ -1541,6 +2019,7 @@ export default function ProductionWarehousePage() {
                                     {m.transfers.map((t) => {
                                       const qty = Number(t.quantity || 0);
                                       const isDeduction = qty < 0;
+                                      const isAlignment = t.reference_type === 'pd_balance_alignment';
                                       return (
                                         <tr key={t.id} className="hover:bg-slate-50/80">
                                           <td className="py-2 px-3 text-slate-600 whitespace-nowrap">
@@ -1549,11 +2028,13 @@ export default function ProductionWarehousePage() {
                                           <td className="py-2 px-3 font-mono text-slate-700 whitespace-nowrap">{t.batch_number || '—'}</td>
                                           <td className="py-2 px-3 whitespace-nowrap">
                                             <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                              isDeduction
-                                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                              isAlignment
+                                                ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                                                : isDeduction
+                                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                             }`}>
-                                              {isDeduction ? 'PD Deduction' : 'Floor Receipt'}
+                                              {isAlignment ? 'PD Alignment' : isDeduction ? 'PD Deduction' : 'Floor Receipt'}
                                             </span>
                                           </td>
                                           <td className={`py-2 px-3 text-right font-semibold tabular-nums whitespace-nowrap ${
