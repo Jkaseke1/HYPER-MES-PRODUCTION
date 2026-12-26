@@ -103,6 +103,7 @@ export default function StockTakeDetailPage() {
   const [stockTake, setStockTake] = useState<StockTake | null>(null);
   const [lines, setLines] = useState<StockTakeLine[]>([]);
   const [pdStockByMatId, setPdStockByMatId] = useState<Record<string, number>>({});
+  const [pdStockByCode, setPdStockByCode] = useState<Record<string, number>>({});
   const [users, setUsers] = useState<User[]>([]);
   const [filter, setFilter] = useState<'all' | 'zero' | 'low' | 'high' | 'pending'>('all');
   const [showAssignPanel, setShowAssignPanel] = useState(false);
@@ -180,17 +181,25 @@ export default function StockTakeDetailPage() {
       if (!silent) {
         const [{ data: usersData }, { data: pdBalances }] = await Promise.all([
           supabase.from('profiles').select('id, full_name, email').order('full_name'),
-          supabase.from('sage_stock_balances').select('raw_material_id, quantity').eq('warehouse_code', 'PD'),
+          supabase.from('sage_stock_balances').select('raw_material_id, sage_code, quantity').eq('warehouse_id', 19),
         ]);
         if (usersData) setUsers(usersData);
         if (pdBalances) {
           const pdMap: Record<string, number> = {};
+          const pdCodeMap: Record<string, number> = {};
           for (const row of pdBalances as any[]) {
+            const qty = Number(row.quantity || 0);
+            if (!Number.isFinite(qty) || qty >= 2147483647) continue;
             if (row.raw_material_id) {
-              pdMap[row.raw_material_id] = (pdMap[row.raw_material_id] || 0) + Number(row.quantity || 0);
+              pdMap[row.raw_material_id] = (pdMap[row.raw_material_id] || 0) + qty;
+            }
+            const codeKey = String(row.sage_code || '').trim().toUpperCase();
+            if (codeKey) {
+              pdCodeMap[codeKey] = (pdCodeMap[codeKey] || 0) + qty;
             }
           }
           setPdStockByMatId(pdMap);
+          setPdStockByCode(pdCodeMap);
         }
       }
 
@@ -1016,7 +1025,11 @@ export default function StockTakeDetailPage() {
   const avgVariance = countedLinesData.length > 0 ? absTotalVariance / countedLinesData.length : 0;
   const netVarianceUsd = countedLinesData.reduce((sum, l) => sum + (l.variance || 0) * Number((l.raw_materials as any)?.cost_per_unit || 0), 0);
   const absVarianceUsd = countedLinesData.reduce((sum, l) => sum + Math.abs(l.variance || 0) * Number((l.raw_materials as any)?.cost_per_unit || 0), 0);
-  const pdOffsetCount = countedLinesData.filter((l) => (l.variance || 0) < 0 && (pdStockByMatId[l.raw_material_id] || 0) > 0).length;
+  const pdOffsetCount = countedLinesData.filter((l) => {
+    const codeKey = String(l.raw_materials?.sage_code || l.raw_materials?.code || '').trim().toUpperCase();
+    const pdQty = pdStockByMatId[l.raw_material_id] ?? (codeKey ? pdStockByCode[codeKey] : 0) ?? 0;
+    return (l.variance || 0) < 0 && pdQty > 0;
+  }).length;
 
   // Top 10 variances for bar chart
   const topVariances = [...countedLinesData]
