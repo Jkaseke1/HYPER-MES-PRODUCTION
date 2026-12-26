@@ -33,11 +33,13 @@ const formulations = [
   { code: 'BGC50', sage_code: 'BGC50' },
   { code: 'BGP10', sage_code: 'BGP10' },
   { code: 'BGP25', sage_code: 'BGP25' },
+  { code: 'FFS0001', sage_code: 'FFS0001' },
 ];
 
 const sagePdRows = [
   { raw_material_id: 'rm-fg-1', formulation_id: 'form-1', sage_code: 'BSUM40', quantity: 15650, formulations: { code: 'BSUM40', name: 'Broiler Starter Mash 40kg' } },
   { raw_material_id: null, formulation_id: 'form-2', sage_code: 'CUSTOMFG50', quantity: 5000, formulations: { code: 'CUSTOMFG50', name: 'Custom Feed 50kg' } },
+  { raw_material_id: null, formulation_id: 'form-ffs', sage_code: 'FFS0001', quantity: 66451.5583, formulations: { code: 'FFS0001', name: 'Full Fat Soya Meal' } },
   { raw_material_id: 'rm-bfp0001', formulation_id: null, sage_code: 'BFP0001', quantity: 2252.3196, formulations: null },
   { raw_material_id: 'rm-pkg-1', formulation_id: null, sage_code: 'PASG0050', quantity: 400, formulations: null },
 ];
@@ -46,7 +48,7 @@ const { finishedGoodCodes, finishedGoodRawMaterialIds } = buildFinishedGoodExclu
 
 for (const fgCode of ['BSUM40', 'BSUM50', 'BFP10', 'BFP25', 'BGCON50', 'BGC50', 'BGP10', 'BGP25', 'CUSTOMFG50']) {
   assert.equal(
-    isExcludedFromProductionRawMaterials({ id: `id-${fgCode}`, code: fgCode, sage_code: fgCode, category: 'other' }, finishedGoodCodes, finishedGoodRawMaterialIds),
+    isExcludedFromProductionRawMaterials({ id: `id-${fgCode}`, code: fgCode, sage_code: fgCode, category: '' }, finishedGoodCodes, finishedGoodRawMaterialIds),
     true,
     `Expected finished good ${fgCode} to be excluded from raw-material floor table`,
   );
@@ -62,15 +64,16 @@ assert.equal(
   true,
 );
 assert.equal(
-  isExcludedFromProductionRawMaterials({ id: 'rm-fg-1', code: 'ALIAS1' }, finishedGoodCodes, finishedGoodRawMaterialIds),
+  isExcludedFromProductionRawMaterials({ id: 'rm-fg-1', code: 'ALIAS1', category: '' }, finishedGoodCodes, finishedGoodRawMaterialIds),
   true,
 );
 
-// Real raw materials, premixes/macropacks, and packaging must NOT be excluded
+// Real raw materials, dual-role manufactured raw materials (FFS0001), premixes/macropacks, and packaging must NOT be excluded
 for (const rm of [
-  { id: 'rm-bfp0001', code: 'BFP0001', sage_code: 'BFP0001', category: 'additive' },
-  { id: 'rm-bsp0001', code: 'BSP0001', sage_code: 'BSP0001', category: 'additive' },
-  { id: 'rm-pkg-1', code: 'PASG0050', sage_code: 'PASG0050', category: 'other' },
+  { id: 'rm-ffs0001', code: 'FFS0001', sage_code: 'FFS0001', category: 'protein', hasFloorActivity: true },
+  { id: 'rm-bfp0001', code: 'BFP0001', sage_code: 'BFP0001', category: 'vitamin' },
+  { id: 'rm-bsp0001', code: 'BSP0001', sage_code: 'BSP0001', category: 'vitamin' },
+  { id: 'rm-pkg-1', code: 'PASG0050', sage_code: 'PASG0050', category: '' },
   { id: 'rm-maize', code: 'MAW0001', sage_code: 'MAW0001', category: 'grain' },
 ]) {
   assert.equal(
@@ -83,6 +86,7 @@ for (const rm of [
 // 2. ProductionWarehousePage wiring checks
 const page = fs.readFileSync(path.resolve(__dirname, '../src/pages/ProductionWarehousePage.tsx'), 'utf8').replace(/\r\n/g, '\n');
 assert.match(page, /from\('formulations'\)\.select\('code, sage_code'\)/);
+assert.match(page, /\.eq\('warehouses\.code', 'PRODUCTION'\)/);
 assert.match(page, /buildFinishedGoodExclusionSets/);
 assert.match(page, /isExcludedFromProductionRawMaterials/);
 assert.match(page, /rpc\('align_pd_floor_balance'/);

@@ -1,6 +1,6 @@
 -- Controlled MES Production Warehouse (PD / Warehouse 19) floor balance alignment.
 -- Aligns PlantControl's local operational floor ledger (warehouse_stock_balances
--- for PRODUCTION/PD + stock_movements audit entry) to verified Sage PD (WH 19)
+-- for PRODUCTION + stock_movements audit entry) to verified Sage PD (WH 19)
 -- or physical stock-take counts.
 -- Strictly local to MES: never modifies Sage stock, RM balances, or Buffer reservations.
 
@@ -25,6 +25,7 @@ DECLARE
   v_reason text;
   v_reference text;
   v_audit_note text;
+  v_is_dual_role_raw_material boolean := false;
 BEGIN
   IF auth.uid() IS NULL OR auth.uid() <> p_aligned_by THEN
     RAISE EXCEPTION 'Authenticated user must match p_aligned_by';
@@ -65,24 +66,6 @@ BEGIN
     RAISE EXCEPTION 'Raw material not found: %', p_raw_material_id;
   END IF;
 
-  IF lower(COALESCE(v_rm.category, '')) IN ('finished_good', 'finished_goods')
-     OR EXISTS (
-       SELECT 1
-       FROM public.formulations f
-       WHERE (NULLIF(upper(btrim(COALESCE(f.code, ''))), '') IS NOT NULL
-              AND upper(btrim(f.code)) IN (
-                upper(btrim(COALESCE(v_rm.code, ''))),
-                upper(btrim(COALESCE(v_rm.sage_code, '')))
-              ))
-          OR (NULLIF(upper(btrim(COALESCE(f.sage_code, ''))), '') IS NOT NULL
-              AND upper(btrim(f.sage_code)) IN (
-                upper(btrim(COALESCE(v_rm.code, ''))),
-                upper(btrim(COALESCE(v_rm.sage_code, '')))
-              ))
-     ) THEN
-    RAISE EXCEPTION 'Finished goods are managed separately and cannot be aligned in the PD raw-material floor ledger';
-  END IF;
-
   SELECT id
   INTO v_pd_warehouse_id
   FROM public.warehouses
@@ -93,6 +76,43 @@ BEGIN
 
   IF v_pd_warehouse_id IS NULL THEN
     RAISE EXCEPTION 'Active Production Warehouse (PRODUCTION / PD) not found';
+  END IF;
+
+  -- Dual-role manufactured intermediates (e.g. FFS0001 Full Fat Soya Meal) have a
+  -- raw-material category, appear in formulation_ingredients, or carry a PD floor balance.
+  v_is_dual_role_raw_material :=
+    lower(COALESCE(v_rm.category, '')) IN ('grain', 'protein', 'mineral', 'vitamin', 'additive')
+    OR EXISTS (
+      SELECT 1
+      FROM public.formulation_ingredients fi
+      WHERE fi.raw_material_id = p_raw_material_id
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM public.warehouse_stock_balances wsb
+      WHERE wsb.raw_material_id = p_raw_material_id
+        AND wsb.warehouse_id = v_pd_warehouse_id
+    );
+
+  IF lower(COALESCE(v_rm.category, '')) IN ('finished_good', 'finished_goods')
+     OR (
+       NOT v_is_dual_role_raw_material
+       AND EXISTS (
+         SELECT 1
+         FROM public.formulations f
+         WHERE (NULLIF(upper(btrim(COALESCE(f.code, ''))), '') IS NOT NULL
+                AND upper(btrim(f.code)) IN (
+                  upper(btrim(COALESCE(v_rm.code, ''))),
+                  upper(btrim(COALESCE(v_rm.sage_code, '')))
+                ))
+            OR (NULLIF(upper(btrim(COALESCE(f.sage_code, ''))), '') IS NOT NULL
+                AND upper(btrim(f.sage_code)) IN (
+                  upper(btrim(COALESCE(v_rm.code, ''))),
+                  upper(btrim(COALESCE(v_rm.sage_code, '')))
+                ))
+       )
+     ) THEN
+    RAISE EXCEPTION 'Finished goods are managed separately and cannot be aligned in the PD raw-material floor ledger';
   END IF;
 
   SELECT COALESCE(quantity, 0)
@@ -193,7 +213,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.align_pd_floor_balance(uuid, numeric, uuid, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.align_pd_floor_balance(uuid, numeric, uuid, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.align_pd_floor_balance(uuid, numeric, uuid, text, text) TO authenticated, service_role;
 
 COMMENT ON FUNCTION public.align_pd_floor_balance(uuid, numeric, uuid, text, text) IS

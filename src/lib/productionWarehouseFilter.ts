@@ -1,5 +1,16 @@
 export const NON_STOCK_SAGE_CODES = new Set(['SERVICE ITEM', 'CIF0001', 'DIS0001']);
 
+// Raw material categories that must remain visible on the Production Warehouse
+// floor even if the same item is also manufactured in-house via a formulation
+// (e.g. FFS0001 Full Fat Soya Meal, BGF0001 / DPR0001 premixes).
+export const RAW_MATERIAL_CATEGORIES = new Set([
+  'grain',
+  'protein',
+  'mineral',
+  'vitamin',
+  'additive',
+]);
+
 export interface FormulationCodeRow {
   code?: string | null;
   sage_code?: string | null;
@@ -19,6 +30,7 @@ export interface ProductionRawMaterialCandidate {
   code?: string | null;
   sage_code?: string | null;
   category?: string | null;
+  hasFloorActivity?: boolean;
 }
 
 export function normalizeMaterialCode(value?: string | null): string {
@@ -66,10 +78,6 @@ export function isExcludedFromProductionRawMaterials(
   finishedGoodCodes: Set<string>,
   finishedGoodRawMaterialIds: Set<string>,
 ): boolean {
-  if (candidate.id && finishedGoodRawMaterialIds.has(candidate.id)) {
-    return true;
-  }
-
   const code = normalizeMaterialCode(candidate.code);
   const sageCode = normalizeMaterialCode(candidate.sage_code);
 
@@ -77,12 +85,22 @@ export function isExcludedFromProductionRawMaterials(
     return true;
   }
 
-  if ((code && finishedGoodCodes.has(code)) || (sageCode && finishedGoodCodes.has(sageCode))) {
+  const category = String(candidate.category || '').trim().toLowerCase();
+  if (category === 'finished_good' || category === 'finished_goods') {
     return true;
   }
 
-  const category = String(candidate.category || '').trim().toLowerCase();
-  if (category === 'finished_good' || category === 'finished_goods') {
+  // Dual-role manufactured intermediates (e.g. FFS0001 Full Fat Soya Meal) are
+  // genuine raw-material ingredients and must stay visible on the PD floor.
+  if (RAW_MATERIAL_CATEGORIES.has(category) || candidate.hasFloorActivity) {
+    return false;
+  }
+
+  if (candidate.id && finishedGoodRawMaterialIds.has(candidate.id)) {
+    return true;
+  }
+
+  if ((code && finishedGoodCodes.has(code)) || (sageCode && finishedGoodCodes.has(sageCode))) {
     return true;
   }
 

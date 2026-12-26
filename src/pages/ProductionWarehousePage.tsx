@@ -219,7 +219,7 @@ export default function ProductionWarehousePage() {
       supabase
         .from('warehouse_stock_balances')
         .select('raw_material_id, quantity, warehouses!inner(code)')
-        .in('warehouses.code', ['PD', 'PRODUCTION']),
+        .eq('warehouses.code', 'PRODUCTION'),
       supabase
         .from('sage_stock_balances')
         .select('raw_material_id, formulation_id, sage_code, quantity, last_synced_at, formulations(name, code)')
@@ -321,14 +321,6 @@ export default function ProductionWarehousePage() {
       const qty = Number(balance.quantity || 0);
       const codeKey = normalizeMaterialCode(balance.sage_code);
       if (NON_STOCK_SAGE_CODES.has(codeKey) || qty >= 2147483647) return;
-      // Finished goods are shown in their own dedicated PD Finished Goods section.
-      if (
-        balance.formulation_id ||
-        (codeKey && nextFgCodes.has(codeKey)) ||
-        (balance.raw_material_id && nextFgRawMaterialIds.has(balance.raw_material_id))
-      ) {
-        return;
-      }
       const entry = {
         quantity: qty,
         syncedAt: balance.last_synced_at || null,
@@ -336,6 +328,9 @@ export default function ProductionWarehousePage() {
       if (balance.raw_material_id) {
         sagePdMap[balance.raw_material_id] = entry;
       }
+      // Keep code lookup available for dual-role manufactured raw materials
+      // (e.g. FFS0001 Full Fat Soya Meal); pure Finished Goods are filtered
+      // out of `aggregated` via isExcludedFromProductionRawMaterials.
       if (codeKey && !sagePdCodeMap[codeKey]) {
         sagePdCodeMap[codeKey] = entry;
       }
@@ -600,11 +595,25 @@ export default function ProductionWarehousePage() {
   }, []);
 
   const aggregated = useMemo<AggregatedMaterial[]>(() => {
+    const settingById = new Map(materialSettings.map((setting) => [setting.id, setting]));
     const map: Record<string, AggregatedMaterial> = {};
     for (const t of transfers) {
       const id = t.raw_material_id;
-      const transferCode = (t.raw_materials as any)?.code || '';
-      if (isExcludedFromProductionRawMaterials({ id, code: transferCode }, finishedGoodCodes, finishedGoodRawMaterialIds)) {
+      const setting = settingById.get(id);
+      const transferCode = (t.raw_materials as any)?.code || setting?.code || '';
+      if (
+        isExcludedFromProductionRawMaterials(
+          {
+            id,
+            code: transferCode,
+            sage_code: setting?.sage_code,
+            category: setting?.category,
+            hasFloorActivity: true,
+          },
+          finishedGoodCodes,
+          finishedGoodRawMaterialIds,
+        )
+      ) {
         continue;
       }
       if (!map[id]) {
@@ -630,7 +639,16 @@ export default function ProductionWarehousePage() {
       }
     }
     for (const setting of materialSettings) {
-      if (isExcludedFromProductionRawMaterials(setting, finishedGoodCodes, finishedGoodRawMaterialIds)) {
+      if (
+        isExcludedFromProductionRawMaterials(
+          {
+            ...setting,
+            hasFloorActivity: balances[setting.id] !== undefined || Boolean(map[setting.id]),
+          },
+          finishedGoodCodes,
+          finishedGoodRawMaterialIds,
+        )
+      ) {
         continue;
       }
       const threshold = Number(setting.production_reorder_level ?? setting.reorder_level ?? 0);
