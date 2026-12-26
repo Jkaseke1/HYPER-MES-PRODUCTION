@@ -1197,13 +1197,13 @@ export default function DashboardPage() {
                           key={metric.key}
                           type="button"
                           aria-pressed={isFocused || isAll}
-                          title={isFocused ? 'Selected — click to show all series' : `Click to isolate ${metric.label}`}
+                          title={isFocused ? 'Selected — click to show all series' : `Click to focus on ${metric.label}`}
                           onClick={() => setTrendFocus(isFocused ? 'all' : metric.key)}
                           className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-all ${
                             isFocused
                               ? metric.focusedStyle
                               : isMuted
-                                ? 'border-slate-200 bg-slate-100/80 opacity-45 hover:opacity-85'
+                                ? 'border-slate-300 bg-white shadow-2xs hover:border-slate-400 hover:bg-slate-50'
                                 : metric.allStyle
                           }`}
                         >
@@ -1211,14 +1211,12 @@ export default function DashboardPage() {
                             <span className={`inline-flex min-w-0 items-center gap-1.5 text-[10.5px] font-bold ${
                               isFocused
                                 ? metric.key === 'dispatch' ? 'text-slate-950' : 'text-white'
-                                : isMuted
-                                  ? 'text-slate-500'
-                                  : 'text-slate-700'
+                                : 'text-slate-800'
                             }`}>
                               {isFocused ? (
                                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                               ) : (
-                                <span className={`h-2 w-2 shrink-0 rounded-full ${isMuted ? 'bg-slate-400' : metric.dot}`} />
+                                <span className={`h-2 w-2 shrink-0 rounded-full ${metric.dot}`} />
                               )}
                               <span className="truncate">{metric.label}</span>
                             </span>
@@ -1226,14 +1224,14 @@ export default function DashboardPage() {
                               isFocused
                                 ? metric.focusedBadge
                                 : isMuted
-                                  ? 'bg-slate-200/80 text-slate-500'
+                                  ? 'border border-slate-200 bg-slate-100 text-slate-600'
                                   : metric.allBadge
                             }`}>
-                              {isFocused ? 'Selected' : isMuted ? 'Hidden · click to focus' : 'Active'}
+                              {isFocused ? 'Selected' : isMuted ? 'Click to view' : 'Active'}
                             </span>
                           </span>
                           <span className={`shrink-0 font-mono text-xs font-extrabold tabular-nums ${
-                            isFocused ? metric.focusedValueTone : isMuted ? 'text-slate-500' : metric.valueTone
+                            isFocused ? metric.focusedValueTone : isMuted ? 'text-slate-800' : metric.valueTone
                           }`}>
                             {metric.value}
                           </span>
@@ -1252,7 +1250,7 @@ export default function DashboardPage() {
                             ? 'bg-teal-600 text-white'
                             : trendFocus === 'all'
                               ? 'text-teal-800'
-                              : 'text-slate-400 opacity-60'
+                              : 'text-slate-700'
                         }`}>
                           Prod: {latestTrendPeriod.production.toLocaleString(undefined, { maximumFractionDigits: 1 })} t
                         </span>
@@ -1261,7 +1259,7 @@ export default function DashboardPage() {
                             ? 'bg-sky-600 text-white'
                             : trendFocus === 'all'
                               ? 'text-sky-800'
-                              : 'text-slate-400 opacity-60'
+                              : 'text-slate-700'
                         }`}>
                           Cons: {latestTrendPeriod.consumption.toLocaleString(undefined, { maximumFractionDigits: 1 })} t
                         </span>
@@ -1270,7 +1268,7 @@ export default function DashboardPage() {
                             ? 'bg-amber-400 text-slate-950'
                             : trendFocus === 'all'
                               ? 'text-amber-800'
-                              : 'text-slate-400 opacity-60'
+                              : 'text-slate-700'
                         }`}>
                           Disp: {latestTrendPeriod.dispatch.toLocaleString(undefined, { maximumFractionDigits: 1 })} t
                         </span>
