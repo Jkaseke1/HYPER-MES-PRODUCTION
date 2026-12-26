@@ -70,7 +70,7 @@ interface DispatchStageCounts {
 
 type TrendSeriesFocus = 'all' | 'production' | 'consumption' | 'dispatch';
 type AttentionTab = 'approvals' | 'rm' | 'pd';
-type BottomPanelTab = 'analytics' | 'dispatch' | 'production';
+type BottomPanelTab = 'insights' | 'analytics' | 'dispatch' | 'production';
 
 export default function DashboardPage() {
   const { profile } = useAuth();
@@ -95,7 +95,7 @@ export default function DashboardPage() {
   const [trendRange, setTrendRange] = useState<'6m' | '12m'>('6m');
   const [trendFocus, setTrendFocus] = useState<TrendSeriesFocus>('all');
   const [attentionTab, setAttentionTab] = useState<AttentionTab>('approvals');
-  const [bottomTab, setBottomTab] = useState<BottomPanelTab>('analytics');
+  const [bottomTab, setBottomTab] = useState<BottomPanelTab>('insights');
   const [pendingApprovalCount, setPendingApprovalCount] = useState<number>(0);
   const [financeBomApprovalCount, setFinanceBomApprovalCount] = useState<number>(0);
 
@@ -849,13 +849,6 @@ export default function DashboardPage() {
           );
         })()}
 
-        {/* Performance insights: month-to-date output, plan attainment, top products, weighbridge intake */}
-        <DashboardInsights
-          showProduction={canAccessPath(profile?.role, '/production-orders', profile)}
-          showIntake={canAccessPath(profile?.role, '/weigh-bridge', profile)}
-          refreshKey={refreshNonce}
-        />
-
         {/* 3. Main 1-Screen Workspace Grid (fills full desktop viewport height) */}
         <div className="grid flex-1 min-h-0 grid-cols-1 items-stretch gap-3 xl:grid-cols-12">
           {/* NEEDS ATTENTION WORK QUEUE (order-1 on mobile, order-2 on desktop) */}
@@ -1314,7 +1307,16 @@ export default function DashboardPage() {
             {/* Compact Tabbed Bottom Workspace with Executive Navy Bar */}
             <section className="flex flex-1 min-h-[260px] flex-col overflow-hidden rounded-xl border border-slate-300/85 bg-[#f2f6fb] shadow-[0_10px_26px_-12px_rgba(10,25,43,0.24)]">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0a192b] via-[#0e2339] to-[#0f3040] px-4 py-2 text-white">
-                <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-xs font-bold">
+                <div className="inline-flex flex-wrap rounded-lg bg-white/10 p-0.5 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setBottomTab('insights')}
+                    className={`rounded-md px-3 py-1 transition ${
+                      bottomTab === 'insights' ? 'bg-teal-500 text-slate-950 shadow-xs' : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    Performance Insights
+                  </button>
                   <button
                     type="button"
                     onClick={() => setBottomTab('analytics')}
@@ -1345,12 +1347,34 @@ export default function DashboardPage() {
                 </div>
 
                 <Link
-                  to={bottomTab === 'dispatch' ? '/dispatch' : bottomTab === 'production' ? '/production-orders' : '/reports/stock-movement-drs'}
+                  to={
+                    bottomTab === 'dispatch'
+                      ? '/dispatch'
+                      : bottomTab === 'production'
+                        ? '/production-orders'
+                        : bottomTab === 'insights'
+                          ? '/production-report'
+                          : '/reports/stock-movement-drs'
+                  }
                   className="text-xs font-semibold text-teal-300 hover:text-teal-200 hover:underline"
                 >
-                  {bottomTab === 'dispatch' ? 'Open Dispatch Hub →' : bottomTab === 'production' ? 'All Production Orders →' : 'Full Stock DRS →'}
+                  {bottomTab === 'dispatch'
+                    ? 'Open Dispatch Hub →'
+                    : bottomTab === 'production'
+                      ? 'All Production Orders →'
+                      : bottomTab === 'insights'
+                        ? 'Production Report →'
+                        : 'Full Stock DRS →'}
                 </Link>
               </div>
+
+              {bottomTab === 'insights' && (
+                <DashboardInsights
+                  showProduction={canAccessPath(profile?.role, '/production-orders', profile)}
+                  showIntake={canAccessPath(profile?.role, '/weigh-bridge', profile)}
+                  refreshKey={refreshNonce}
+                />
+              )}
 
               {bottomTab === 'analytics' && (
                 <div className="grid flex-1 min-h-0 grid-cols-1 divide-y divide-slate-200/90 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
