@@ -44,6 +44,7 @@ import type {
 } from '../types/database';
 import StatusBadge from '../components/ui/StatusBadge';
 import PendingApprovalsWidget from '../components/dashboard/PendingApprovalsWidget';
+import DashboardInsights from '../components/dashboard/DashboardInsights';
 import { useAuth } from '../context/AuthContext';
 import { canAccessPath } from '../lib/roleAccess';
 
@@ -847,6 +848,13 @@ export default function DashboardPage() {
             </Link>
           );
         })()}
+
+        {/* Performance insights: month-to-date output, plan attainment, top products, weighbridge intake */}
+        <DashboardInsights
+          showProduction={canAccessPath(profile?.role, '/production-orders', profile)}
+          showIntake={canAccessPath(profile?.role, '/weigh-bridge', profile)}
+          refreshKey={refreshNonce}
+        />
 
         {/* 3. Main 1-Screen Workspace Grid (fills full desktop viewport height) */}
         <div className="grid flex-1 min-h-0 grid-cols-1 items-stretch gap-3 xl:grid-cols-12">
