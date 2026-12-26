@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Warehouse as WarehouseIcon, Package, AlertTriangle, ArrowUpDown, Search, Filter, Check, RefreshCw, Database } from 'lucide-react';
+import { Warehouse as WarehouseIcon, Package, AlertTriangle, ArrowUpDown, Search, Filter, Check, RefreshCw, Database, Eye, EyeOff } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { RawMaterial, StockMovement } from '../types/database';
@@ -32,6 +32,24 @@ export default function WarehousePage() {
   const [bufferSearchTerm, setBufferSearchTerm] = useState('');
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [hideZeroStock, setHideZeroStock] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('plantcontrol_rm_hide_zero_stock') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleHideZeroStock = () => {
+    setHideZeroStock((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('plantcontrol_rm_hide_zero_stock', String(next));
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  };
   const [sortField, setSortField] = useState<'name' | 'rm_balance'>('name');
   const [sortAsc, setSortAsc] = useState(true);
   const [dateFrom, setDateFrom] = useState('');
@@ -155,8 +173,17 @@ export default function WarehousePage() {
       rm_balance: rmWarehouseBalances[m.id] ?? 0,
   })).filter((m) => trackedRmMaterialIds.includes(m.id)), [materials, rmWarehouseBalances, trackedRmMaterialIds]);
 
+  const zeroRmCount = useMemo(
+    () => catalogRows.filter((m) => Number(m.rm_balance || 0) <= 0).length,
+    [catalogRows],
+  );
+
   const rmRows = useMemo(() => {
     let list = [...catalogRows];
+
+    if (hideZeroStock) {
+      list = list.filter((m) => Number(m.rm_balance || 0) > 0);
+    }
 
     if (searchTerm) {
       const q = searchTerm.toLowerCase();
@@ -168,7 +195,7 @@ export default function WarehousePage() {
       if (typeof av === 'string') return sortAsc ? av.localeCompare(bv as string) : (bv as string).localeCompare(av);
       return sortAsc ? (av as number) - (bv as number) : (bv as number) - (av as number);
     });
-  }, [catalogRows, searchTerm, sortField, sortAsc]);
+  }, [catalogRows, searchTerm, sortField, sortAsc, hideZeroStock]);
 
   const stats = useMemo(() => ({
     rmValue: catalogRows.reduce((s, m) => s + (m.rm_balance * m.cost_per_unit), 0),
@@ -295,9 +322,25 @@ export default function WarehousePage() {
           <div className="border border-slate-200 bg-white">
             <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div><h2 className="text-base font-bold text-slate-900">RM stock register</h2><p className="mt-0.5 text-xs text-slate-500">{hasLiveSageBalances ? 'Sage RM on-hand quantities with editable reorder thresholds.' : 'PlantControl opening and catch-up quantities with editable reorder thresholds.'}</p></div>
-              <div className="relative w-full sm:w-80">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input type="text" placeholder="Search materials..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className={`w-full pl-10 pr-4 py-2 ${inputCls}`} />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-pressed={hideZeroStock}
+                  onClick={toggleHideZeroStock}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                    hideZeroStock
+                      ? 'border-teal-600 bg-teal-600 text-white shadow-sm'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                  title={hideZeroStock ? 'Click to show zero-stock materials too' : 'Hide raw materials with 0 balance'}
+                >
+                  {hideZeroStock ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  <span>{hideZeroStock ? `0 Stock Hidden (${zeroRmCount})` : 'Hide 0 Stock'}</span>
+                </button>
+                <div className="relative w-full sm:w-72">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input type="text" placeholder="Search materials..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className={`w-full pl-10 pr-4 py-2 ${inputCls}`} />
+                </div>
               </div>
             </div>
             <div className="overflow-x-auto">

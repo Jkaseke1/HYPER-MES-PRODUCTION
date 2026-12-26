@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
-import { Boxes, Search, RefreshCw, AlertTriangle, Package, Calendar, CheckCircle2, Loader2, Truck, UserRound, X, SlidersHorizontal, Radio, Activity, ArrowUpRight, ChevronDown, ChevronRight, Pencil, Scale } from 'lucide-react';
+import { Boxes, Search, RefreshCw, AlertTriangle, Package, Calendar, CheckCircle2, Loader2, Truck, UserRound, X, SlidersHorizontal, Radio, Activity, ArrowUpRight, ChevronDown, ChevronRight, Pencil, Scale, Eye, EyeOff } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { transferSyncStatus } from '../lib/transferSyncStatus';
 import { incomingIstDate } from '../lib/incomingIstDate';
@@ -166,6 +166,24 @@ export default function ProductionWarehousePage() {
   const [finishedGoodRawMaterialIds, setFinishedGoodRawMaterialIds] = useState<Set<string>>(() => new Set());
   const [pdFinishedGoods, setPdFinishedGoods] = useState<Array<{ code: string; name: string; bags: number; bagKg: number; totalKg: number; syncedAt: string | null }>>([]);
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low' | 'variance'>('all');
+  const [hideZeroStock, setHideZeroStock] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('plantcontrol_pd_hide_zero_stock') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleHideZeroStock = () => {
+    setHideZeroStock((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('plantcontrol_pd_hide_zero_stock', String(next));
+      } catch {
+        // Ignore storage quota/privacy mode errors.
+      }
+      return next;
+    });
+  };
   const [pendingAcceptanceTransfers, setPendingAcceptanceTransfers] = useState<PendingTransfer[]>([]);
   const [incomingTransfers, setIncomingTransfers] = useState<PendingTransfer[]>([]);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
@@ -695,14 +713,16 @@ export default function ProductionWarehousePage() {
     let inStock = 0;
     let low = 0;
     let variance = 0;
+    let zeroStock = 0;
     for (const m of aggregated) {
       const pdQty = m.sage_pd_quantity ?? 0;
       const mesQty = Math.max(0, m.mes_ledger_quantity);
       if (pdQty > 0) inStock += 1;
+      if (pdQty <= 0 && mesQty <= 0) zeroStock += 1;
       if (m.production_reorder_level > 0 && (m.sage_pd_quantity !== null ? pdQty : mesQty) < m.production_reorder_level) low += 1;
       if (m.sage_pd_quantity !== null && Math.abs(pdQty - mesQty) > 0.01) variance += 1;
     }
-    return { all: aggregated.length, inStock, low, variance };
+    return { all: aggregated.length, inStock, low, variance, zeroStock };
   }, [aggregated]);
 
   const filtered = useMemo(() => {
@@ -711,17 +731,20 @@ export default function ProductionWarehousePage() {
       if (q && !m.name.toLowerCase().includes(q) && !m.code.toLowerCase().includes(q) && !(m.sage_code || '').toLowerCase().includes(q)) {
         return false;
       }
-      if (stockFilter === 'in_stock') return (m.sage_pd_quantity ?? 0) > 0;
+      const pdQty = m.sage_pd_quantity ?? 0;
+      const mesQty = Math.max(0, m.mes_ledger_quantity);
+      if (hideZeroStock && pdQty <= 0 && mesQty <= 0) return false;
+      if (stockFilter === 'in_stock') return pdQty > 0;
       if (stockFilter === 'low') {
-        const refQty = m.sage_pd_quantity !== null ? m.sage_pd_quantity : Math.max(0, m.mes_ledger_quantity);
+        const refQty = m.sage_pd_quantity !== null ? m.sage_pd_quantity : mesQty;
         return m.production_reorder_level > 0 && refQty < m.production_reorder_level;
       }
       if (stockFilter === 'variance') {
-        return m.sage_pd_quantity !== null && Math.abs(m.sage_pd_quantity - Math.max(0, m.mes_ledger_quantity)) > 0.01;
+        return m.sage_pd_quantity !== null && Math.abs(pdQty - mesQty) > 0.01;
       }
       return true;
     });
-  }, [aggregated, search, stockFilter]);
+  }, [aggregated, search, stockFilter, hideZeroStock]);
 
   const totalMaterials = aggregated.length;
   const totalSagePdQty = transferQuantitySummary(aggregated.map(material => ({ quantity: Math.max(0, material.sage_pd_quantity || 0), unit: material.unit })));
@@ -1858,6 +1881,20 @@ export default function ProductionWarehousePage() {
                 </span>
               </button>
             ))}
+            <button
+              type="button"
+              aria-pressed={hideZeroStock}
+              onClick={toggleHideZeroStock}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                hideZeroStock
+                  ? 'border-teal-600 bg-teal-600 text-white shadow-sm'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+              title={hideZeroStock ? 'Showing stocked items only — click to show zero-stock items too' : 'Hide items with 0.0000 balance in both Sage PD and MES floor ledger'}
+            >
+              {hideZeroStock ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span>{hideZeroStock ? `0 Stock Hidden (${stockCounts.zeroStock})` : 'Hide 0 Stock'}</span>
+            </button>
             {canAlignPdBalance && varianceMaterials.length > 0 && (
               <button
                 type="button"

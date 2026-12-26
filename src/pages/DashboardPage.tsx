@@ -1100,21 +1100,22 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-[11px] font-bold">
+                  <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-[11px] font-bold" role="group" aria-label="Chart series focus">
                     {(
                       [
-                        { k: 'all', l: 'All' },
-                        { k: 'production', l: 'Production' },
-                        { k: 'consumption', l: 'Consumption' },
-                        { k: 'dispatch', l: 'Dispatch' },
+                        { k: 'all', l: 'All', activeCls: 'bg-white text-slate-950 shadow-sm' },
+                        { k: 'production', l: 'Production', activeCls: 'bg-teal-400 text-slate-950 shadow-sm' },
+                        { k: 'consumption', l: 'Consumption', activeCls: 'bg-sky-400 text-slate-950 shadow-sm' },
+                        { k: 'dispatch', l: 'Dispatch', activeCls: 'bg-amber-400 text-slate-950 shadow-sm' },
                       ] as const
                     ).map((s) => (
                       <button
                         key={s.k}
                         type="button"
+                        aria-pressed={trendFocus === s.k}
                         onClick={() => setTrendFocus(s.k)}
-                        className={`rounded-md px-2 py-0.5 transition ${
-                          trendFocus === s.k ? 'bg-teal-400 text-slate-950 shadow-xs' : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                        className={`rounded-md px-2.5 py-0.5 transition ${
+                          trendFocus === s.k ? s.activeCls : 'text-slate-200 hover:bg-white/10 hover:text-white'
                         }`}
                       >
                         {s.l}
@@ -1149,51 +1150,91 @@ export default function DashboardPage() {
               ) : (
                 <>
                   {/* Interactive Window Summary Strip (doubles as live legend & series filter) */}
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     {[
                       {
                         key: 'production' as const,
                         label: `Production (${trendRange.toUpperCase()})`,
                         value: `${trendWindowTotals.production.toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
                         dot: 'bg-teal-600',
-                        baseStyle: 'border-teal-200/90 bg-gradient-to-r from-teal-50/90 to-[#f7fafd] hover:border-teal-400',
-                        activeBorder: 'border-teal-500 bg-teal-100/90 ring-1 ring-teal-500/30',
+                        allStyle: 'border-teal-300 bg-gradient-to-r from-teal-50 to-white hover:border-teal-500 ring-1 ring-teal-500/15',
+                        focusedStyle: 'border-teal-700 bg-teal-600 text-white shadow-md ring-2 ring-teal-500/35',
+                        focusedBadge: 'bg-white/20 text-white',
+                        allBadge: 'bg-teal-100 text-teal-800',
                         valueTone: 'text-teal-900',
+                        focusedValueTone: 'text-white',
                       },
                       {
                         key: 'consumption' as const,
                         label: `RM Consumption (${trendRange.toUpperCase()})`,
                         value: `${trendWindowTotals.consumption.toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
                         dot: 'bg-sky-500',
-                        baseStyle: 'border-sky-200/90 bg-gradient-to-r from-sky-50/90 to-[#f7fafd] hover:border-sky-400',
-                        activeBorder: 'border-sky-500 bg-sky-100/90 ring-1 ring-sky-500/30',
+                        allStyle: 'border-sky-300 bg-gradient-to-r from-sky-50 to-white hover:border-sky-500 ring-1 ring-sky-500/15',
+                        focusedStyle: 'border-sky-700 bg-sky-600 text-white shadow-md ring-2 ring-sky-500/35',
+                        focusedBadge: 'bg-white/20 text-white',
+                        allBadge: 'bg-sky-100 text-sky-800',
                         valueTone: 'text-sky-900',
+                        focusedValueTone: 'text-white',
                       },
                       {
                         key: 'dispatch' as const,
                         label: `Dispatched (${trendRange.toUpperCase()})`,
                         value: `${trendWindowTotals.dispatch.toLocaleString(undefined, { maximumFractionDigits: 1 })} t`,
                         dot: 'bg-amber-500',
-                        baseStyle: 'border-amber-200/90 bg-gradient-to-r from-amber-50/90 to-[#f7fafd] hover:border-amber-400',
-                        activeBorder: 'border-amber-500 bg-amber-100/90 ring-1 ring-amber-500/30',
+                        allStyle: 'border-amber-300 bg-gradient-to-r from-amber-50 to-white hover:border-amber-500 ring-1 ring-amber-500/15',
+                        focusedStyle: 'border-amber-600 bg-amber-400 text-slate-950 shadow-md ring-2 ring-amber-400/45',
+                        focusedBadge: 'bg-slate-950/15 text-slate-950',
+                        allBadge: 'bg-amber-100 text-amber-800',
                         valueTone: 'text-amber-900',
+                        focusedValueTone: 'text-slate-950',
                       },
                     ].map((metric) => {
                       const isFocused = trendFocus === metric.key;
+                      const isAll = trendFocus === 'all';
+                      const isMuted = !isAll && !isFocused;
                       return (
                         <button
                           key={metric.key}
                           type="button"
+                          aria-pressed={isFocused || isAll}
+                          title={isFocused ? 'Selected — click to show all series' : `Click to isolate ${metric.label}`}
                           onClick={() => setTrendFocus(isFocused ? 'all' : metric.key)}
-                          className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left shadow-2xs transition ${
-                            isFocused ? metric.activeBorder : metric.baseStyle
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-all ${
+                            isFocused
+                              ? metric.focusedStyle
+                              : isMuted
+                                ? 'border-slate-200 bg-slate-100/80 opacity-45 hover:opacity-85'
+                                : metric.allStyle
                           }`}
                         >
-                          <span className="inline-flex min-w-0 items-center gap-1.5 text-[10.5px] font-bold text-slate-700">
-                            <span className={`h-2 w-2 shrink-0 rounded-full ${metric.dot}`} />
-                            <span className="truncate">{metric.label}</span>
+                          <span className="flex min-w-0 flex-col gap-0.5">
+                            <span className={`inline-flex min-w-0 items-center gap-1.5 text-[10.5px] font-bold ${
+                              isFocused
+                                ? metric.key === 'dispatch' ? 'text-slate-950' : 'text-white'
+                                : isMuted
+                                  ? 'text-slate-500'
+                                  : 'text-slate-700'
+                            }`}>
+                              {isFocused ? (
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                              ) : (
+                                <span className={`h-2 w-2 shrink-0 rounded-full ${isMuted ? 'bg-slate-400' : metric.dot}`} />
+                              )}
+                              <span className="truncate">{metric.label}</span>
+                            </span>
+                            <span className={`inline-flex w-fit items-center rounded px-1.5 py-0.25 text-[9.5px] font-bold uppercase tracking-wide ${
+                              isFocused
+                                ? metric.focusedBadge
+                                : isMuted
+                                  ? 'bg-slate-200/80 text-slate-500'
+                                  : metric.allBadge
+                            }`}>
+                              {isFocused ? 'Selected' : isMuted ? 'Hidden · click to focus' : 'Active'}
+                            </span>
                           </span>
-                          <span className={`shrink-0 font-mono text-xs font-extrabold tabular-nums ${metric.valueTone}`}>
+                          <span className={`shrink-0 font-mono text-xs font-extrabold tabular-nums ${
+                            isFocused ? metric.focusedValueTone : isMuted ? 'text-slate-500' : metric.valueTone
+                          }`}>
                             {metric.value}
                           </span>
                         </button>
@@ -1205,14 +1246,32 @@ export default function DashboardPage() {
                       <span className="font-bold text-slate-800">
                         Latest Period ({latestTrendPeriod.month}):
                       </span>
-                      <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums">
-                        <span className="font-bold text-teal-800">
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+                        <span className={`rounded px-1.5 py-0.5 font-bold transition ${
+                          trendFocus === 'production'
+                            ? 'bg-teal-600 text-white'
+                            : trendFocus === 'all'
+                              ? 'text-teal-800'
+                              : 'text-slate-400 opacity-60'
+                        }`}>
                           Prod: {latestTrendPeriod.production.toLocaleString(undefined, { maximumFractionDigits: 1 })} t
                         </span>
-                        <span className="font-bold text-sky-800">
+                        <span className={`rounded px-1.5 py-0.5 font-bold transition ${
+                          trendFocus === 'consumption'
+                            ? 'bg-sky-600 text-white'
+                            : trendFocus === 'all'
+                              ? 'text-sky-800'
+                              : 'text-slate-400 opacity-60'
+                        }`}>
                           Cons: {latestTrendPeriod.consumption.toLocaleString(undefined, { maximumFractionDigits: 1 })} t
                         </span>
-                        <span className="font-bold text-amber-800">
+                        <span className={`rounded px-1.5 py-0.5 font-bold transition ${
+                          trendFocus === 'dispatch'
+                            ? 'bg-amber-400 text-slate-950'
+                            : trendFocus === 'all'
+                              ? 'text-amber-800'
+                              : 'text-slate-400 opacity-60'
+                        }`}>
                           Disp: {latestTrendPeriod.dispatch.toLocaleString(undefined, { maximumFractionDigits: 1 })} t
                         </span>
                       </div>
