@@ -4,6 +4,11 @@ import { format, startOfMonth, endOfMonth, subMonths } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import StatCard from '../components/ui/StatCard';
+import {
+  buildFinishedGoodExclusionSets,
+  isExcludedFromProductionRawMaterials,
+  normalizeMaterialCode,
+} from '../lib/productionWarehouseFilter';
 
 interface ReconRow {
   id?: string;
@@ -39,8 +44,10 @@ interface VarianceCode {
 interface RawMaterial {
   id: string;
   code: string;
+  sage_code?: string | null;
   name: string;
   category: string;
+  unit?: string | null;
   current_stock: number;
 }
 
@@ -145,12 +152,35 @@ export default function MonthlyRMReconciliationPage() {
           .eq('reconciliation_status', 'OPEN');
       }
 
-      // Fetch raw materials
-      const { data: materials } = await supabase
-        .from('raw_materials')
-        .select('id, code, name, category, current_stock')
-        .eq('is_active', true)
-        .order('name');
+      // Fetch raw materials, RM warehouse, formulations, live Sage WH 18 stock, and opening snapshots
+      const [
+        { data: materials },
+        { data: rmWarehouse },
+        { data: formulations },
+        { data: sageRmBalances },
+        { data: openingSnapshots },
+      ] = await Promise.all([
+        supabase
+          .from('raw_materials')
+          .select('id, code, sage_code, name, category, unit, current_stock')
+          .eq('is_active', true)
+          .order('name'),
+        supabase
+          .from('warehouses')
+          .select('id')
+          .eq('code', 'RM')
+          .eq('is_active', true)
+          .maybeSingle(),
+        supabase.from('formulations').select('code, sage_code'),
+        supabase
+          .from('sage_stock_balances')
+          .select('raw_material_id, sage_code, quantity')
+          .eq('warehouse_id', 18),
+        supabase
+          .from('rm_daily_snapshots')
+          .select('raw_material_id, opening_stock')
+          .eq('snapshot_date', period.start),
+      ]);
 
       if (!materials || materials.length === 0) {
         alert('No active raw materials found.');
@@ -158,32 +188,77 @@ export default function MonthlyRMReconciliationPage() {
         return;
       }
 
-      // Fetch stock movements for the period
-      const { data: movements } = await supabase
+      const { finishedGoodCodes, finishedGoodRawMaterialIds } = buildFinishedGoodExclusionSets(
+        formulations as any,
+        [],
+      );
+      const validMaterials = (materials as RawMaterial[]).filter(
+        (m) => !isExcludedFromProductionRawMaterials(m, finishedGoodCodes, finishedGoodRawMaterialIds),
+      );
+
+      // Fetch real RM warehouse stock movements for the period (excluding opening_balance_% cutover entries)
+      let movementQuery = supabase
         .from('stock_movements')
-        .select('raw_material_id, movement_type, quantity')
-        .gte('created_at', period.start)
-        .lte('created_at', period.end + 'T23:59:59');
+        .select('raw_material_id, movement_type, reference_type, quantity, movement_date')
+        .gte('movement_date', period.start + 'T00:00:00')
+        .lte('movement_date', period.end + 'T23:59:59');
+      if (rmWarehouse?.id) {
+        movementQuery = movementQuery.eq('warehouse_id', rmWarehouse.id);
+      }
+      const { data: movements } = await movementQuery;
 
       const movementMap: Record<string, { receipts: number; issues: number }> = {};
       (movements || []).forEach((m: any) => {
+        if (!m.raw_material_id) return;
+        const refType = String(m.reference_type || '');
+        if (refType.startsWith('opening_balance_')) return;
         if (!movementMap[m.raw_material_id]) {
           movementMap[m.raw_material_id] = { receipts: 0, issues: 0 };
         }
-        if (m.movement_type === 'receipt' || m.movement_type === 'grn_receipt') {
-          movementMap[m.raw_material_id].receipts += Number(m.quantity) || 0;
-        } else if (m.movement_type === 'issue' || m.movement_type === 'production_issue') {
-          movementMap[m.raw_material_id].issues += Math.abs(Number(m.quantity) || 0);
+        const qty = Number(m.quantity) || 0;
+        // Positive RM ledger rows (GRNs, returns, positive adjustments) are receipts;
+        // negative RM ledger rows (RM -> Buffer IST transfers, issues, deductions) are issues.
+        if (qty > 0) {
+          movementMap[m.raw_material_id].receipts += qty;
+        } else if (qty < 0) {
+          movementMap[m.raw_material_id].issues += Math.abs(qty);
         }
       });
 
-      // Build reconciliation rows
-      const newRows = materials.map((mat: RawMaterial) => {
+      const sageById = new Map<string, number>();
+      const sageByCode = new Map<string, number>();
+      (sageRmBalances || []).forEach((b: any) => {
+        const qty = Number(b.quantity);
+        if (!Number.isFinite(qty) || qty >= 2147483647) return;
+        if (b.raw_material_id) sageById.set(b.raw_material_id, Math.max(0, qty));
+        const codeKey = normalizeMaterialCode(b.sage_code);
+        if (codeKey && !sageByCode.has(codeKey)) sageByCode.set(codeKey, Math.max(0, qty));
+      });
+
+      const openingById = new Map<string, number>();
+      (openingSnapshots || []).forEach((s: any) => {
+        if (s.raw_material_id && s.opening_stock !== null && s.opening_stock !== undefined) {
+          openingById.set(s.raw_material_id, Number(s.opening_stock));
+        }
+      });
+
+      // Build reconciliation rows with independent Opening + Receipts - Issues vs live Sage WH 18 System Stock
+      const newRows = validMaterials.map((mat: RawMaterial) => {
         const mv = movementMap[mat.id] || { receipts: 0, issues: 0 };
-        const materialType = CATEGORY_TO_TAB[mat.category] || 'bulk_rm';
-        const systemStock = mat.current_stock || 0;
-        // Opening = system stock - receipts + issues (reverse calculation)
-        const opening = systemStock - mv.receipts + mv.issues;
+        const unitLower = String(mat.unit || 'kg').trim().toLowerCase();
+        const materialType =
+          unitLower === 'units' || unitLower === 'bags'
+            ? 'packaging'
+            : CATEGORY_TO_TAB[mat.category] || 'bulk_rm';
+        const codeKey = normalizeMaterialCode(mat.sage_code || mat.code);
+        const systemStock =
+          sageById.get(mat.id) ??
+          (codeKey ? sageByCode.get(codeKey) : undefined) ??
+          Number(mat.current_stock || 0);
+        // Use verified Opening Balance from DRS snapshot/cutover; fall back only if no baseline exists yet.
+        const opening = openingById.has(mat.id)
+          ? Number(openingById.get(mat.id))
+          : Math.max(0, systemStock - mv.receipts + mv.issues);
         const expectedClosing = opening + mv.receipts - mv.issues;
 
         return {
@@ -231,9 +306,10 @@ export default function MonthlyRMReconciliationPage() {
     if (field === 'physical_count_kg' && value !== null && value !== '') {
       const physicalCount = parseFloat(value);
       const systemStock = row.system_stock_kg || 0;
-      if (systemStock !== 0) {
-        updates.variance_pct = parseFloat((((physicalCount - systemStock) / systemStock) * 100).toFixed(4));
-      }
+      updates.variance_pct =
+        systemStock !== 0
+          ? parseFloat((((physicalCount - systemStock) / systemStock) * 100).toFixed(4))
+          : null;
     }
 
     const { error } = await supabase

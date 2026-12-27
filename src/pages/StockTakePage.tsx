@@ -56,6 +56,7 @@ export default function StockTakePage() {
   const [newTakeTitle, setNewTakeTitle] = useState('');
   const [newTakePersonName, setNewTakePersonName] = useState('');
   const [newTakeNotes, setNewTakeNotes] = useState('');
+  const [selectedWarehouse, setSelectedWarehouse] = useState<'RM' | 'PD'>('RM');
   const [blindMode, setBlindMode] = useState(false);
   const [mandatoryItems, setMandatoryItems] = useState<string[]>([]);
   const [allRawMaterials, setAllRawMaterials] = useState<RawMaterial[]>([]);
@@ -209,7 +210,7 @@ export default function StockTakePage() {
         .update({
           baseline_source: 'sage_sdk',
           baseline_sync_status: 'SYNCING',
-          baseline_sync_message: 'Waiting for the bridge to read live Sage RM stock.',
+          baseline_sync_message: `Waiting for the bridge to read live Sage ${selectedWarehouse} stock.`,
         })
         .eq('id', stockTake.id);
 
@@ -222,11 +223,11 @@ export default function StockTakePage() {
           reference_id: stockTake.id,
           reference_type: 'stock_take',
           status: 'pending',
-          message: 'Queued to read live Sage RM stock for stock take.',
+          message: `Queued to read live Sage ${selectedWarehouse} stock for stock take.`,
           details: {
             requestedBy: profile.id,
             mandatoryItemIds: mandatoryItems,
-            warehouse: 'RM',
+            warehouse: selectedWarehouse,
           },
         });
 
@@ -485,7 +486,33 @@ export default function StockTakePage() {
           <div className="space-y-6">
             <div className="flex items-start gap-3 border border-teal-200 bg-teal-50 px-4 py-3">
               <Database className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
-              <div><p className="text-sm font-bold text-teal-900">Live Sage baseline (RM + PD cross-check)</p><p className="mt-1 text-sm text-teal-800">Requests live RM stock from Sage as the count baseline, skips unmapped codes safely, and cross-checks Production (PD) balances to spot transfer timing variances.</p></div>
+              <div><p className="text-sm font-bold text-teal-900">Live Sage baseline ({selectedWarehouse === 'PD' ? 'PD · WH 19' : 'RM · WH 18'})</p><p className="mt-1 text-sm text-teal-800">Requests live {selectedWarehouse === 'PD' ? 'Production Floor (WH 19)' : 'Raw Materials (WH 18)'} stock from Sage as the count baseline, skips unmapped codes safely, and preserves dual-role raw materials like Full Fat Soya.</p></div>
+            </div>
+
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Target Warehouse</span>
+              <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {(
+                  [
+                    { code: 'RM' as const, title: 'Raw Materials (RM · WH 18)', desc: 'Main raw-material & packaging store' },
+                    { code: 'PD' as const, title: 'Production Floor (PD · WH 19)', desc: 'Production warehouse floor stock' },
+                  ]
+                ).map((wh) => (
+                  <button
+                    key={wh.code}
+                    type="button"
+                    onClick={() => setSelectedWarehouse(wh.code)}
+                    className={`rounded-lg border px-3.5 py-2.5 text-left transition ${
+                      selectedWarehouse === wh.code
+                        ? 'border-teal-600 bg-teal-50 ring-1 ring-teal-500/30'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <p className="text-xs font-bold text-slate-900">{wh.title}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">{wh.desc}</p>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div>

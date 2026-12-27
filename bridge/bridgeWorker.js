@@ -286,26 +286,27 @@ async function refreshRequestedSageStock(event) {
 async function createStockTakeSageSnapshot(event) {
   const stockTakeId = event.reference_id;
   const mandatoryItemIds = new Set((event.details?.mandatoryItemIds || []).filter(Boolean));
+  const targetWarehouse = String(event.details?.warehouse || 'RM').trim().toUpperCase() === 'PD' ? 'PD' : 'RM';
+  const targetWarehouseId = targetWarehouse === 'PD' ? 19 : 18;
 
   if (!stockTakeId) throw new Error('Stock take snapshot event is missing its stock take reference.');
 
   try {
     await supabase
       .from('stock_takes')
-      .update({ baseline_sync_status: 'SYNCING', baseline_sync_message: 'Reading live RM stock from Sage SDK.', updated_at: new Date().toISOString() })
+      .update({ baseline_sync_status: 'SYNCING', baseline_sync_message: `Reading live ${targetWarehouse} stock from Sage SDK.`, updated_at: new Date().toISOString() })
       .eq('id', stockTakeId);
 
-    // A stock take requires every active RM item at one point in time. Do not
-    // use the rolling cache batch that supports normal operational screens.
-    const result = await queueSageStockSync(undefined, 'stock take Sage snapshot', { fullSync: true, warehouseCodes: ['RM'] });
+    // A stock take requires every active item in the target warehouse at one point in time.
+    const result = await queueSageStockSync(undefined, `stock take Sage ${targetWarehouse} snapshot`, { fullSync: true, warehouseCodes: [targetWarehouse] });
     if (result.failures.length) {
       console.warn(`  Sage stock take sync warnings (skipping unmapped): ${result.failures.slice(0, 5).join('; ')}`);
     }
 
     const [{ data: materials, error: materialsError }, { data: formulations, error: formulationsError }, { data: balances, error: balancesError }, { data: existingLines, error: linesError }] = await Promise.all([
-      supabase.from('raw_materials').select('id, code, sage_code, unit').eq('is_active', true).order('name'),
-      supabase.from('formulations').select('sage_code').eq('status', 'active'),
-      supabase.from('sage_stock_balances').select('raw_material_id, sage_code, quantity, last_synced_at').eq('warehouse_id', 18),
+      supabase.from('raw_materials').select('id, code, sage_code, category, unit').eq('is_active', true).order('name'),
+      supabase.from('formulations').select('code, sage_code'),
+      supabase.from('sage_stock_balances').select('raw_material_id, sage_code, quantity, last_synced_at').eq('warehouse_id', targetWarehouseId),
       supabase.from('stock_take_lines').select('id').eq('stock_take_id', stockTakeId).limit(1),
     ]);
     if (materialsError) throw new Error(`Could not read stock-take materials: ${materialsError.message}`);
@@ -314,23 +315,49 @@ async function createStockTakeSageSnapshot(event) {
     if (linesError) throw new Error(`Could not verify stock-take lines: ${linesError.message}`);
     if (existingLines?.length) throw new Error('Stock take already has count lines and cannot be replaced.');
 
-    const finishedGoodCodes = new Set((formulations || []).map((formulation) => String(formulation.sage_code || '').trim().toUpperCase()));
+    const NON_STOCK_CODES = new Set(['SERVICE ITEM', 'CIF0001', 'DIS0001']);
+    const RAW_CATEGORIES = new Set(['grain', 'protein', 'mineral', 'vitamin', 'additive']);
+    const finishedGoodCodes = new Set();
+    (formulations || []).forEach((f) => {
+      const c1 = String(f.code || '').trim().toUpperCase();
+      const c2 = String(f.sage_code || '').trim().toUpperCase();
+      if (c1) finishedGoodCodes.add(c1);
+      if (c2) finishedGoodCodes.add(c2);
+    });
     const rawMaterials = (materials || []).filter((material) => {
       const sageCode = String(material.sage_code || material.code || '').trim().toUpperCase();
-      return sageCode && !finishedGoodCodes.has(sageCode);
+      if (!sageCode || NON_STOCK_CODES.has(sageCode)) return false;
+      const cat = String(material.category || '').trim().toLowerCase();
+      if (cat === 'finished_good' || cat === 'finished_goods') return false;
+      // Preserve dual-role manufactured raw materials (e.g. FFS0001 Full Fat Soya Meal)
+      if (RAW_CATEGORIES.has(cat)) return true;
+      return !finishedGoodCodes.has(sageCode);
     });
-    const balancesByMaterial = new Map((balances || []).filter((balance) => balance.raw_material_id).map((balance) => [balance.raw_material_id, Number(balance.quantity || 0)]));
-    const matchedMaterials = rawMaterials.filter((material) => balancesByMaterial.has(material.id));
-    const unmatchedMaterials = rawMaterials.filter((material) => !balancesByMaterial.has(material.id));
+    const balancesByMaterial = new Map();
+    const balancesByCode = new Map();
+    (balances || []).forEach((balance) => {
+      const qty = Number(balance.quantity || 0);
+      if (!Number.isFinite(qty) || qty >= 2147483647) return;
+      if (balance.raw_material_id) balancesByMaterial.set(balance.raw_material_id, qty);
+      const codeKey = String(balance.sage_code || '').trim().toUpperCase();
+      if (codeKey && !balancesByCode.has(codeKey)) balancesByCode.set(codeKey, qty);
+    });
+    const resolveBalance = (material) => {
+      if (balancesByMaterial.has(material.id)) return balancesByMaterial.get(material.id);
+      const codeKey = String(material.sage_code || material.code || '').trim().toUpperCase();
+      return codeKey && balancesByCode.has(codeKey) ? balancesByCode.get(codeKey) : undefined;
+    };
+    const matchedMaterials = rawMaterials.filter((material) => resolveBalance(material) !== undefined);
+    const unmatchedMaterials = rawMaterials.filter((material) => resolveBalance(material) === undefined);
     if (matchedMaterials.length === 0) {
-      throw new Error(`Sage did not return any RM balances (unmatched: ${unmatchedMaterials.slice(0, 5).map((material) => material.sage_code || material.code).join(', ')})`);
+      throw new Error(`Sage did not return any ${targetWarehouse} balances (unmatched: ${unmatchedMaterials.slice(0, 5).map((material) => material.sage_code || material.code).join(', ')})`);
     }
 
     const snapshotAt = new Date().toISOString();
     const lines = matchedMaterials.map((material) => ({
       stock_take_id: stockTakeId,
       raw_material_id: material.id,
-      system_qty: balancesByMaterial.get(material.id) || 0,
+      system_qty: resolveBalance(material) || 0,
       unit: material.unit || 'kg',
       is_mandatory: mandatoryItemIds.has(material.id),
     }));
@@ -347,7 +374,7 @@ async function createStockTakeSageSnapshot(event) {
         baseline_source: 'sage_sdk',
         baseline_snapshot_at: snapshotAt,
         baseline_sync_status: 'READY',
-        baseline_sync_message: `Live Sage RM snapshot loaded: ${lines.length} material(s)${skippedNote}.`,
+        baseline_sync_message: `Live Sage ${targetWarehouse} snapshot loaded: ${lines.length} material(s)${skippedNote}.`,
         updated_at: snapshotAt,
       })
       .eq('id', stockTakeId);
@@ -357,12 +384,12 @@ async function createStockTakeSageSnapshot(event) {
       stock_take_id: stockTakeId,
       action: 'sage_sdk_snapshot_created',
       changed_by: event.details?.requestedBy || null,
-      notes: `Live Sage SDK snapshot captured for RM warehouse: ${lines.length} material(s) at ${snapshotAt}.`,
+      notes: `Live Sage SDK snapshot captured for ${targetWarehouse} warehouse: ${lines.length} material(s) at ${snapshotAt}.`,
     });
 
     return {
-      message: `Live Sage RM snapshot complete: ${lines.length} material(s).`,
-      details: { materialCount: lines.length, snapshotAt, warehouse: 'RM' },
+      message: `Live Sage ${targetWarehouse} snapshot complete: ${lines.length} material(s).`,
+      details: { materialCount: lines.length, snapshotAt, warehouse: targetWarehouse },
     };
   } catch (error) {
     await supabase
