@@ -415,20 +415,61 @@ export default function QuotationsPage() {
     return map;
   }, [sagePrices, selectedPriceListId]);
 
-  // Unified catalog: Chicks + Deduplicated Finished Feeds (with full pack-size descriptions) + Equipment & Vet Meds
+  // Unified catalog: Chicks + Formulations + ALL live Sage selling-price products (feeds, vet meds, equipment)
   const unifiedCatalog = useMemo<CatalogItem[]>(() => {
+    const EXCLUDED_NON_PRODUCTS = new Set(['DIS0001', 'DIS0002', 'CIF0001', 'SERVICE ITEM', 'BSC/50']);
+    const classifySageItem = (code: string, desc: string): CatalogItem['category'] => {
+      const upperCode = code.toUpperCase();
+      const lowerDesc = desc.toLowerCase();
+      if (
+        upperCode.startsWith('DOC') ||
+        (lowerDesc.includes('day old') && lowerDesc.includes('chick'))
+      ) {
+        return 'Chicks';
+      }
+      const isVetOrEquip =
+        /\b(ml|ds|tray|feeder|font|drinker|lamp|bulb|heater|crate|vaccine|oral|injection|disinfectant|clean|viracide|ashoxy|ashienro|ashiver|ashboost|ashivita|ashtyl|aliseryl|aminogrow|astrisul|bronchoheal|coliflox|coryza|cislin|dip|stress|nilzash|nobilis|limoxin|biopharm|bioprotect|bremamed|brema)\b/i.test(
+          lowerDesc
+        ) || /^(?:CT|TF|WF|LH|STR|STP|ASH|ALI|AMI|AST|BIO|BRO|CIS|CLE|COL|COR|DIP|IFR|LIM|NDC|NIL|VIR|BRE)/i.test(upperCode);
+      if (!isVetOrEquip) {
+        if (
+          /\b(mash|pellets?|crumbs?|crumbls?|meal|concentrate|feed|starter|grower|finisher|layer|breeder|dairy|beef|calf|bull|cow|pig|sow|weaner|rabbit|goat|sheep|horse|duck|quail|road\s*runner|broiler|dog|scratch)\b/i.test(
+            lowerDesc
+          )
+        ) {
+          return 'Finished Feeds';
+        }
+      }
+      return 'Equipment & Vet Meds';
+    };
+
     const items: CatalogItem[] = [];
     const seenCodes = new Set<string>();
+    const formulationByCode = new Map<string, { id: string; name: string }>();
+    for (const f of feedProducts) {
+      const code = String(f.sage_code || f.code).trim().toUpperCase();
+      if (code && !formulationByCode.has(code)) {
+        formulationByCode.set(code, { id: f.id, name: f.name });
+      }
+    }
+
+    // 1. Chicks first
     for (const s of STATIC_SALES_ITEMS) {
       if (s.category === 'Chicks') {
         const code = s.item_code.toUpperCase();
         seenCodes.add(code);
-        items.push({ ...s, key: `static-${code}` });
+        items.push({
+          ...s,
+          key: `static-${code}`,
+          description: sageDescriptionByCode.get(code) || s.description,
+        });
       }
     }
+
+    // 2. Active formulations (Finished Feeds)
     for (const f of feedProducts) {
       const code = String(f.sage_code || f.code).trim().toUpperCase();
-      if (!code || seenCodes.has(code)) continue;
+      if (!code || seenCodes.has(code) || EXCLUDED_NON_PRODUCTS.has(code)) continue;
       seenCodes.add(code);
       const fullDescription = ensurePackSizeInDescription(
         f.name,
@@ -445,6 +486,30 @@ export default function QuotationsPage() {
         default_price: SEED_PRICES[code],
       });
     }
+
+    // 3. ALL live Sage selling-price products (STP100, STREXP100, vet meds, concentrates, equipment, etc.)
+    const sageItemEntries = Array.from(sageDescriptionByCode.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    for (const [code, sageDesc] of sageItemEntries) {
+      if (!code || seenCodes.has(code) || EXCLUDED_NON_PRODUCTS.has(code)) continue;
+      seenCodes.add(code);
+      const linkedFormulation = formulationByCode.get(code);
+      const category = linkedFormulation ? 'Finished Feeds' : classifySageItem(code, sageDesc);
+      const fullDescription =
+        category === 'Finished Feeds'
+          ? ensurePackSizeInDescription(sageDesc, code, sageDesc)
+          : sageDesc;
+      items.push({
+        key: `sage-${code}`,
+        item_code: code,
+        description: fullDescription,
+        category,
+        unit: '',
+        formulation_id: linkedFormulation?.id || null,
+        default_price: SEED_PRICES[code],
+      });
+    }
+
+    // 4. Remaining static fallback items if not yet in Sage price lists
     for (const s of STATIC_SALES_ITEMS) {
       if (s.category !== 'Chicks') {
         const code = s.item_code.toUpperCase();
@@ -483,7 +548,7 @@ export default function QuotationsPage() {
           stripLeadingZerosInCode(c.item_code).includes(qNorm)
         );
       })
-      .slice(0, 120);
+      .slice(0, 300);
   }, [unifiedCatalog, catalogQuery, catalogCategory]);
 
   const selectedCustomer = useMemo(
@@ -2212,6 +2277,35 @@ export default function QuotationsPage() {
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Always-visible Add Line controls right below the last item */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextLine = makeEmptyDraftLine();
+                        setDraftLines((prev) => [...prev, nextLine]);
+                        setCatalogQuery('');
+                        setCatalogCategory('All');
+                        setOpenCatalogRowKey(nextLine.rowKey);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-teal-700"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Line &amp; Browse Products
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftLines((prev) => [...prev, makeEmptyDraftLine()])}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Blank Line
+                    </button>
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-400">
+                    {draftLines.length} {draftLines.length === 1 ? 'line' : 'lines'} · {unifiedCatalog.length} products in catalog
+                  </span>
                 </div>
 
                 {computedDraft.maxDiscPct > 5 && !isFinanceOrAdmin && (

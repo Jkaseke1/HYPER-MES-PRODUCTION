@@ -52,8 +52,34 @@ interface HeaderProps {
 }
 
 export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
   const navigate = useNavigate();
+  const normalizedRole = String(profile?.role || '').trim().toLowerCase();
+  const normalizedEmail = String(user?.email || profile?.email || '').trim().toLowerCase();
+  const isSalesOrMerchandiserOnly =
+    normalizedRole === 'merchandiser' ||
+    normalizedRole === 'sales_rep' ||
+    normalizedRole === 'sales_manager' ||
+    normalizedEmail === 'crm@hyperfeeds.co.zw';
+  const canViewPlantSageNotifications =
+    !isSalesOrMerchandiserOnly &&
+    [
+      'admin',
+      'administrator',
+      'md',
+      'managing_director',
+      'finance',
+      'accountant',
+      'production_manager',
+      'production_officer',
+      'supervisor',
+      'warehouse_manager',
+      'warehouse_clerk',
+      'raw_material_manager',
+      'rm_manager',
+      'logistics',
+      'production_receiver',
+    ].includes(normalizedRole);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loadingNotifications, setLoadingNotifications] = useState(true);
   const [sageQueue, setSageQueue] = useState<SageQueueItem[]>([]);
@@ -64,8 +90,6 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
   const updateRef = useRef<HTMLDivElement>(null);
   const incomingTransfersLoadedRef = useRef(false);
   const knownIncomingTransferIdsRef = useRef<Set<string>>(new Set());
-  const sageQueueLoadedRef = useRef(false);
-  const knownSageStagesRef = useRef<Map<string, string>>(new Map());
   const transferGroupByReferenceRef = useRef<Map<string, { batchKey: string | null; label: string | null }>>(new Map());
 
   // System Update state
@@ -121,54 +145,9 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
     }
   }
 
-  const showSageActivityToast = useCallback((item: SageQueueItem, processId = item.reference_id || item.id, processLabel = processId) => {
-    const label = sageEventLabels[item.event_type] || item.event_type.replace(/_/g, ' ');
-    const isFailed = item.status === 'failed';
-    const isPosted = item.status === 'success';
-    const isProcessing = item.status === 'processing';
-    const title = isFailed ? 'Sage posting needs attention' : isPosted ? 'Posted to Sage' : isProcessing ? 'Processing in Sage' : 'Queued for Sage';
-    const statusDetail = isFailed
-      ? item.message || item.last_failure_message || 'The Sage bridge could not complete this transaction.'
-      : isPosted
-        ? item.message || 'The Sage document is ready.'
-        : item.message || 'Waiting for the Sage bridge.';
-    const detail = item.event_type === 'material_transfer_to_production'
-      ? `Transfer ${processLabel} · ${statusDetail}`
-      : statusDetail;
-    const tone = isFailed ? 'bg-rose-500' : isPosted ? 'bg-emerald-500' : isProcessing ? 'bg-blue-500' : 'bg-amber-500';
-    const iconTone = isFailed ? 'bg-rose-50 text-rose-700' : isPosted ? 'bg-emerald-50 text-emerald-700' : isProcessing ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-700';
-
-    toast.custom((notification) => (
-      <div className="w-[390px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xl">
-        <div className={`h-1 ${tone}`} />
-        <div className="p-4">
-          <div className="flex items-start gap-3">
-            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md ${iconTone}`}>
-              {isProcessing ? <Loader2 className="h-5 w-5 animate-spin" /> : isPosted ? <CheckCircle2 className="h-5 w-5" /> : isFailed ? <AlertTriangle className="h-5 w-5" /> : <Clock className="h-5 w-5" />}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{title}</p>
-                <button type="button" onClick={() => toast.dismiss(notification.id)} className="text-xs font-medium text-slate-400 hover:text-slate-700">Dismiss</button>
-              </div>
-              <p className="mt-1 text-sm font-bold text-slate-900">{label}</p>
-              <p className="mt-0.5 text-xs text-slate-600">{detail}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              toast.dismiss(notification.id);
-              navigate('/sync-log');
-            }}
-            className="mt-3 flex w-full items-center justify-between rounded-md bg-[#0b0b30] px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#171750]"
-          >
-            View Sage activity <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-    ), { duration: isProcessing ? 5500 : 7500, id: `sage-process:${item.event_type}:${processId}` });
-  }, [navigate]);
+  // Background Sage sync toast popups for manufacturing/GRN/transfer processes are intentionally
+  // suppressed so they never interrupt users (especially Sales/Quotations); plant/finance roles
+  // can view Sage queue status anytime via the Notifications bell or /sync-log.
 
   useEffect(() => {
     async function checkForUpdates() {
@@ -306,9 +285,12 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
   }, [navigate, profile?.role]);
 
   useEffect(() => {
+    if (!canViewPlantSageNotifications) {
+      setSageQueue([]);
+      setLoadingSageQueue(false);
+      return;
+    }
     let isMounted = true;
-    const pendingSageEvents = new Map<string, SageQueueItem>();
-    let sageEventTimer: number | null = null;
     let sageQueueRefreshTimer: number | null = null;
 
     async function loadSageQueue() {
@@ -332,106 +314,11 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
         )
         .slice(0, 12) as SageQueueItem[];
 
-      const transferReferences = [...new Set(visibleQueue
-        .filter((item) => item.event_type === 'material_transfer_to_production' && item.reference_id)
-        .map((item) => item.reference_id as string))];
-      if (transferReferences.length > 0) {
-        const { data: transferGroups, error: groupsError } = await supabase
-          .from('material_transfers')
-          .select('id, transfer_batch_key, purpose')
-          .in('id', transferReferences);
-        if (!groupsError) {
-          (transferGroups || []).forEach((transfer) => {
-            transferGroupByReferenceRef.current.set(transfer.id, {
-              batchKey: transfer.transfer_batch_key,
-              label: transfer.purpose,
-            });
-          });
-        }
-      }
-
-      const getProcess = (item: SageQueueItem) => {
-        if (item.event_type !== 'material_transfer_to_production') {
-          const id = item.reference_id || item.id;
-          return { id, label: id };
-        }
-        const transfer = transferGroupByReferenceRef.current.get(item.reference_id || '');
-        const id = transfer?.batchKey || item.reference_id || item.id;
-        return { id, label: transfer?.label || item.reference_id || item.id };
-      };
-      const stageFor = (item: SageQueueItem) => item.status;
-      const nextStages = new Map<string, string>();
-      visibleQueue.forEach((item) => {
-        const key = `${item.event_type}:${getProcess(item).id}`;
-        if (!nextStages.has(key)) nextStages.set(key, stageFor(item));
-      });
-      if (sageQueueLoadedRef.current) {
-        const notifiedProcesses = new Set<string>();
-        visibleQueue.forEach((item) => {
-          const process = getProcess(item);
-          const processId = process.id;
-          const key = `${item.event_type}:${processId}`;
-          const stage = nextStages.get(key);
-          if (!stage || knownSageStagesRef.current.get(key) === stage || notifiedProcesses.has(key)) return;
-
-          notifiedProcesses.add(key);
-          showSageActivityToast(item, processId, process.label);
-        });
-      }
-      knownSageStagesRef.current = nextStages;
-      sageQueueLoadedRef.current = true;
       setSageQueue(visibleQueue);
       setLoadingSageQueue(false);
     }
 
     loadSageQueue();
-    const queueSageEvent = (item: SageQueueItem) => {
-      if (!item.id || !['pending', 'processing', 'success', 'failed'].includes(item.status)) return;
-      pendingSageEvents.set(item.id, item);
-      if (sageEventTimer !== null) return;
-      sageEventTimer = window.setTimeout(async () => {
-        sageEventTimer = null;
-        const events = [...pendingSageEvents.values()];
-        pendingSageEvents.clear();
-        const transferReferences = [...new Set(events
-          .filter((event) => event.event_type === 'material_transfer_to_production' && event.reference_id)
-          .map((event) => event.reference_id as string)
-          .filter((referenceId) => !transferGroupByReferenceRef.current.has(referenceId)))];
-        if (transferReferences.length > 0) {
-          const { data: transferGroups, error } = await supabase
-            .from('material_transfers')
-            .select('id, transfer_batch_key, purpose')
-            .in('id', transferReferences);
-          if (!error) {
-            (transferGroups || []).forEach((transfer) => {
-              transferGroupByReferenceRef.current.set(transfer.id, {
-                batchKey: transfer.transfer_batch_key,
-                label: transfer.purpose,
-              });
-            });
-          }
-        }
-        const latestByProcess = new Map<string, { item: SageQueueItem; processId: string; processLabel: string }>();
-        events.sort((a, b) => new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime()).forEach((item) => {
-          const process = item.event_type === 'material_transfer_to_production'
-            ? (() => {
-                const transfer = transferGroupByReferenceRef.current.get(item.reference_id || '');
-                return {
-                  id: transfer?.batchKey || item.reference_id || item.id,
-                  label: transfer?.label || item.reference_id || item.id,
-                };
-              })()
-            : { id: item.reference_id || item.id, label: item.reference_id || item.id };
-          const processId = process.id;
-          const key = `${item.event_type}:${processId}`;
-          const stage = item.status;
-          if (knownSageStagesRef.current.get(key) === stage) return;
-          knownSageStagesRef.current.set(key, stage);
-          latestByProcess.set(key, { item, processId, processLabel: process.label });
-        });
-        latestByProcess.forEach(({ item, processId, processLabel }) => showSageActivityToast(item, processId, processLabel));
-      }, 300);
-    };
     const scheduleQueueRefresh = () => {
       if (sageQueueRefreshTimer !== null) window.clearTimeout(sageQueueRefreshTimer);
       sageQueueRefreshTimer = window.setTimeout(() => {
@@ -441,27 +328,18 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
     };
     const channel = supabase
       .channel('header-sage-posting-queue')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sync_log' }, (payload) => {
-        // Use the event payload immediately. A GRN can move from queued to
-        // posted in only a few seconds, before a follow-up query would see the
-        // intermediate validation and posting stages.
-        const item = payload.new as SageQueueItem | undefined;
-        if (sageQueueLoadedRef.current && item) queueSageEvent(item);
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sync_log' }, () => {
         scheduleQueueRefresh();
       })
       .subscribe();
 
     return () => {
       isMounted = false;
-      if (sageEventTimer !== null) window.clearTimeout(sageEventTimer);
       if (sageQueueRefreshTimer !== null) window.clearTimeout(sageQueueRefreshTimer);
-      pendingSageEvents.clear();
-      sageQueueLoadedRef.current = false;
-      knownSageStagesRef.current = new Map();
       transferGroupByReferenceRef.current = new Map();
       supabase.removeChannel(channel);
     };
-  }, [showSageActivityToast]);
+  }, [canViewPlantSageNotifications]);
 
   useEffect(() => {
     if (!forceUpdateModal) return;
@@ -493,6 +371,11 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
   };
 
   useEffect(() => {
+    if (!canViewPlantSageNotifications) {
+      setNotifications([]);
+      setLoadingNotifications(false);
+      return;
+    }
     let isMounted = true;
     async function loadNotifications() {
       setLoadingNotifications(true);
@@ -509,7 +392,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [canViewPlantSageNotifications]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -682,6 +565,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
           />
         </div>
 
+        {canViewPlantSageNotifications && (
         <div className="relative" ref={dropdownRef}>
           <button
             className="relative p-2 rounded-lg hover:bg-slate-100 transition-colors"
@@ -788,6 +672,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
             </div>
           )}
         </div>
+        )}
 
         <div className="flex items-center gap-3 pl-3 sm:pl-4 border-l border-slate-200">
           <div className="w-8 h-8 rounded-full bg-teal-500 flex items-center justify-center text-white text-sm font-semibold">

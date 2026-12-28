@@ -1,9 +1,7 @@
-import { useRef, useState } from 'react';
-import { Eye, EyeOff, Loader2, Users } from 'lucide-react';
+import { useState } from 'react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import HyperfeedsLogo from '../components/ui/HyperfeedsLogo';
-
-const SHARED_CRM_EMAIL = 'crm@hyperfeeds.co.zw';
 
 export default function LoginPage() {
   const { signIn } = useAuth();
@@ -12,15 +10,6 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const passwordInputRef = useRef<HTMLInputElement | null>(null);
-
-  const isSharedCrmEmail = email.trim().toLowerCase() === SHARED_CRM_EMAIL;
-
-  function handleSelectSharedCrmLogin() {
-    setEmail(SHARED_CRM_EMAIL);
-    setError('');
-    window.setTimeout(() => passwordInputRef.current?.focus(), 0);
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -30,9 +19,7 @@ export default function LoginPage() {
     const isExactAdmin = cleanEmail === 'admin@hyperfeeds.com';
     const isOfficialDomain = cleanEmail.endsWith('@hyperfeeds.co.zw') || cleanEmail.endsWith('@hyperfeedsnutrition.co.zw');
     if (!isExactAdmin && !isOfficialDomain) {
-      setError(
-        'Only official @hyperfeeds.co.zw emails are allowed. For Sales & Quotations, sign in with crm@hyperfeeds.co.zw and register your username on the next screen.'
-      );
+      setError('Access restricted: Only official @hyperfeeds.co.zw email addresses are allowed.');
       return;
     }
 
@@ -103,15 +90,6 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {isSharedCrmEmail && (
-              <div className="mb-4 p-3 bg-teal-50 border border-teal-200 rounded-xl text-xs text-teal-800 font-semibold flex items-start gap-2">
-                <Users className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-                <span>
-                  Sales &amp; Merchandiser CRM login selected — enter the CRM password below, then select or register your personal <strong>Username</strong> on the next screen.
-                </span>
-              </div>
-            )}
-
             {error && (
               <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-bold flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-rose-600 shrink-0" />
@@ -127,7 +105,7 @@ export default function LoginPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                  placeholder="you@hyperfeeds.co.zw or crm@hyperfeeds.co.zw"
+                  placeholder="you@hyperfeeds.co.zw"
                   autoComplete="email"
                   required
                 />
@@ -137,7 +115,6 @@ export default function LoginPage() {
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Password</label>
                 <div className="relative">
                   <input
-                    ref={passwordInputRef}
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -167,29 +144,9 @@ export default function LoginPage() {
               </button>
             </form>
 
-            <div className="mt-6 border-t border-slate-100 pt-5 space-y-2.5">
-              <div className="rounded-xl border border-teal-200/80 bg-teal-50/70 p-3 text-left">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-teal-900">
-                    <Users className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                    <span>Sales &amp; Quotations Login</span>
-                  </div>
-                  {!isSharedCrmEmail && (
-                    <button
-                      type="button"
-                      onClick={handleSelectSharedCrmLogin}
-                      className="rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-700 transition-colors shrink-0"
-                    >
-                      Use CRM Email
-                    </button>
-                  )}
-                </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-teal-800/90">
-                  Sign in with <span className="font-mono font-bold">{SHARED_CRM_EMAIL}</span> and the CRM password. You will select or register your personal username right after signing in.
-                </p>
-              </div>
+            <div className="mt-6 border-t border-slate-100 pt-4">
               <p className="text-center text-[11px] font-medium text-slate-400">
-                Staff accounts are provisioned by IT Admin. Contact IT if you need a Plant Control login.
+                Staff accounts are provisioned by IT Admin. Contact IT if you need access.
               </p>
             </div>
           </div>
