@@ -94,9 +94,7 @@ $bridgeFiles = @(
   'lib\nativeManufacturing.js',
   'batchCompleteAuto.js'
 )
-$sdkFiles = @(
-  'FinishedGoodDescriptionHelper.cs',
-  'HyperMes.SageSdkApi.csproj',
+$sdkCandidateFiles = @(
   'NativeManufacturingService.cs',
   'FinishedGoodsReceiptController.cs',
   'ManufacturingProcessController.cs'
@@ -118,14 +116,25 @@ foreach ($rel in $bridgeFiles) {
   }
 }
 
+$sdkFilesToUpdate = @()
 if (-not $SkipSdk) {
-  Write-Host "[3/6] Downloading C# Sage SDK files from $SourceCommit..."
-  foreach ($rel in $sdkFiles) {
-    $staged = Join-Path "$stage\sdk" $rel
-    Invoke-WebRequest -Uri "$rawBase/sage-sdk-api/HyperMes.SageSdkApi/$rel" -OutFile $staged -UseBasicParsing
+  Write-Host "[3/6] Downloading matching C# Sage SDK files from $SourceCommit..."
+  $existingCsprojText = Get-Content -LiteralPath $sdkCsproj -Raw
+  Copy-Item -LiteralPath $sdkCsproj -Destination (Join-Path "$backup\sdk" 'HyperMes.SageSdkApi.csproj') -Force
+
+  # Always stage the shared helper
+  Invoke-WebRequest -Uri "$rawBase/sage-sdk-api/HyperMes.SageSdkApi/FinishedGoodDescriptionHelper.cs" -OutFile (Join-Path "$stage\sdk" 'FinishedGoodDescriptionHelper.cs') -UseBasicParsing
+  $sdkFilesToUpdate += 'FinishedGoodDescriptionHelper.cs'
+
+  # Only update controller/service files that already exist in this server's csproj
+  foreach ($rel in $sdkCandidateFiles) {
     $existing = Join-Path $sdkProjDir $rel
-    if (Test-Path -LiteralPath $existing) {
+    if ($existingCsprojText -match [regex]::Escape($rel) -and (Test-Path -LiteralPath $existing)) {
+      Invoke-WebRequest -Uri "$rawBase/sage-sdk-api/HyperMes.SageSdkApi/$rel" -OutFile (Join-Path "$stage\sdk" $rel) -UseBasicParsing
       Copy-Item -LiteralPath $existing -Destination (Join-Path "$backup\sdk" $rel) -Force
+      $sdkFilesToUpdate += $rel
+    } else {
+      Write-Host "  -> Skipping $rel (not part of this server's current csproj)"
     }
   }
 }
@@ -173,8 +182,17 @@ try {
     }
     Start-Sleep -Seconds 2
 
-    foreach ($rel in $sdkFiles) {
+    foreach ($rel in $sdkFilesToUpdate) {
       Copy-Item -LiteralPath (Join-Path "$stage\sdk" $rel) -Destination (Join-Path $sdkProjDir $rel) -Force
+    }
+    # Preserve the server's existing csproj and only register FinishedGoodDescriptionHelper.cs if missing
+    $csprojNow = Get-Content -LiteralPath $sdkCsproj -Raw
+    if ($csprojNow -notmatch 'FinishedGoodDescriptionHelper\.cs') {
+      $patchedCsproj = $csprojNow -replace '(<Compile Include="FinishedGoodsReceiptController\.cs"\s*/>)', "<Compile Include=`"FinishedGoodDescriptionHelper.cs`" />`r`n    `$1"
+      if ($patchedCsproj -eq $csprojNow) {
+        $patchedCsproj = $csprojNow -replace '(<Compile Include="Program\.cs"\s*/>)', "<Compile Include=`"FinishedGoodDescriptionHelper.cs`" />`r`n    `$1"
+      }
+      Set-Content -LiteralPath $sdkCsproj -Value $patchedCsproj -Encoding UTF8 -NoNewline
     }
     $sdkReplaced = $true
 
@@ -222,9 +240,15 @@ try {
     }
   }
   if ($sdkReplaced) {
-    foreach ($rel in $sdkFiles) {
+    $bakCsproj = Join-Path "$backup\sdk" 'HyperMes.SageSdkApi.csproj'
+    if (Test-Path -LiteralPath $bakCsproj) { Copy-Item -LiteralPath $bakCsproj -Destination $sdkCsproj -Force }
+    foreach ($rel in $sdkFilesToUpdate) {
       $bak = Join-Path "$backup\sdk" $rel
-      if (Test-Path -LiteralPath $bak) { Copy-Item -LiteralPath $bak -Destination (Join-Path $sdkProjDir $rel) -Force }
+      if (Test-Path -LiteralPath $bak) {
+        Copy-Item -LiteralPath $bak -Destination (Join-Path $sdkProjDir $rel) -Force
+      } elseif ($rel -eq 'FinishedGoodDescriptionHelper.cs') {
+        Remove-Item -LiteralPath (Join-Path $sdkProjDir $rel) -Force -ErrorAction SilentlyContinue
+      }
     }
     if ($msbuild) {
       & $msbuild $sdkCsproj /p:Configuration=Debug /p:Platform=AnyCPU /m /v:minimal | Out-Null
