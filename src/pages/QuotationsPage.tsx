@@ -235,6 +235,7 @@ export default function QuotationsPage() {
   const [draftLines, setDraftLines] = useState<DraftLine[]>(() => [makeEmptyDraftLine()]);
   const [openCatalogRowKey, setOpenCatalogRowKey] = useState<string | null>(null);
   const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogCategory, setCatalogCategory] = useState<'All' | 'Finished Feeds' | 'Chicks' | 'Equipment & Vet Meds'>('All');
 
   // Price memory map (code -> last unit price)
   const [priceMemory, setPriceMemory] = useState<Record<string, number>>(() => {
@@ -455,26 +456,42 @@ export default function QuotationsPage() {
     return items;
   }, [feedProducts, sageDescriptionByCode]);
 
+  const catalogCategoryCounts = useMemo(() => {
+    const counts = {
+      All: unifiedCatalog.length,
+      'Finished Feeds': 0,
+      Chicks: 0,
+      'Equipment & Vet Meds': 0,
+    };
+    for (const item of unifiedCatalog) {
+      counts[item.category] += 1;
+    }
+    return counts;
+  }, [unifiedCatalog]);
+
   const filteredCatalog = useMemo(() => {
     const q = catalogQuery.trim().toLowerCase();
-    if (!q) return unifiedCatalog.slice(0, 80);
     const qNorm = stripLeadingZerosInCode(q);
     return unifiedCatalog
-      .filter(
-        (c) =>
+      .filter((c) => {
+        if (catalogCategory !== 'All' && c.category !== catalogCategory) return false;
+        if (!q) return true;
+        return (
           c.item_code.toLowerCase().includes(q) ||
           c.description.toLowerCase().includes(q) ||
+          c.category.toLowerCase().includes(q) ||
           stripLeadingZerosInCode(c.item_code).includes(qNorm)
-      )
-      .slice(0, 60);
-  }, [unifiedCatalog, catalogQuery]);
+        );
+      })
+      .slice(0, 120);
+  }, [unifiedCatalog, catalogQuery, catalogCategory]);
 
   const selectedCustomer = useMemo(
     () => (customerMode === 'account' && selectedCustomerId ? customers.find((c) => c.id === selectedCustomerId) || null : null),
     [customerMode, selectedCustomerId, customers]
   );
 
-  // Live totals calculation
+  // Live totals calculation (unit prices are VAT-inclusive "Price (In)", matching Sage 200 Evolution)
   const computedDraft = useMemo(() => {
     let subtotal = 0;
     let discountAmount = 0;
@@ -486,13 +503,13 @@ export default function QuotationsPage() {
       const price = Math.max(0, Number(l.unit_price_raw || 0));
       const discPct = Math.max(0, Math.min(100, Number(l.discount_pct_raw || 0)));
       const vatPct = Math.max(0, Math.min(100, Number(l.vat_pct_raw || 0)));
-      const gross = qty * price;
-      const lineDisc = gross * (discPct / 100);
-      const afterDisc = gross - lineDisc;
-      const lineTax = afterDisc * (vatPct / 100);
-      const lineTotal = afterDisc + lineTax;
+      const grossIncl = qty * price;
+      const lineDisc = grossIncl * (discPct / 100);
+      const lineTotal = grossIncl - lineDisc;
+      const lineExclAfterDisc = vatPct > 0 ? lineTotal / (1 + vatPct / 100) : lineTotal;
+      const lineTax = lineTotal - lineExclAfterDisc;
       if (qty > 0 && (l.item_code.trim() || l.description.trim())) {
-        subtotal += gross;
+        subtotal += lineExclAfterDisc + lineDisc;
         discountAmount += lineDisc;
         taxTotal += lineTax;
         if (discPct > maxDiscPct) maxDiscPct = discPct;
@@ -2044,88 +2061,50 @@ export default function QuotationsPage() {
 
                 <div className="space-y-2.5">
                   {computedDraft.evaluated.map((line, idx) => {
-                    const isPickerOpen = openCatalogRowKey === line.rowKey;
                     return (
                       <div
                         key={line.rowKey}
                         className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 grid grid-cols-12 gap-2 items-end"
                       >
-                        {/* Searchable SKU / Catalog Picker */}
-                        <div className="col-span-12 sm:col-span-3 relative">
+                        {/* Searchable SKU / Pop-out Catalog Picker */}
+                        <div className="col-span-12 sm:col-span-3">
                           <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
                             Item Code #{idx + 1} *
                           </label>
-                          <div className="relative">
+                          <div className="flex items-center gap-1.5">
                             <input
                               type="text"
                               value={line.item_code}
-                              onFocus={() => {
-                                setOpenCatalogRowKey(line.rowKey);
-                                setCatalogQuery(line.item_code);
+                              onClick={() => {
+                                if (!line.item_code.trim()) {
+                                  setCatalogQuery('');
+                                  setCatalogCategory('All');
+                                  setOpenCatalogRowKey(line.rowKey);
+                                }
                               }}
-                              onBlur={() => setTimeout(() => setOpenCatalogRowKey((cur) => (cur === line.rowKey ? null : cur)), 160)}
                               onChange={(e) => {
                                 const val = e.target.value;
                                 setDraftLines((prev) =>
                                   prev.map((r) => (r.rowKey === line.rowKey ? { ...r, item_code: val } : r))
                                 );
-                                setOpenCatalogRowKey(line.rowKey);
-                                setCatalogQuery(val);
                               }}
-                              placeholder="DOC, BSC50, TF3..."
-                              className="w-full rounded-lg border border-slate-300 bg-white pl-2.5 pr-7 py-1.5 font-mono text-xs font-extrabold uppercase text-slate-900 focus:border-teal-600 focus:outline-none"
+                              placeholder="Click to search..."
+                              className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-extrabold uppercase text-slate-900 focus:border-teal-600 focus:outline-none"
                             />
-                            <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCatalogQuery(line.item_code || '');
+                                setCatalogCategory('All');
+                                setOpenCatalogRowKey(line.rowKey);
+                              }}
+                              className="inline-flex h-[32px] shrink-0 items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 text-[11px] font-bold text-teal-800 transition hover:bg-teal-600 hover:text-white hover:border-teal-600"
+                              title="Search & select product from catalog"
+                            >
+                              <Search className="h-3.5 w-3.5" />
+                              <span className="hidden md:inline">Browse</span>
+                            </button>
                           </div>
-
-                          {isPickerOpen && (
-                            <div className="absolute left-0 top-full z-40 mt-1 w-full sm:w-96 max-w-[90vw] max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                              {filteredCatalog.map((item) => {
-                                const codeKey = item.item_code.toUpperCase();
-                                const liveSage = activeSagePriceMap.get(codeKey);
-                                const baseUsd = priceMemory[codeKey] ?? item.default_price;
-                                const displayPrice =
-                                  liveSage !== undefined
-                                    ? liveSage.incl
-                                    : baseUsd !== undefined
-                                    ? currency === 'ZWG'
-                                      ? Math.round(baseUsd * usdToZwgRate * 100) / 100
-                                      : baseUsd
-                                    : undefined;
-                                return (
-                                  <button
-                                    key={item.key}
-                                    type="button"
-                                    onMouseDown={(e) => {
-                                      e.preventDefault();
-                                      applyCatalogItemToRow(line.rowKey, item);
-                                    }}
-                                    className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-teal-50"
-                                  >
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="font-mono font-extrabold text-[#0a1829]">{item.item_code}</span>
-                                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-500">
-                                          {item.category}
-                                        </span>
-                                      </div>
-                                      <p className="text-[11px] text-slate-700 truncate">{item.description}</p>
-                                    </div>
-                                    {displayPrice !== undefined && (
-                                      <span className="shrink-0 font-mono text-[11px] font-bold text-teal-700">
-                                        {currency === 'ZWG' ? `ZWG ${displayPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `$${displayPrice.toFixed(2)}`}
-                                      </span>
-                                    )}
-                                  </button>
-                                );
-                              })}
-                              {filteredCatalog.length === 0 && (
-                                <p className="px-2.5 py-2 text-[11px] text-slate-500">
-                                  Custom code <strong>{line.item_code}</strong> — type description on the right.
-                                </p>
-                              )}
-                            </div>
-                          )}
                         </div>
 
                         {/* Item Description */}
@@ -2371,6 +2350,192 @@ export default function QuotationsPage() {
                   {saving ? 'Saving...' : editingId ? 'Update & Preview Quote' : 'Save & Preview Quote'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full Pop-Out Product Catalog Picker Modal (never clipped by modal edges) */}
+      {openCatalogRowKey && (
+        <div
+          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/65 sm:p-4 backdrop-blur-xs"
+          onClick={() => setOpenCatalogRowKey(null)}
+        >
+          <div
+            className="flex h-[88dvh] sm:h-auto sm:max-h-[84vh] w-full sm:max-w-3xl flex-col overflow-hidden bg-white sm:rounded-2xl border border-slate-200 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="shrink-0 bg-[#0a1829] px-5 py-3.5 text-white border-b-2 border-[#f39200] flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm sm:text-base font-extrabold tracking-tight">
+                  Select Product from Catalog
+                </h3>
+                <p className="text-[11px] text-slate-300 mt-0.5">
+                  Showing live <span className="font-bold text-amber-300">{currency}</span> pricing — search by code or product name, or filter by category.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpenCatalogRowKey(null)}
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Search & Category Pills */}
+            <div className="shrink-0 border-b border-slate-200 bg-slate-50 px-5 py-3.5 space-y-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={catalogQuery}
+                  onChange={(e) => setCatalogQuery(e.target.value)}
+                  placeholder="Search SKU or name — e.g. BSC50, Grower, DOC, Feeder, Ashoxy..."
+                  className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-9 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20"
+                />
+                {catalogQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setCatalogQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    title="Clear search"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['All', 'Finished Feeds', 'Chicks', 'Equipment & Vet Meds'] as const).map((cat) => {
+                  const active = catalogCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCatalogCategory(cat)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? 'bg-[#0a1829] text-white shadow-xs'
+                          : 'border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-800'
+                      }`}
+                    >
+                      <span>{cat}</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
+                          active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {catalogCategoryCounts[cat]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Product Results Grid */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 bg-white">
+              {filteredCatalog.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {filteredCatalog.map((item) => {
+                    const codeKey = item.item_code.toUpperCase();
+                    const liveSage = activeSagePriceMap.get(codeKey);
+                    const baseUsd = priceMemory[codeKey] ?? item.default_price;
+                    const displayPrice =
+                      liveSage !== undefined
+                        ? liveSage.incl
+                        : baseUsd !== undefined
+                        ? currency === 'ZWG'
+                          ? Math.round(baseUsd * usdToZwgRate * 100) / 100
+                          : baseUsd
+                        : undefined;
+                    const categoryPillClass =
+                      item.category === 'Finished Feeds'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : item.category === 'Chicks'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-sky-50 text-sky-700 border-sky-200';
+
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => applyCatalogItemToRow(openCatalogRowKey, item)}
+                        className="group flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left transition hover:border-teal-500 hover:bg-teal-50/50 hover:shadow-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-xs font-black text-[#0a1829] group-hover:text-teal-800">
+                              {item.item_code}
+                            </span>
+                            <span className={`rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold ${categoryPillClass}`}>
+                              {item.category}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs font-semibold text-slate-800 leading-snug">
+                            {item.description}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          {displayPrice !== undefined ? (
+                            <>
+                              <p className="font-mono text-xs font-extrabold text-teal-700">
+                                {currency === 'ZWG'
+                                  ? `ZWG ${displayPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                  : `$${displayPrice.toFixed(2)}`}
+                              </p>
+                              {liveSage && liveSage.vatPct > 0 && (
+                                <p className="text-[9.5px] font-medium text-slate-400">
+                                  incl. {liveSage.vatPct}% VAT
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-[10px] font-semibold text-slate-400">Set price</span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center">
+                  <p className="text-sm font-extrabold text-slate-800">No catalog item matched &ldquo;{catalogQuery}&rdquo;</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    You can still use it as a custom item code and enter the description and price manually.
+                  </p>
+                  {catalogQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const custom = catalogQuery.trim().toUpperCase();
+                        setDraftLines((prev) =>
+                          prev.map((r) => (r.rowKey === openCatalogRowKey ? { ...r, item_code: custom } : r))
+                        );
+                        setOpenCatalogRowKey(null);
+                      }}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#0a1829] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#162d47]"
+                    >
+                      Use Custom Code &ldquo;{catalogQuery.trim().toUpperCase()}&rdquo;
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="shrink-0 flex items-center justify-between border-t border-slate-200 bg-slate-50 px-5 py-2.5 text-[11px] text-slate-500">
+              <span>Showing {filteredCatalog.length} product(s)</span>
+              <button
+                type="button"
+                onClick={() => setOpenCatalogRowKey(null)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-bold text-slate-700 hover:bg-slate-100"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>
