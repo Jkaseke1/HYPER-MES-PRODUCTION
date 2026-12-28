@@ -5,6 +5,7 @@ import GRNApprovalButtons from '../components/approval/GRNApprovalButtons';
 import TransporterPicker from '../components/grn/TransporterPicker';
 import PendingTransporterDetails from '../components/grn/PendingTransporterDetails';
 import { canEditGrnTransport } from '../lib/transportPermissions';
+import { isMatthewJongaInventoryUser } from '../lib/roleAccess';
 import ApprovalHistory from '../components/approval/ApprovalHistory';
 import GRNAttachments from '../components/grn/GRNAttachments';
 import ReturnToSupplierModal from '../components/grn/ReturnToSupplierModal';
@@ -108,8 +109,9 @@ const RTS_STATUS_DETAILS: Record<string, { label: string; description: string; t
 export default function GoodsReceivedPage() {
   const { profile } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const canViewInboundTransportDetails = ['admin', 'raw_material_manager', 'rm_manager', 'warehouse_manager', 'weighbridge', 'weigh_bridge'].includes(profile?.role || '');
-  const canCaptureTransportCost = ['admin', 'raw_material_manager', 'rm_manager', 'warehouse_manager'].includes(profile?.role || '');
+  const hasInventoryOverride = isMatthewJongaInventoryUser(profile);
+  const canViewInboundTransportDetails = ['admin', 'raw_material_manager', 'rm_manager', 'warehouse_manager', 'weighbridge', 'weigh_bridge'].includes(profile?.role || '') || hasInventoryOverride;
+  const canCaptureTransportCost = ['admin', 'raw_material_manager', 'rm_manager', 'warehouse_manager'].includes(profile?.role || '') || hasInventoryOverride;
   const canCompleteGrnCosting = ['admin', 'finance', 'production_receiver', 'supervisor', 'production_manager', 'raw_material_manager', 'rm_manager'].includes(profile?.role || '');
   const canManageGrnCorrections = ['admin', 'finance', 'accountant', 'raw_material_manager', 'rm_manager', 'warehouse_manager', 'production_manager'].includes(profile?.role || '');
   const [grns, setGrns] = useState<GoodsReceivedNote[]>([]);
@@ -539,8 +541,8 @@ export default function GoodsReceivedPage() {
     if (inCorrection && editWeighBridgeTicketId !== (grn.weigh_bridge_ticket_id || 'none')) return <section className="border border-amber-200 bg-amber-50 p-4"><h3 className="font-semibold">Transport costs</h3><p className="mt-2 text-sm">Save the changed weighbridge link and reopen this GRV before editing transport costs.</p></section>;
     const hired = ticket.inbound_transport_mode === 'company_hired';
     const transporter = Array.isArray(ticket.inbound_transporters) ? ticket.inbound_transporters[0] : ticket.inbound_transporters;
-    const canCorrectTransport = canEditGrnTransport(profile?.role, grn.status, viewTransportClaim?.status);
-    return <div className={`rounded-lg border p-2.5 ${hired ? 'border-amber-200 bg-amber-50/60' : 'border-slate-200 bg-slate-50'}`}><div className="flex items-center gap-1.5 mb-1.5"><ShieldCheck className={`w-3.5 h-3.5 ${hired ? 'text-amber-700' : 'text-slate-500'}`} /><h3 className="text-xs font-semibold text-slate-700">Transport costs</h3></div>{hired ? <><div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs"><div><span className="text-slate-400">Mode:</span> <span className="font-semibold text-amber-800">Company-hired</span></div><div><span className="text-slate-400">Transporter:</span> <span className="text-slate-800">{transporter?.name || 'Not recorded'} {transporter?.transporter_code ? `(${transporter.transporter_code})` : ''}</span></div><div><span className="text-slate-400">Transport total:</span> <span className="font-mono text-slate-800">{viewTransportClaim ? `${viewTransportClaim.currency_code} ${viewTransportClaim.calculated_amount}` : 'Missing'}</span></div><div><span className="text-slate-400">Supplier document:</span> <span className="font-mono text-slate-800">{viewTransportClaim?.invoice_number || viewTransportClaim?.waybill_reference || 'Missing'}</span></div></div>{canCorrectTransport && !viewTransportClaim && ['admin', 'raw_material_manager', 'rm_manager'].includes(profile?.role || '') && <details className="mt-3 border-t border-amber-200 pt-3" open={!ticket.inbound_transporter_id}><summary className="cursor-pointer text-xs font-semibold text-amber-900">Select / add transporter</summary><div className="mt-2"><TransporterPicker value={ticket.inbound_transporter_id || ''} onSelect={async selected => {
+    const canCorrectTransport = canEditGrnTransport(profile?.role, grn.status, viewTransportClaim?.status, profile);
+    return <div className={`rounded-lg border p-2.5 ${hired ? 'border-amber-200 bg-amber-50/60' : 'border-slate-200 bg-slate-50'}`}><div className="flex items-center gap-1.5 mb-1.5"><ShieldCheck className={`w-3.5 h-3.5 ${hired ? 'text-amber-700' : 'text-slate-500'}`} /><h3 className="text-xs font-semibold text-slate-700">Transport costs</h3></div>{hired ? <><div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs"><div><span className="text-slate-400">Mode:</span> <span className="font-semibold text-amber-800">Company-hired</span></div><div><span className="text-slate-400">Transporter:</span> <span className="text-slate-800">{transporter?.name || 'Not recorded'} {transporter?.transporter_code ? `(${transporter.transporter_code})` : ''}</span></div><div><span className="text-slate-400">Transport total:</span> <span className="font-mono text-slate-800">{viewTransportClaim ? `${viewTransportClaim.currency_code} ${viewTransportClaim.calculated_amount}` : 'Missing'}</span></div><div><span className="text-slate-400">Supplier document:</span> <span className="font-mono text-slate-800">{viewTransportClaim?.invoice_number || viewTransportClaim?.waybill_reference || 'Missing'}</span></div></div>{canCorrectTransport && !viewTransportClaim && (['admin', 'raw_material_manager', 'rm_manager'].includes(profile?.role || '') || hasInventoryOverride) && <details className="mt-3 border-t border-amber-200 pt-3" open={!ticket.inbound_transporter_id}><summary className="cursor-pointer text-xs font-semibold text-amber-900">Select / add transporter</summary><div className="mt-2"><TransporterPicker value={ticket.inbound_transporter_id || ''} onSelect={async selected => {
       const { error } = await supabase.rpc('complete_pending_grn_transporter', { p_grn_id: grn.id, p_transporter_id: selected.id });
       if (error) throw error;
       setViewing(current => current?.id === grn.id ? { ...current, weigh_bridge_tickets: Array.isArray((current as any).weigh_bridge_tickets) ? [{ ...ticket, inbound_transporter_id: selected.id, haulier_code: selected.transporter_code, inbound_transporters: selected }] : { ...ticket, inbound_transporter_id: selected.id, haulier_code: selected.transporter_code, inbound_transporters: selected } } as any : current);
@@ -819,7 +821,7 @@ export default function GoodsReceivedPage() {
       toast.error('This GRN does not have a company-hired transporter selected at the weighbridge.');
       return;
     }
-    if (!canEditGrnTransport(profile?.role, viewing.status, viewTransportClaim?.status)) {
+    if (!canEditGrnTransport(profile?.role, viewing.status, viewTransportClaim?.status, profile)) {
       toast.error('Transport cost evidence is locked after GRN approval.');
       return;
     }
@@ -1977,7 +1979,7 @@ export default function GoodsReceivedPage() {
                             </span>
                           </div>
 
-                          {companyHired && ['admin', 'raw_material_manager', 'rm_manager'].includes(profile?.role || '') && <details className="mt-3 border-t border-orange-200 pt-3">
+                          {companyHired && (['admin', 'raw_material_manager', 'rm_manager'].includes(profile?.role || '') || hasInventoryOverride) && <details className="mt-3 border-t border-orange-200 pt-3">
                             <summary className="cursor-pointer text-sm font-semibold text-orange-800">Edit transporter</summary>
                             <div className="mt-3"><TransporterPicker value={ticket.inbound_transporter_id || ''} onSelect={async (selected) => {
                               const { error } = await supabase.rpc('set_ticket_transporter_before_grn', { p_ticket_id: ticket.id, p_transporter_id: selected.id });

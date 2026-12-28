@@ -27,6 +27,7 @@ import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { isMatthewJongaInventoryUser } from '../lib/roleAccess';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 import TransporterAccounts, {
   type RateInput,
@@ -161,9 +162,9 @@ export default function InboundTransportPage() {
     currency: 'USD',
   });
 
-  const canPrepare = ['admin', 'md', 'raw_material_manager', 'rm_manager', 'warehouse_manager'].includes(
-    profile?.role || ''
-  );
+  const canPrepare =
+    ['admin', 'md', 'raw_material_manager', 'rm_manager', 'warehouse_manager'].includes(profile?.role || '') ||
+    isMatthewJongaInventoryUser(profile);
   const canReview = ['admin', 'md'].includes(profile?.role || '');
   const canConfigureTransporters = profile?.role === 'admin';
 

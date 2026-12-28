@@ -3,6 +3,28 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import type { PermissionCode } from '../types/permissions';
 import { isReadOnlyRole, isReadOnlyPermission } from '../lib/readOnlyAccess';
+import { isMatthewJongaInventoryUser } from '../lib/roleAccess';
+
+const INVENTORY_OVERRIDE_PERMISSIONS = [
+  'raw_materials.view',
+  'raw_materials.create',
+  'raw_materials.edit',
+  'grn.view',
+  'grn.create',
+  'grn.edit',
+  'grn.approve',
+  'warehouse.view',
+  'warehouse.transfer',
+  'warehouse.adjust',
+] as const;
+
+const INVENTORY_OVERRIDE_ROLES = [
+  'raw_material_manager',
+  'rm_manager',
+  'warehouse_manager',
+  'warehouse_clerk',
+  'weighbridge',
+] as const;
 
 interface UserPermissions {
   permissions: Set<string>;
@@ -38,10 +60,17 @@ export function usePermissions() {
         // If user has no roles assigned, check profile.role and assign default
         if (roles.length === 0 && profile?.role) {
           // Fallback to legacy role system
-          const legacyPermissions = getLegacyPermissions(profile.role);
+          const legacyPermissions = new Set(getLegacyPermissions(profile.role));
+          const resolvedRoles = [profile.role];
+          if (isMatthewJongaInventoryUser(profile)) {
+            INVENTORY_OVERRIDE_PERMISSIONS.forEach((p) => legacyPermissions.add(p));
+            INVENTORY_OVERRIDE_ROLES.forEach((r) => {
+              if (!resolvedRoles.includes(r)) resolvedRoles.push(r);
+            });
+          }
           setState({
-            permissions: new Set(legacyPermissions),
-            roles: [profile.role],
+            permissions: legacyPermissions,
+            roles: resolvedRoles,
             loading: false,
           });
           return;
@@ -68,6 +97,13 @@ export function usePermissions() {
           });
         });
 
+        if (isMatthewJongaInventoryUser(profile)) {
+          INVENTORY_OVERRIDE_PERMISSIONS.forEach((p) => permSet.add(p));
+          INVENTORY_OVERRIDE_ROLES.forEach((r) => {
+            if (!roles.includes(r)) roles.push(r);
+          });
+        }
+
         setState({
           permissions: permSet,
           roles,
@@ -77,10 +113,17 @@ export function usePermissions() {
         console.error('Error loading permissions:', error);
         // Fallback to legacy role
         if (profile?.role) {
-          const legacyPermissions = getLegacyPermissions(profile.role);
+          const legacyPermissions = new Set(getLegacyPermissions(profile.role));
+          const resolvedRoles = [profile.role];
+          if (isMatthewJongaInventoryUser(profile)) {
+            INVENTORY_OVERRIDE_PERMISSIONS.forEach((p) => legacyPermissions.add(p));
+            INVENTORY_OVERRIDE_ROLES.forEach((r) => {
+              if (!resolvedRoles.includes(r)) resolvedRoles.push(r);
+            });
+          }
           setState({
-            permissions: new Set(legacyPermissions),
-            roles: [profile.role],
+            permissions: legacyPermissions,
+            roles: resolvedRoles,
             loading: false,
           });
         } else {

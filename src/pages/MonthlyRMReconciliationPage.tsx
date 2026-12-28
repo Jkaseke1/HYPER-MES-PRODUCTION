@@ -3,6 +3,7 @@ import { Download, Send, CheckCircle, RefreshCw, Package, AlertTriangle, Clock }
 import { format, startOfMonth, endOfMonth, subMonths } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { isMatthewJongaInventoryUser } from '../lib/roleAccess';
 import StatCard from '../components/ui/StatCard';
 import {
   buildFinishedGoodExclusionSets,
@@ -103,7 +104,10 @@ export default function MonthlyRMReconciliationPage() {
   const [generating, setGenerating] = useState(false);
 
   const period = monthOptions[selectedMonth];
-  const isWarehouseManager = profile?.role === 'warehouse_manager' || profile?.role === 'admin';
+  const isWarehouseManager =
+    profile?.role === 'warehouse_manager' ||
+    profile?.role === 'admin' ||
+    isMatthewJongaInventoryUser(profile);
   const isFinance = profile?.role === 'finance' || profile?.role === 'accountant' || profile?.role === 'admin';
 
   const currentTabType = TAB_MATERIAL_TYPES[activeTab];

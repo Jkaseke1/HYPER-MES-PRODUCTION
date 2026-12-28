@@ -14,6 +14,7 @@ import {
 import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { isMatthewJongaInventoryUser } from '../lib/roleAccess';
 import Modal from '../components/ui/Modal';
 import StatusBadge from '../components/ui/StatusBadge';
 import toast from 'react-hot-toast';
@@ -995,7 +996,7 @@ export default function StockTakeDetailPage() {
     }
   };
 
-  const canManage = ['admin', 'warehouse_manager', 'raw_material_manager'].includes(profile?.role || '');
+  const canManage = ['admin', 'warehouse_manager', 'raw_material_manager'].includes(profile?.role || '') || isMatthewJongaInventoryUser(profile);
   const canApproveVariance = ['admin', 'finance', 'accountant'].includes(profile?.role || '');
   const hasReadySageSnapshot = stockTake?.baseline_source === 'sage_sdk' && stockTake?.baseline_sync_status === 'READY' && Boolean(stockTake?.baseline_snapshot_at);
   const canEdit = hasReadySageSnapshot && (stockTake?.status === 'OPEN' || stockTake?.status === 'FROZEN');

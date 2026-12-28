@@ -43,6 +43,56 @@ export interface AccessProfile {
   full_name?: string | null;
 }
 
+const INVENTORY_SECTION_PATHS = [
+  '/weigh-bridge',
+  '/inbound-transport',
+  '/goods-received',
+  '/quality-inspection',
+  '/warehouse',
+  '/raw-materials',
+  '/stock-take',
+  '/material-transfer',
+  '/rm-stock-dashboard',
+  '/rm-receipts-matrix',
+  '/rm-issues-matrix',
+  '/rm-history',
+  '/rm-prices',
+  '/reports/bulk-rm-position',
+  '/reports/intake-movement',
+  '/reports/stock-movement-drs',
+  '/reports/logistics-stock-movement',
+];
+
+const MATERIAL_TRANSFER_CREATOR_ROLES = new Set([
+  'admin',
+  'md',
+  'production_manager',
+  'supervisor',
+  'warehouse_manager',
+  'warehouse_clerk',
+  'raw_material_manager',
+  'rm_manager',
+  'logistics',
+  'weighbridge',
+]);
+
+export function isMatthewJongaInventoryUser(profile?: AccessProfile | null): boolean {
+  const email = String(profile?.email || '').trim().toLowerCase();
+  const fullName = String(profile?.full_name || '').trim().toLowerCase();
+  if (email === 'accounts05@hyperfeeds.co.zw') {
+    return true;
+  }
+  if (fullName.includes('matthew') && fullName.includes('jonga')) {
+    return true;
+  }
+  return false;
+}
+
+export function canCreateMaterialTransfer(profile?: AccessProfile | null): boolean {
+  const role = String(profile?.role || '').trim().toLowerCase();
+  return MATERIAL_TRANSFER_CREATOR_ROLES.has(role) || isMatthewJongaInventoryUser(profile);
+}
+
 export function canAccessProductionNotices(profile?: AccessProfile | null): boolean {
   const role = String(profile?.role || '').trim().toLowerCase();
   const email = String(profile?.email || '').trim().toLowerCase();
@@ -67,6 +117,12 @@ export function canAccessPath(role: MesRole, path: string, profile?: AccessProfi
     return role === 'admin';
   }
   if (isFullAccessRole(role)) return true;
+  if (
+    isMatthewJongaInventoryUser(profile) &&
+    INVENTORY_SECTION_PATHS.some((invPath) => cleanPath === invPath || cleanPath.startsWith(`${invPath}/`))
+  ) {
+    return true;
+  }
   const allowedPaths = rolePaths[role ?? ''];
 
   // Unknown legacy roles retain the dashboard until their role is assigned.

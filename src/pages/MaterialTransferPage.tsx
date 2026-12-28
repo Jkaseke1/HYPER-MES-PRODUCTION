@@ -14,6 +14,7 @@ import StatusBadge from '../components/ui/StatusBadge';
 import ApprovalHistory from '../components/approval/ApprovalHistory';
 import StockTakeFrozenBanner from '../components/stock/StockTakeFrozenBanner';
 import { useAuth } from '../context/AuthContext';
+import { canCreateMaterialTransfer } from '../lib/roleAccess';
 import { Link, useSearchParams } from 'react-router-dom';
 
 interface MaterialTransfer {
@@ -1138,7 +1139,7 @@ export default function MaterialTransferPage() {
     rejected: transfers.filter(t => t.status === 'rejected').length,
   };
   const canReceiveInProduction = ['admin', 'production_manager', 'supervisor', 'operator', 'finance', 'accountant', 'production_receiver'].includes(profile?.role || '');
-  const canCreateTransfer = ['admin', 'production_manager', 'supervisor', 'warehouse_manager', 'warehouse_clerk', 'raw_material_manager', 'rm_manager', 'logistics', 'weighbridge'].includes(profile?.role || '');
+  const canCreateTransfer = canCreateMaterialTransfer(profile);
   const canReverseTransfer = ['admin', 'finance'].includes(profile?.role || '');
   const canReturnCompletedTransfer = ['admin', 'finance', 'accountant'].includes(profile?.role || '');
   const canAddIstLine = ['admin', 'finance'].includes(profile?.role || '');

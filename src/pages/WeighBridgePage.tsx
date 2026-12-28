@@ -9,6 +9,7 @@ import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { usePermissions } from '../hooks/usePermissions';
+import { isMatthewJongaInventoryUser } from '../lib/roleAccess';
 import { Dialog, DialogContent } from '../components/ui/dialog';
 import WeighBridgeTicket from '../components/grn/WeighBridgeTicket';
 import { cacheData, getCachedData } from '../lib/offlineSync';
@@ -631,7 +632,10 @@ export default function WeighBridgePage() {
                 data={form as any}
                 onChange={handleFormChange}
                 hideHeader
-                allowCompanyHiredTransport={['admin', 'raw_material_manager', 'rm_manager', 'weighbridge', 'weigh_bridge'].includes(profile?.role || '')}
+                allowCompanyHiredTransport={
+                  ['admin', 'raw_material_manager', 'rm_manager', 'weighbridge', 'weigh_bridge'].includes(profile?.role || '') ||
+                  isMatthewJongaInventoryUser(profile)
+                }
               />
             </div>
             {/* Sticky Footer */}
