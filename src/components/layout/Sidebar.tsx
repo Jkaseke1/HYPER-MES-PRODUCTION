@@ -40,10 +40,7 @@ import {
   Waypoints,
   Inbox,
   PlusCircle,
-  Send,
   CheckSquare,
-  Building2,
-  Sliders,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { canAccessPath, canAccessProductionNotices } from '../../lib/roleAccess';
@@ -65,14 +62,10 @@ const navGroups: NavGroup[] = [
     label: 'Requests & Approvals',
     icon: Inbox,
     items: [
-      { to: '/requests', icon: LayoutDashboard, label: 'Requests Dashboard' },
+      { to: '/requests', icon: LayoutDashboard, label: 'Requests Hub' },
       { to: '/requests/new', icon: PlusCircle, label: 'New Request' },
-      { to: '/requests/my-requests', icon: Send, label: 'My Requests' },
       { to: '/requests/approvals', icon: CheckSquare, label: 'My Approvals' },
-      { to: '/requests/departments', icon: Building2, label: 'Department Queues' },
-      { to: '/requests/templates', icon: FileText, label: 'Request Templates' },
-      { to: '/requests/rules', icon: Sliders, label: 'Approval Rules' },
-      { to: '/requests/reports', icon: BarChart3Icon, label: 'Reports & Audit Trail' },
+      { to: '/requests/reports', icon: BarChart3Icon, label: 'Reports & Audit' },
     ],
   },
   {
@@ -262,60 +255,56 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
 
   return (
     <aside
-      className={`fixed left-0 top-0 h-full bg-[#0c1f2e] text-white z-50 transition-all duration-300 flex flex-col ${
-        collapsed ? 'w-[68px]' : 'w-[240px]'
+      className={`fixed left-0 top-0 h-full bg-gradient-to-b from-[#081521] via-[#0b1c2c] to-[#0c2233] text-white z-50 border-r border-white/[0.06] shadow-xl transition-all duration-300 flex flex-col ${
+        collapsed ? 'w-[68px]' : 'w-[248px]'
       } ${
         mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
       } lg:translate-x-0`}
     >
-      <div className="flex items-center gap-2.5 px-5 pt-5 pb-4 flex-shrink-0">
-        <div className="w-9 h-9 bg-[#00d4aa] rounded-md flex items-center justify-center flex-shrink-0">
-          <div className="w-[18px] h-[18px] border-2 border-white rounded-sm" />
+      <div className="flex items-center gap-3 px-4 pt-5 pb-4 flex-shrink-0">
+        <div className="w-9 h-9 bg-gradient-to-br from-[#00e0b5] to-[#00a888] rounded-xl flex items-center justify-center flex-shrink-0 shadow-md shadow-[#00d4aa]/20">
+          <div className="w-[17px] h-[17px] border-2 border-white rounded-sm" />
         </div>
         {!collapsed && (
           <div className="leading-tight overflow-hidden">
-            <h1 className="text-[14px] font-semibold tracking-wide text-white">PlantControl</h1>
-            <p className="text-[11px] text-white/55 uppercase tracking-wider mt-0.5">Manufacturing System</p>
+            <h1 className="text-[15px] font-bold tracking-tight text-white">PlantControl</h1>
+            <p className="text-[10px] font-semibold text-[#00d4aa]/80 uppercase tracking-[0.14em] mt-0.5">Operations ERP</p>
           </div>
         )}
       </div>
 
       {!collapsed && (
-        <div className="px-3 pb-2">
+        <div className="px-3.5 pb-3">
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/30" />
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/35" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Find module..."
-              className="w-full pl-8 pr-3 py-1.5 rounded border border-white/5 bg-white/5 text-[12px] text-white/80 placeholder:text-white/30 focus:outline-none focus:ring-1 focus:ring-[#00d4aa]/40 focus:border-[#00d4aa]/40"
+              placeholder="Jump to module..."
+              className="w-full pl-8 pr-3 py-2 rounded-lg border border-white/10 bg-white/[0.05] text-[12px] text-white/90 placeholder:text-white/35 focus:outline-none focus:ring-1 focus:ring-[#00d4aa]/50 focus:border-[#00d4aa]/50 focus:bg-white/[0.08] transition-colors"
             />
           </div>
         </div>
       )}
 
-      <nav className="flex-1 px-3 py-2 overflow-y-auto scrollbar-thin">
+      <nav className="flex-1 px-3 py-1.5 overflow-y-auto scrollbar-thin">
         {canAccessPath(profile?.role, '/', profile) && (
           <NavLink
             to="/"
             end
             onClick={onMobileMenuClose}
             className={({ isActive }) =>
-              `flex items-center gap-3 px-3 py-2.5 mb-0.5 rounded text-[16px] transition-colors ${
+              `flex items-center gap-2.5 px-3 py-2 mb-1 rounded-lg text-[13.5px] transition-all ${
                 isActive
-                  ? 'bg-white/10 text-white font-medium'
-                  : 'text-white/90 hover:text-white hover:bg-white/[0.04]'
+                  ? 'bg-[#00d4aa]/15 text-white font-semibold ring-1 ring-inset ring-[#00d4aa]/30'
+                  : 'text-white/80 hover:text-white hover:bg-white/[0.05]'
               }`
             }
           >
             {({ isActive }) => (
               <>
-                <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isActive ? 'bg-[#00d4aa]' : 'bg-transparent'}`} />
-                {!collapsed ? (
-                  <span>Dashboard</span>
-                ) : (
-                  <LayoutDashboard className={`w-[18px] h-[18px] ${isActive ? 'text-[#00d4aa]' : ''}`} />
-                )}
+                <LayoutDashboard className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-[#00d4aa]' : 'text-white/50'}`} />
+                {!collapsed && <span className="truncate">Dashboard</span>}
               </>
             )}
           </NavLink>
@@ -323,61 +312,74 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
 
         {/* Grouped Navigation */}
         {visibleGroups.map((group) => {
-          const containsActive = group.items.some((item) => item.to === location.pathname);
+          const GroupIcon = group.icon;
+          const containsActive = group.items.some((item) =>
+            item.to === '/requests'
+              ? location.pathname === '/requests' || location.pathname.startsWith('/requests/')
+              : location.pathname === item.to
+          );
           const isExpanded = normalizedQuery ? true : expandedGroup === group.label || containsActive;
           return (
-            <div key={group.label}>
+            <div key={group.label} className="mt-2.5">
               {!collapsed && (
-                <>
-                  <div className="my-3 border-t border-white/5" />
-                  <button
-                    onClick={() => toggleGroup(group.label)}
-                    className={`flex items-center justify-between w-full px-3 mb-2 text-[11px] uppercase tracking-[0.1em] font-semibold transition-colors ${
-                      containsActive ? 'text-white/70' : 'text-white/45 hover:text-white/65'
-                    }`}
-                  >
-                    <span>{group.label}</span>
-                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.label)}
+                  className={`flex items-center justify-between w-full px-2.5 py-1.5 mb-1 rounded-md text-[11px] uppercase tracking-[0.08em] font-bold transition-colors ${
+                    containsActive
+                      ? 'text-[#00d4aa] bg-white/[0.03]'
+                      : 'text-white/45 hover:text-white/75 hover:bg-white/[0.03]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <GroupIcon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                    <span className="truncate">{group.label}</span>
+                  </span>
+                  <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
+                </button>
               )}
-              {collapsed && <div className="h-px bg-white/5 my-2" />}
+              {collapsed && <div className="h-px bg-white/10 my-2" />}
               {isExpanded && !collapsed && (
-                <div>
-                  {group.items.map((item) => (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      onClick={onMobileMenuClose}
-                      className={({ isActive }) =>
-                        `flex items-center gap-3 px-3 py-2.5 mb-0.5 rounded text-[14px] transition-colors ${
-                          isActive
-                            ? 'bg-white/10 text-white font-medium'
-                            : 'text-white/75 hover:text-white hover:bg-white/[0.04]'
-                        }`
-                      }
-                    >
-                      {({ isActive }) => (
-                        <>
-                          <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isActive ? 'bg-[#00d4aa]' : 'bg-transparent'}`} />
-                          <span>{item.label}</span>
-                        </>
-                      )}
-                    </NavLink>
-                  ))}
+                <div className="space-y-0.5 pl-1">
+                  {group.items.map((item) => {
+                    const ItemIcon = item.icon;
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        end={item.to === '/requests' || item.to === '/'}
+                        onClick={onMobileMenuClose}
+                        className={({ isActive }) =>
+                          `flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
+                            isActive
+                              ? 'bg-[#00d4aa]/15 text-white font-semibold ring-1 ring-inset ring-[#00d4aa]/25 shadow-2xs'
+                              : 'text-white/70 hover:text-white hover:bg-white/[0.05]'
+                          }`
+                        }
+                      >
+                        {({ isActive }) => (
+                          <>
+                            <ItemIcon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-[#00d4aa]' : 'text-white/45'}`} />
+                            <span className="truncate">{item.label}</span>
+                          </>
+                        )}
+                      </NavLink>
+                    );
+                  })}
                 </div>
               )}
               {isExpanded && collapsed && (
-                <div>
+                <div className="space-y-0.5">
                   {group.items.map((item) => (
                     <NavLink
                       key={item.to}
                       to={item.to}
+                      end={item.to === '/requests' || item.to === '/'}
                       onClick={onMobileMenuClose}
                       title={item.label}
                       className={({ isActive }) =>
-                        `flex items-center justify-center px-2 py-2 mb-0.5 rounded transition-colors ${
-                          isActive ? 'bg-white/5 text-[#00d4aa]' : 'text-white/50 hover:text-white/70'
+                        `flex items-center justify-center px-2 py-2 rounded-lg transition-colors ${
+                          isActive ? 'bg-[#00d4aa]/15 text-[#00d4aa]' : 'text-white/50 hover:text-white/80 hover:bg-white/[0.05]'
                         }`
                       }
                     >
@@ -392,33 +394,33 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
       </nav>
 
       {/* User profile + sign out */}
-      <div className="p-3 border-t border-white/5 flex-shrink-0">
+      <div className="p-3 border-t border-white/[0.08] bg-black/15 flex-shrink-0">
         {!collapsed ? (
-          <div className="flex items-center gap-2.5 px-3 py-2">
-            <div className="w-8 h-8 bg-[#00d4aa]/20 rounded-full flex items-center justify-center text-[12px] font-semibold text-[#00d4aa] flex-shrink-0">
+          <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.06]">
+            <div className="w-8 h-8 bg-[#00d4aa]/20 ring-1 ring-[#00d4aa]/30 rounded-lg flex items-center justify-center text-[12px] font-bold text-[#00d4aa] flex-shrink-0">
               {initials}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-[13px] font-medium text-white truncate">{profile?.full_name || profile?.email || 'User'}</p>
-              <p className="text-[11px] text-white/55 truncate">{profile?.role || 'Operator'}</p>
+              <p className="text-[12.5px] font-semibold text-white truncate">{profile?.full_name || profile?.email || 'User'}</p>
+              <p className="text-[10.5px] text-white/55 capitalize truncate">{(profile?.role || 'Operator').replace(/_/g, ' ')}</p>
             </div>
             <button
               onClick={doSignOut || signOut}
               title="Sign out"
-              className="text-white/30 hover:text-red-400 transition-colors flex-shrink-0"
+              className="p-1.5 rounded-lg text-white/40 hover:text-rose-300 hover:bg-rose-500/15 transition-colors flex-shrink-0"
             >
               <LogOut className="w-4 h-4" />
             </button>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-2">
-            <div className="w-7 h-7 bg-[#00d4aa]/20 rounded-full flex items-center justify-center text-[11px] text-[#00d4aa]">
+            <div className="w-8 h-8 bg-[#00d4aa]/20 ring-1 ring-[#00d4aa]/30 rounded-lg flex items-center justify-center text-[11px] font-bold text-[#00d4aa]">
               {initials}
             </div>
             <button
               onClick={doSignOut || signOut}
               title="Sign out"
-              className="text-white/30 hover:text-red-400 transition-colors"
+              className="p-1.5 rounded-lg text-white/40 hover:text-rose-300 hover:bg-rose-500/15 transition-colors"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -426,7 +428,8 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
         )}
         <button
           onClick={onToggle}
-          className="hidden lg:flex items-center justify-center w-full py-1.5 mt-1 rounded text-white/30 hover:text-white/70 transition-all"
+          className="hidden lg:flex items-center justify-center w-full py-1.5 mt-1.5 rounded-lg text-white/35 hover:text-white/80 hover:bg-white/[0.05] transition-all"
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           {collapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
         </button>

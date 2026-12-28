@@ -5,10 +5,13 @@ import {
   CheckCircle2,
   Eye,
   Filter,
+  Inbox,
   Loader2,
   Pencil,
+  Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   XCircle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -76,6 +79,7 @@ export default function RequestsListPage({ mode }: RequestsListPageProps) {
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
   const [search, setSearch] = useState<string>('');
+  const [showMoreFilters, setShowMoreFilters] = useState<boolean>(false);
 
   // Quick action modal for My Approvals
   const [actionTarget, setActionTarget] = useState<{
@@ -237,130 +241,187 @@ export default function RequestsListPage({ mode }: RequestsListPageProps) {
         </div>
       )}
 
-      {/* Search & Filter Panel */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-6">
-          <div className="relative lg:col-span-2">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search REQ #, title, supplier, requester, Sage ref..."
-              className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-            />
-          </div>
+      {/* Decluttered Search & Filter Bar */}
+      {(() => {
+        const secondaryFilterCount =
+          (priorityFilter !== 'all' ? 1 : 0) +
+          (minAmount ? 1 : 0) +
+          (maxAmount ? 1 : 0) +
+          (fromDate ? 1 : 0) +
+          (toDate ? 1 : 0);
+        const hasAnyFilter = Boolean(
+          search || typeFilter !== 'all' || deptFilter !== 'all' || secondaryFilterCount > 0
+        );
+        return (
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[220px]">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search REQ #, title, supplier, requester, Sage ref..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                />
+              </div>
 
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as any)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-teal-500 focus:outline-none"
-          >
-            <option value="all">All Request Types</option>
-            {(Object.keys(REQUEST_TYPE_META) as RequestType[]).map((t) => (
-              <option key={t} value={t}>
-                {REQUEST_TYPE_META[t].label}
-              </option>
-            ))}
-          </select>
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as any)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-teal-500 focus:outline-none"
+              >
+                <option value="all">All Types</option>
+                {(Object.keys(REQUEST_TYPE_META) as RequestType[]).map((t) => (
+                  <option key={t} value={t}>
+                    {REQUEST_TYPE_META[t].label}
+                  </option>
+                ))}
+              </select>
 
-          <select
-            value={deptFilter}
-            onChange={(e) => setDeptFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-teal-500 focus:outline-none"
-          >
-            <option value="all">All Departments</option>
-            {departments.map((d) => (
-              <option key={d.id} value={d.name}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+              <select
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-teal-500 focus:outline-none"
+              >
+                <option value="all">All Departments</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
 
-          <select
-            value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-teal-500 focus:outline-none"
-          >
-            <option value="all">All Priorities</option>
-            <option value="critical">Critical</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
-
-          <div className="flex items-center gap-1.5">
-            <input
-              type="number"
-              min="0"
-              placeholder="Min $"
-              value={minAmount}
-              onChange={(e) => setMinAmount(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs focus:border-teal-500 focus:outline-none"
-            />
-            <input
-              type="number"
-              min="0"
-              placeholder="Max $"
-              value={maxAmount}
-              onChange={(e) => setMaxAmount(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs focus:border-teal-500 focus:outline-none"
-            />
-          </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <Filter className="h-3.5 w-3.5 text-slate-400" />
-            <span>Date range:</span>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="rounded border border-slate-300 px-2 py-1 text-xs"
-            />
-            <span>to</span>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              className="rounded border border-slate-300 px-2 py-1 text-xs"
-            />
-          </div>
-          <div className="flex items-center gap-3 text-xs">
-            <span className="font-semibold text-slate-600">{filtered.length} matching request(s)</span>
-            {(search || typeFilter !== 'all' || deptFilter !== 'all' || priorityFilter !== 'all' || minAmount || maxAmount || fromDate || toDate) && (
               <button
                 type="button"
-                onClick={() => {
-                  setSearch('');
-                  setTypeFilter('all');
-                  setDeptFilter('all');
-                  setPriorityFilter('all');
-                  setMinAmount('');
-                  setMaxAmount('');
-                  setFromDate('');
-                  setToDate('');
-                }}
-                className="font-semibold text-teal-700 hover:underline"
+                onClick={() => setShowMoreFilters((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                  showMoreFilters || secondaryFilterCount > 0
+                    ? 'border-teal-300 bg-teal-50 text-teal-800'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
               >
-                Clear filters
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Filters</span>
+                {secondaryFilterCount > 0 && (
+                  <span className="rounded-full bg-teal-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {secondaryFilterCount}
+                  </span>
+                )}
               </button>
+
+              <div className="ml-auto flex items-center gap-2.5 text-xs">
+                <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-600 tabular-nums">
+                  {filtered.length} {filtered.length === 1 ? 'request' : 'requests'}
+                </span>
+                {hasAnyFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch('');
+                      setTypeFilter('all');
+                      setDeptFilter('all');
+                      setPriorityFilter('all');
+                      setMinAmount('');
+                      setMaxAmount('');
+                      setFromDate('');
+                      setToDate('');
+                    }}
+                    className="font-semibold text-teal-700 hover:underline"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {showMoreFilters && (
+              <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Priority</label>
+                  <select
+                    value={priorityFilter}
+                    onChange={(e) => setPriorityFilter(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-teal-500 focus:outline-none"
+                  >
+                    <option value="all">All Priorities</option>
+                    <option value="critical">Critical</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Amount Range (USD)</label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Min $"
+                      value={minAmount}
+                      onChange={(e) => setMinAmount(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Max $"
+                      value={maxAmount}
+                      onChange={(e) => setMaxAmount(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                    <Filter className="h-3 w-3" /> Date Range
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="date"
+                      value={fromDate}
+                      onChange={(e) => setFromDate(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
+                    />
+                    <span className="text-xs text-slate-400">to</span>
+                    <input
+                      type="date"
+                      value={toDate}
+                      onChange={(e) => setToDate(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
             )}
-          </div>
-        </div>
-      </section>
+          </section>
+        );
+      })()}
 
       {/* Results Table (Desktop) + Responsive Cards (Mobile) */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
         {loading ? (
-          <div className="flex items-center justify-center py-16 text-slate-400">
-            <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading requests...
+          <div className="flex items-center justify-center py-16 text-slate-400 text-sm">
+            <Loader2 className="mr-2 h-5 w-5 animate-spin text-teal-600" /> Loading requests...
           </div>
         ) : filtered.length === 0 ? (
-          <div className="px-6 py-16 text-center text-slate-400">
-            <p className="text-sm font-semibold text-slate-600">No requests match your current view</p>
-            <p className="mt-1 text-xs">Adjust filters above or create a new operational request.</p>
+          <div className="px-6 py-16 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+              <Inbox className="h-6 w-6" />
+            </div>
+            <p className="mt-3 text-sm font-bold text-slate-800">No requests in this view yet</p>
+            <p className="mt-1 text-xs text-slate-500">
+              {mode === 'approvals'
+                ? 'You are all caught up — no pending approvals require your action right now.'
+                : 'Adjust your filters above or start a new operational request.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/requests/new')}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#0c1f2e] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-teal-700 transition-colors"
+            >
+              <Plus className="h-3.5 w-3.5" /> Create New Request
+            </button>
           </div>
         ) : (
           <>
