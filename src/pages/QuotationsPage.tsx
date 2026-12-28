@@ -188,6 +188,8 @@ export default function QuotationsPage() {
   // Delete Confirmation Modal
   const [deleteTarget, setDeleteTarget] = useState<QuotationRecord | null>(null);
   const [deletingQuote, setDeletingQuote] = useState(false);
+  // Convert-to-Dispatch Confirmation Modal
+  const [dispatchTarget, setDispatchTarget] = useState<QuotationRecord | null>(null);
 
   // Create / Edit Modal
   const [showForm, setShowForm] = useState(false);
@@ -641,13 +643,6 @@ export default function QuotationsPage() {
 
   const handleConvertToDispatch = async (q: QuotationRecord) => {
     if (q.status === 'converted') return;
-    if (
-      !window.confirm(
-        `Convert ${q.quote_number} (${q.customer_name} · ${q.currency || 'USD'} ${q.total_amount.toLocaleString()}) into a pending Dispatch Order?`
-      )
-    ) {
-      return;
-    }
     setConvertingQuoteId(q.id);
     try {
       const todayStr = new Date().toISOString().slice(0, 10);
@@ -719,6 +714,7 @@ export default function QuotationsPage() {
 
       if (updErr) throw updErr;
       toast.success(`Converted ${q.quote_number} → Dispatch Order ${createdDispatch?.dispatch_number || dispatchNumber}!`);
+      setDispatchTarget(null);
       void loadData(true);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to convert quotation to Dispatch Order');
@@ -1052,6 +1048,8 @@ export default function QuotationsPage() {
       );
       return (
         q.quote_number.toLowerCase().includes(s) ||
+        (q.invoice_ref || '').toLowerCase().includes(s) ||
+        (q.order_reference || '').toLowerCase().includes(s) ||
         q.customer_name.toLowerCase().includes(s) ||
         (q.customer_phone || '').toLowerCase().includes(s) ||
         (q.account_code || '').toLowerCase().includes(s) ||
@@ -1243,7 +1241,7 @@ export default function QuotationsPage() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search HFQN#, customer, phone, SKU, rep..."
+            placeholder="Search HFQN#, reference #, customer, phone, SKU..."
             className="w-full rounded-xl border border-slate-200 bg-slate-50/80 pl-9 pr-3 py-2 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/15"
           />
         </div>
@@ -1274,7 +1272,8 @@ export default function QuotationsPage() {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/90 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-                    <th className="px-5 py-3.5">Reference</th>
+                    <th className="px-5 py-3.5">Quote #</th>
+                    <th className="px-4 py-3.5">Reference No.</th>
                     <th className="px-4 py-3.5">Customer &amp; Account</th>
                     <th className="px-4 py-3.5">Line Items</th>
                     <th className="px-4 py-3.5 text-right pr-7">Grand Total</th>
@@ -1310,6 +1309,21 @@ export default function QuotationsPage() {
                               </span>
                             )}
                           </p>
+                        </td>
+
+                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                          {q.invoice_ref ? (
+                            <span className="inline-flex items-center rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 font-mono text-[11.5px] font-bold text-teal-800">
+                              {q.invoice_ref}
+                            </span>
+                          ) : (
+                            <span className="font-mono text-[11px] text-slate-400">—</span>
+                          )}
+                          {q.order_reference && (
+                            <p className="mt-0.5 font-mono text-[10.5px] text-slate-500">
+                              Order: {q.order_reference}
+                            </p>
+                          )}
                         </td>
 
                         <td className="px-4 py-3.5 align-middle">
@@ -1414,7 +1428,7 @@ export default function QuotationsPage() {
                               <button
                                 type="button"
                                 disabled={convertingQuoteId === q.id}
-                                onClick={() => void handleConvertToDispatch(q)}
+                                onClick={() => setDispatchTarget(q)}
                                 className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-[11px] font-bold text-teal-800 transition hover:bg-teal-600 hover:text-white hover:border-teal-600 disabled:opacity-60"
                                 title="Convert Approved Quotation to Dispatch Order"
                               >
@@ -1504,13 +1518,20 @@ export default function QuotationsPage() {
               <div key={q.id} className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <button
-                      type="button"
-                      onClick={() => setPrintQuote(q)}
-                      className="font-mono text-sm font-extrabold text-[#0a1829] hover:text-teal-700"
-                    >
-                      {q.quote_number}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPrintQuote(q)}
+                        className="font-mono text-sm font-extrabold text-[#0a1829] hover:text-teal-700"
+                      >
+                        {q.quote_number}
+                      </button>
+                      {q.invoice_ref && (
+                        <span className="rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-teal-800">
+                          Ref: {q.invoice_ref}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs font-bold text-slate-900 mt-0.5">{q.customer_name}</p>
                     {q.customer_phone && <p className="font-mono text-[11px] text-slate-500">{q.customer_phone}</p>}
                   </div>
@@ -1790,7 +1811,7 @@ export default function QuotationsPage() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 pt-1">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
                   <div>
                     <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Date</label>
                     <input
@@ -1869,6 +1890,18 @@ export default function QuotationsPage() {
                       onChange={(e) => setOrderRef(e.target.value)}
                       placeholder="Optional"
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-teal-700">
+                      Reference Number
+                    </label>
+                    <input
+                      type="text"
+                      value={invoiceRef}
+                      onChange={(e) => setInvoiceRef(e.target.value)}
+                      placeholder="e.g. REF-001 (or auto Quote #)"
+                      className="w-full rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -2211,6 +2244,112 @@ export default function QuotationsPage() {
                   {saving ? 'Saving...' : editingId ? 'Update & Preview Quote' : 'Save & Preview Quote'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Convert Quotation to Dispatch Confirmation Modal */}
+      {dispatchTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          onClick={() => !convertingQuoteId && setDispatchTarget(null)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between bg-gradient-to-r from-[#0a1829] via-[#0d2238] to-[#0f3344] px-5 py-4 text-white border-b-2 border-teal-500">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-500/20 border border-teal-400/35 text-teal-300">
+                  <Truck className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-extrabold tracking-tight">Convert to Dispatch Order</h3>
+                  <p className="text-[11px] text-slate-300">Create a pending Dispatch Order from this quotation</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(convertingQuoteId)}
+                onClick={() => setDispatchTarget(null)}
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 p-5 text-xs">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-sm font-black text-[#0a1829]">{dispatchTarget.quote_number}</span>
+                    <span className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                      {dispatchTarget.account_code || 'GRA0001'}
+                    </span>
+                  </div>
+                  <span className="font-mono text-sm font-black text-teal-700">
+                    {fmtCurrency(dispatchTarget.total_amount, dispatchTarget.currency || 'USD')}
+                  </span>
+                </div>
+
+                <div>
+                  <p className="font-bold text-slate-900">{dispatchTarget.customer_name}</p>
+                  <p className="text-[11px] text-slate-500">
+                    Prepared by <span className="font-semibold text-slate-700">{dispatchTarget.rep_name || 'Merchandiser'}</span> ·{' '}
+                    {dispatchTarget.lines.length} line item(s)
+                  </p>
+                </div>
+
+                {dispatchTarget.lines.length > 0 && (
+                  <div className="border-t border-slate-200/80 pt-2 space-y-1 max-h-28 overflow-y-auto">
+                    {dispatchTarget.lines.map((l, idx) => (
+                      <div key={`disp-line-${idx}`} className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="truncate text-slate-700">
+                          <span className="font-mono font-bold text-slate-500 mr-1.5">{l.item_code}</span>
+                          {l.description}
+                        </span>
+                        <span className="shrink-0 font-mono font-bold text-slate-900">× {l.quantity}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 rounded-xl border border-teal-200/80 bg-teal-50/70 px-3 py-2 text-[11px] text-teal-900">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-600" />
+                <span>
+                  Will generate pending Dispatch Order{' '}
+                  <strong className="font-mono">
+                    DN-{dispatchTarget.quote_number.replace(/^(HFQN|QTN-)/i, '')}
+                  </strong>{' '}
+                  and mark this quotation as <strong>Dispatched</strong>.
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/80 px-5 py-3">
+              <button
+                type="button"
+                disabled={Boolean(convertingQuoteId)}
+                onClick={() => setDispatchTarget(null)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(convertingQuoteId)}
+                onClick={() => void handleConvertToDispatch(dispatchTarget)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-teal-700 disabled:opacity-60"
+              >
+                {convertingQuoteId === dispatchTarget.id ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Truck className="h-3.5 w-3.5" />
+                )}
+                {convertingQuoteId === dispatchTarget.id ? 'Creating Dispatch...' : 'Confirm & Create Dispatch'}
+              </button>
             </div>
           </div>
         </div>
