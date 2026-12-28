@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Check, ChevronDown, Layers, Package, Search, X } from 'lucide-react';
 
 export interface SearchableOption {
@@ -45,7 +45,6 @@ export default function SearchableSelect({
   const [highlightIdx, setHighlightIdx] = useState(0);
 
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const selectedOption = useMemo(
@@ -94,27 +93,9 @@ export default function SearchableSelect({
   }, [filteredOptions]);
 
   useEffect(() => {
-    if (!open) return;
-    setHighlightIdx(0);
-    const raf = window.requestAnimationFrame(() => searchInputRef.current?.focus());
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-
-    document.addEventListener('keydown', onKey);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) {
+    if (open) {
+      setHighlightIdx(0);
+    } else {
       setQuery('');
       setActiveCategory('ALL');
     }
@@ -126,11 +107,7 @@ export default function SearchableSelect({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      setOpen(false);
-      triggerRef.current?.focus();
-    } else if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
       setHighlightIdx((i) => Math.min(filteredOptions.length - 1, i + 1));
     } else if (e.key === 'ArrowUp') {
@@ -187,177 +164,184 @@ export default function SearchableSelect({
         </span>
       </button>
 
-      {open &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/55 p-3 sm:p-5 backdrop-blur-[1px]"
-            onMouseDown={(e) => {
-              if (e.target === e.currentTarget) setOpen(false);
+      <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-[9998] bg-slate-950/60 backdrop-blur-[1px]" />
+          <DialogPrimitive.Content
+            onOpenAutoFocus={(e) => {
+              e.preventDefault();
+              searchInputRef.current?.focus();
             }}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              triggerRef.current?.focus();
+            }}
+            onKeyDown={handleKeyDown}
+            className="fixed top-1/2 left-1/2 z-[9999] flex w-[calc(100vw-24px)] max-w-xl max-h-[82vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-[#f39200]/70 bg-white shadow-2xl shadow-slate-950/40 focus:outline-none pointer-events-auto"
           >
-            <div
-              ref={menuRef}
-              className="flex w-full max-w-xl max-h-[82vh] flex-col overflow-hidden rounded-2xl border border-[#f39200]/70 bg-white shadow-2xl shadow-slate-950/40"
-              onKeyDown={handleKeyDown}
-              onWheel={(e) => e.stopPropagation()}
-            >
-              {/* GRN-Style Dark Navy Catalogue Header */}
-              <div className="shrink-0 flex items-center justify-between gap-2 bg-[#0b1026] px-4 py-3 text-white border-b-2 border-[#f39200]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Package className="h-4 w-4 shrink-0 text-[#f39200]" />
-                  <span className="truncate text-xs sm:text-sm font-extrabold tracking-tight">{title}</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-200 tabular-nums">
-                    {filteredOptions.length} {filteredOptions.length === 1 ? 'item' : 'items'}
-                  </span>
+            <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
+            <DialogPrimitive.Description className="sr-only">
+              Search and select an item from the catalogue.
+            </DialogPrimitive.Description>
+
+            {/* GRN-Style Dark Navy Catalogue Header */}
+            <div className="shrink-0 flex items-center justify-between gap-2 bg-[#0b1026] px-4 py-3 text-white border-b-2 border-[#f39200]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Package className="h-4 w-4 shrink-0 text-[#f39200]" />
+                <span className="truncate text-xs sm:text-sm font-extrabold tracking-tight">{title}</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-200 tabular-nums">
+                  {filteredOptions.length} {filteredOptions.length === 1 ? 'item' : 'items'}
+                </span>
+                <DialogPrimitive.Close
+                  type="button"
+                  className="rounded-md p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+                  aria-label="Close catalogue"
+                >
+                  <X className="h-4 w-4" />
+                </DialogPrimitive.Close>
+              </div>
+            </div>
+
+            {/* Prominent Amber-Bordered Search Input */}
+            <div className="shrink-0 border-b border-amber-100 bg-amber-50/30 p-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  autoFocus
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setHighlightIdx(0);
+                  }}
+                  placeholder={searchPlaceholder}
+                  className="w-full rounded-xl border-2 border-[#f39200] bg-white py-2.5 pl-9 pr-8 text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#f39200]/25"
+                />
+                {query && (
                   <button
                     type="button"
-                    onClick={() => setOpen(false)}
-                    className="rounded-md p-1 text-slate-300 hover:bg-white/10 hover:text-white"
-                    aria-label="Close catalogue"
+                    onClick={() => {
+                      setQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                   >
                     <X className="h-4 w-4" />
                   </button>
-                </div>
+                )}
               </div>
 
-              {/* Prominent Amber-Bordered Search Input */}
-              <div className="shrink-0 border-b border-amber-100 bg-amber-50/30 p-3">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    ref={searchInputRef}
-                    type="text"
-                    value={query}
-                    onChange={(e) => {
-                      setQuery(e.target.value);
+              {/* Category Filter Pills (when options have groups) */}
+              {categories.length > 1 && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveCategory('ALL');
                       setHighlightIdx(0);
+                      searchInputRef.current?.focus();
                     }}
-                    placeholder={searchPlaceholder}
-                    className="w-full rounded-xl border-2 border-[#f39200] bg-white py-2.5 pl-9 pr-8 text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#f39200]/25"
-                  />
-                  {query && (
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                      activeCategory === 'ALL'
+                        ? 'border-[#f39200] bg-[#f39200] text-white shadow-2xs'
+                        : 'border-amber-200/80 bg-white text-slate-700 hover:border-[#f39200]/60 hover:bg-amber-50'
+                    }`}
+                  >
+                    <Layers className="h-3 w-3" /> All
+                  </button>
+                  {categories.map((cat) => (
                     <button
+                      key={cat}
                       type="button"
                       onClick={() => {
-                        setQuery('');
+                        setActiveCategory(cat);
+                        setHighlightIdx(0);
                         searchInputRef.current?.focus();
                       }}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Category Filter Pills (when options have groups) */}
-                {categories.length > 1 && (
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveCategory('ALL');
-                        setHighlightIdx(0);
-                      }}
                       className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-                        activeCategory === 'ALL'
+                        activeCategory === cat
                           ? 'border-[#f39200] bg-[#f39200] text-white shadow-2xs'
                           : 'border-amber-200/80 bg-white text-slate-700 hover:border-[#f39200]/60 hover:bg-amber-50'
                       }`}
                     >
-                      <Layers className="h-3 w-3" /> All
+                      {cat}
                     </button>
-                    {categories.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => {
-                          setActiveCategory(cat);
-                          setHighlightIdx(0);
-                        }}
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-                          activeCategory === cat
-                            ? 'border-[#f39200] bg-[#f39200] text-white shadow-2xs'
-                            : 'border-amber-200/80 bg-white text-slate-700 hover:border-[#f39200]/60 hover:bg-amber-50'
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
-              {/* Scrollable GRN-Style Catalogue List */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-2">
-                {filteredOptions.length === 0 ? (
-                  <div className="px-4 py-10 text-center text-xs text-slate-400">{emptyMessage}</div>
-                ) : (
-                  groupedList.map((grp) => (
-                    <div key={grp.group || 'default'} className="mb-2 last:mb-0">
-                      {grp.group && (
-                        <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-white/95 px-2.5 py-1.5 text-[11px] font-bold text-amber-800">
-                          <span>{grp.group}</span>
-                          <span className="font-mono text-[10px] font-semibold text-slate-400">{grp.items.length}</span>
-                        </div>
-                      )}
-                      <div className="space-y-0.5">
-                        {grp.items.map(({ opt, flatIdx }) => {
-                          const isSelected = opt.value === value;
-                          const isHighlighted = flatIdx === highlightIdx;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onMouseEnter={() => setHighlightIdx(flatIdx)}
-                              onClick={() => selectOption(opt)}
-                              className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition ${
-                                isSelected
-                                  ? 'border-l-4 border-l-[#f39200] bg-amber-50 text-slate-950'
-                                  : isHighlighted
-                                    ? 'border-l-4 border-l-[#f39200] bg-amber-50/75 text-slate-950'
-                                    : 'border-l-4 border-l-transparent text-slate-800 hover:bg-amber-50/50'
-                              }`}
-                            >
-                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                                <span
-                                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                                    isSelected || isHighlighted
-                                      ? 'bg-amber-100 text-amber-800'
-                                      : 'bg-amber-50/80 text-amber-700'
-                                  }`}
-                                >
-                                  <Package className="h-4 w-4" />
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <div className="truncate text-xs font-bold text-slate-900">{opt.label}</div>
-                                  <div className="flex items-center gap-1.5 truncate font-mono text-[11px] text-slate-500">
-                                    {opt.code && <span>{opt.code}</span>}
-                                    {opt.code && opt.sublabel && <span className="text-slate-300">·</span>}
-                                    {opt.sublabel && <span className="font-sans text-[10.5px]">{opt.sublabel}</span>}
-                                  </div>
+            {/* Scrollable GRN-Style Catalogue List */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2">
+              {filteredOptions.length === 0 ? (
+                <div className="px-4 py-10 text-center text-xs text-slate-400">{emptyMessage}</div>
+              ) : (
+                groupedList.map((grp) => (
+                  <div key={grp.group || 'default'} className="mb-2 last:mb-0">
+                    {grp.group && (
+                      <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-white/95 px-2.5 py-1.5 text-[11px] font-bold text-amber-800">
+                        <span>{grp.group}</span>
+                        <span className="font-mono text-[10px] font-semibold text-slate-400">{grp.items.length}</span>
+                      </div>
+                    )}
+                    <div className="space-y-0.5">
+                      {grp.items.map(({ opt, flatIdx }) => {
+                        const isSelected = opt.value === value;
+                        const isHighlighted = flatIdx === highlightIdx;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onMouseEnter={() => setHighlightIdx(flatIdx)}
+                            onClick={() => selectOption(opt)}
+                            className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition ${
+                              isSelected
+                                ? 'border-l-4 border-l-[#f39200] bg-amber-50 text-slate-950'
+                                : isHighlighted
+                                  ? 'border-l-4 border-l-[#f39200] bg-amber-50/75 text-slate-950'
+                                  : 'border-l-4 border-l-transparent text-slate-800 hover:bg-amber-50/50'
+                            }`}
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              <span
+                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                                  isSelected || isHighlighted
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-amber-50/80 text-amber-700'
+                                }`}
+                              >
+                                <Package className="h-4 w-4" />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-xs font-bold text-slate-900">{opt.label}</div>
+                                <div className="flex items-center gap-1.5 truncate font-mono text-[11px] text-slate-500">
+                                  {opt.code && <span>{opt.code}</span>}
+                                  {opt.code && opt.sublabel && <span className="text-slate-300">·</span>}
+                                  {opt.sublabel && <span className="font-sans text-[10.5px]">{opt.sublabel}</span>}
                                 </div>
                               </div>
+                            </div>
 
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                {opt.unit && (
-                                  <span className="font-mono text-[11px] font-semibold text-slate-400">{opt.unit}</span>
-                                )}
-                                {isSelected && <Check className="h-4 w-4 text-[#f39200]" />}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {opt.unit && (
+                                <span className="font-mono text-[11px] font-semibold text-slate-400">{opt.unit}</span>
+                              )}
+                              {isSelected && <Check className="h-4 w-4 text-[#f39200]" />}
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
-                  ))
-                )}
-              </div>
+                  </div>
+                ))
+              )}
             </div>
-          </div>,
-          document.body
-        )}
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
     </>
   );
 }
