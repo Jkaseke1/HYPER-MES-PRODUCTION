@@ -84,7 +84,7 @@ function materialUnitLabel(material: Partial<RawMaterial> | null | undefined) {
   const storedUnit = String(material?.unit || '').trim().toLowerCase();
 
   if (['unit', 'units', 'each', 'ea', 'piece', 'pieces', 'pcs'].includes(storedUnit)) return 'units';
-  if (name.includes('packaging') || code.startsWith('PA')) return 'units';
+  if (name.includes('packaging') || name.includes('packadging') || /^(?:PA(?!RA\d)|PLD|PGC|PIP|GEP)/.test(code)) return 'units';
   return storedUnit || 'kg';
 }
 

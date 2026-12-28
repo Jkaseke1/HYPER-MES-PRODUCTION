@@ -2960,8 +2960,40 @@ export default function FormulationsPage() {
                       </tbody>
                     </table>
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-2">
                     <p className="text-xs font-semibold text-slate-600">Add Packaging Item</p>
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        const selectedMat = materials.find((m) => m.code.toUpperCase() === e.target.value.toUpperCase());
+                        if (!selectedMat) return;
+                        const codeEl = document.getElementById('fpkg-code') as HTMLInputElement | null;
+                        const descEl = document.getElementById('fpkg-desc') as HTMLInputElement | null;
+                        const qtyEl = document.getElementById('fpkg-qty') as HTMLInputElement | null;
+                        const unitEl = document.getElementById('fpkg-unit') as HTMLInputElement | null;
+                        if (codeEl) codeEl.value = selectedMat.code;
+                        if (descEl) descEl.value = selectedMat.name;
+                        const kgMatch = `${selectedMat.name} ${selectedMat.code}`.match(/\b(90|50|40|25|20|10|8|5)\s*kg\b|(90|50|40|25|20|10|0?5)$/i);
+                        const bagKg = kgMatch ? Number(kgMatch[1] || kgMatch[2]) : 0;
+                        if (qtyEl && bagKg > 0) qtyEl.value = String(Math.round((1000 / bagKg) * 100) / 100);
+                        if (unitEl) unitEl.value = 'units';
+                      }}
+                      className="w-full border border-teal-300 bg-teal-50/40 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                    >
+                      <option value="">Quick pick Sage packaging SKU (e.g. PLD0050, PAL0050, PAS0050)...</option>
+                      {materials
+                        .filter((m) => {
+                          const code = String(m.code || '').trim().toUpperCase();
+                          const name = String(m.name || '').toLowerCase();
+                          return code !== 'PARA500' && (m.category === 'packaging' || name.includes('packaging') || name.includes('packadging') || /^(?:PA|PLD|PGC|PIP|GEP)/.test(code));
+                        })
+                        .sort((a, b) => a.code.localeCompare(b.code))
+                        .map((m) => (
+                          <option key={m.id} value={m.code}>
+                            {m.code} — {m.name}
+                          </option>
+                        ))}
+                    </select>
                     <div className="flex items-center gap-2">
                       <input placeholder="Code" className="w-24 border border-slate-300 rounded px-2 py-1 text-xs" id="fpkg-code" />
                       <input placeholder="Description" className="flex-1 border border-slate-300 rounded px-2 py-1 text-xs" id="fpkg-desc" />

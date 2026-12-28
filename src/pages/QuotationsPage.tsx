@@ -10,6 +10,7 @@ import {
   FileText,
   Landmark,
   Loader2,
+  Lock,
   MessageSquare,
   Pencil,
   Phone,
@@ -924,6 +925,12 @@ export default function QuotationsPage() {
     }
 
     const validLines: QuotationLineItem[] = [];
+    let hasCustomOrUnpricedLine = false;
+    let finalSubtotal = 0;
+    let finalDiscountAmount = 0;
+    let finalTaxTotal = 0;
+    let finalMaxDiscPct = 0;
+
     for (const l of computedDraft.evaluated) {
       const hasContent = l.item_code.trim() || l.description.trim() || l.quantity_raw.trim();
       if (!hasContent) continue;
@@ -935,11 +942,36 @@ export default function QuotationsPage() {
         toast.error(`Enter a quantity greater than zero for ${l.description || l.item_code}.`);
         return;
       }
-      if (l.price < 0 || l.unit_price_raw.trim() === '') {
+      const normalizedCode = l.item_code.trim().toUpperCase() || 'ITEM';
+      const liveSage = activeSagePriceMap.get(normalizedCode);
+
+      // Enforce live Sage selling price for non-Finance users so prices cannot be tampered with
+      let effectivePrice = l.price;
+      let effectiveVatPct = l.vatPct;
+      if (!isFinanceOrAdmin) {
+        if (liveSage !== undefined && liveSage.incl > 0) {
+          effectivePrice = liveSage.incl;
+          effectiveVatPct = liveSage.vatPct;
+        } else {
+          hasCustomOrUnpricedLine = true;
+        }
+      }
+
+      if (effectivePrice < 0 || (!liveSage && l.unit_price_raw.trim() === '')) {
         toast.error(`Enter a unit price for ${l.description || l.item_code}.`);
         return;
       }
-      const normalizedCode = l.item_code.trim().toUpperCase() || 'ITEM';
+
+      const grossIncl = l.qty * effectivePrice;
+      const lineDisc = grossIncl * (l.discPct / 100);
+      const lineTotal = grossIncl - lineDisc;
+      const lineExclAfterDisc = effectiveVatPct > 0 ? lineTotal / (1 + effectiveVatPct / 100) : lineTotal;
+      const lineTax = lineTotal - lineExclAfterDisc;
+      finalSubtotal += lineExclAfterDisc + lineDisc;
+      finalDiscountAmount += lineDisc;
+      finalTaxTotal += lineTax;
+      if (l.discPct > finalMaxDiscPct) finalMaxDiscPct = l.discPct;
+
       const normalizedDescription = ensurePackSizeInDescription(
         l.description.trim() || normalizedCode,
         normalizedCode,
@@ -951,10 +983,10 @@ export default function QuotationsPage() {
         description: normalizedDescription,
         quantity: Math.round(l.qty * 100) / 100,
         unit: l.unit.trim(),
-        unit_price: Math.round(l.price * 100) / 100,
+        unit_price: Math.round(effectivePrice * 100) / 100,
         discount_pct: l.discPct,
-        vat_pct: l.vatPct,
-        line_total: Math.round(l.lineTotal * 100) / 100,
+        vat_pct: effectiveVatPct,
+        line_total: Math.round(lineTotal * 100) / 100,
       });
     }
 
@@ -963,14 +995,20 @@ export default function QuotationsPage() {
       return;
     }
 
-    // Credit & discount policy check
+    const roundedSubtotal = Math.round(finalSubtotal * 100) / 100;
+    const roundedDiscount = Math.round(finalDiscountAmount * 100) / 100;
+    const roundedTax = Math.round(finalTaxTotal * 100) / 100;
+    const roundedGrandTotal = Math.round(Math.max(0, roundedSubtotal + roundedTax - roundedDiscount) * 100) / 100;
+
+    // Credit, discount & custom-price approval policy check (non-Finance users cannot alter Sage prices without Finance approval)
     const bal = Number(selectedCustomer?.account_balance || 0);
     const lim = selectedCustomer?.credit_limit != null ? Number(selectedCustomer.credit_limit) : null;
     const creditBlocked =
       customerMode === 'account' &&
-      Boolean(selectedCustomer && (selectedCustomer.on_hold || (lim !== null && lim > 0 && bal + computedDraft.grandTotal > lim)));
-    const discountNeedsReview = computedDraft.maxDiscPct > 5 && !isFinanceOrAdmin;
-    const needsApproval = creditBlocked || discountNeedsReview;
+      Boolean(selectedCustomer && (selectedCustomer.on_hold || (lim !== null && lim > 0 && bal + roundedGrandTotal > lim)));
+    const discountNeedsReview = finalMaxDiscPct > 0 && !isFinanceOrAdmin;
+    const priceNeedsApproval = hasCustomOrUnpricedLine && !isFinanceOrAdmin;
+    const needsApproval = creditBlocked || discountNeedsReview || priceNeedsApproval;
 
     setSaving(true);
     try {
@@ -1014,17 +1052,17 @@ export default function QuotationsPage() {
         delivery_note_ref: deliveryNoteRef.trim() || null,
         invoice_ref: invoiceRef.trim() || null,
         currency,
-        discount_pct: computedDraft.maxDiscPct,
-        subtotal: computedDraft.subtotal,
-        tax_total: computedDraft.taxTotal,
-        discount_amount: computedDraft.discountAmount,
-        total_amount: computedDraft.grandTotal,
+        discount_pct: finalMaxDiscPct,
+        subtotal: roundedSubtotal,
+        tax_total: roundedTax,
+        discount_amount: roundedDiscount,
+        total_amount: roundedGrandTotal,
         valid_until: validUntil || null,
         notes: notes.trim() || null,
         lines: validLines,
         banking_details: banking,
         status: needsApproval ? 'pending_credit_approval' : 'approved',
-        credit_check_status: creditBlocked ? 'blocked' : discountNeedsReview ? 'discount_review' : 'passed',
+        credit_check_status: creditBlocked ? 'blocked' : (discountNeedsReview || priceNeedsApproval) ? 'discount_review' : 'passed',
       };
 
       let savedRow: any = null;
@@ -1134,10 +1172,10 @@ export default function QuotationsPage() {
           delivery_note_ref: payload.delivery_note_ref,
           invoice_ref: payload.invoice_ref,
           currency,
-          subtotal: computedDraft.subtotal,
-          tax_total: computedDraft.taxTotal,
-          discount_amount: computedDraft.discountAmount,
-          total_amount: computedDraft.grandTotal,
+          subtotal: roundedSubtotal,
+          tax_total: roundedTax,
+          discount_amount: roundedDiscount,
+          total_amount: roundedGrandTotal,
           rep_name: savedRow.rep_name || repLabel,
           notes: payload.notes,
           lines: validLines,
@@ -2210,25 +2248,56 @@ export default function QuotationsPage() {
                           />
                         </div>
 
-                        {/* Price (Incl.) */}
-                        <div className="col-span-4 sm:col-span-2">
-                          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                            Price ({currency}) *
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={line.unit_price_raw}
-                            onChange={(e) =>
-                              setDraftLines((prev) =>
-                                prev.map((r) => (r.rowKey === line.rowKey ? { ...r, unit_price_raw: e.target.value } : r))
-                              )
-                            }
-                            placeholder="0.00"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right font-mono text-xs font-bold text-slate-900"
-                          />
-                        </div>
+                        {/* Price (Incl.) — locked to live Sage price for non-Finance users */}
+                        {(() => {
+                          const codeKey = line.item_code.trim().toUpperCase();
+                          const hasLockedSagePrice =
+                            !isFinanceOrAdmin &&
+                            Boolean(codeKey) &&
+                            ((activeSagePriceMap.get(codeKey)?.incl ?? 0) > 0 || SEED_PRICES[codeKey] !== undefined);
+                          return (
+                            <div className="col-span-4 sm:col-span-2">
+                              <label className="mb-1 flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                <span>Price ({currency}) *</span>
+                                {hasLockedSagePrice && (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 text-[9.5px] font-bold text-slate-400"
+                                    title="Locked to Sage selling price. Only Finance can override prices."
+                                  >
+                                    <Lock className="h-2.5 w-2.5" /> Locked
+                                  </span>
+                                )}
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                readOnly={hasLockedSagePrice}
+                                tabIndex={hasLockedSagePrice ? -1 : undefined}
+                                value={line.unit_price_raw}
+                                onChange={(e) => {
+                                  if (hasLockedSagePrice) return;
+                                  setDraftLines((prev) =>
+                                    prev.map((r) => (r.rowKey === line.rowKey ? { ...r, unit_price_raw: e.target.value } : r))
+                                  );
+                                }}
+                                placeholder="0.00"
+                                title={
+                                  hasLockedSagePrice
+                                    ? 'Price is locked to live Sage selling price — only Finance can change prices.'
+                                    : !isFinanceOrAdmin
+                                      ? 'Unpriced item — requires Finance approval'
+                                      : undefined
+                                }
+                                className={`w-full rounded-lg border px-2 py-1.5 text-right font-mono text-xs font-bold ${
+                                  hasLockedSagePrice
+                                    ? 'border-slate-200 bg-slate-100 text-slate-600 cursor-not-allowed select-none'
+                                    : 'border-slate-300 bg-white text-slate-900 focus:border-teal-600 focus:outline-none'
+                                }`}
+                              />
+                            </div>
+                          );
+                        })()}
 
                         {/* Disc % */}
                         <div className="col-span-3 sm:col-span-1">
@@ -2308,9 +2377,18 @@ export default function QuotationsPage() {
                   </span>
                 </div>
 
-                {computedDraft.maxDiscPct > 5 && !isFinanceOrAdmin && (
+                {!isFinanceOrAdmin && (
+                  <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600 flex items-center gap-1.5">
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <span>
+                      Selling prices are locked to live Sage price lists. Only <strong>Finance</strong> can edit prices or approve discounts / unpriced items.
+                    </span>
+                  </p>
+                )}
+
+                {computedDraft.maxDiscPct > 0 && !isFinanceOrAdmin && (
                   <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-                    Discount exceeds 5% ({computedDraft.maxDiscPct}%) — quotation will save and flag Finance for approval.
+                    Discount applied ({computedDraft.maxDiscPct}%) — quotation will be held for Finance approval before release.
                   </p>
                 )}
               </section>

@@ -93,7 +93,7 @@ const isPackagingMaterialItem = (
   const name = String(item.name || '').trim().toUpperCase();
   const category = String(item.category || '').trim().toLowerCase();
   if (category === 'packaging') return true;
-  if (/^PA(?!RA\d)[A-Z]{1,4}\d+/.test(code)) return true;
+  if (/^(?:PA(?!RA\d)|PLD|PGC|PIP|GEP)[A-Z]{0,4}\d+/.test(code)) return true;
   if (/\bPACKAGING\b|\bPACKADGING\b/.test(name)) return true;
   return false;
 };
@@ -965,7 +965,12 @@ export default function ProductionOrdersPage() {
     const [batchNumber, skuRes, paRmRes] = await Promise.all([
       peekProductionBatchNumber(),
       supabase.from('packaging_skus').select('id, sku_code, sage_stock_code, description').eq('is_active', true).order('sku_code'),
-      supabase.from('raw_materials').select('code, name').eq('is_active', true).ilike('code', 'PA%').order('code'),
+      supabase
+        .from('raw_materials')
+        .select('code, sage_code, name, category')
+        .eq('is_active', true)
+        .or('category.eq.packaging,code.ilike.PA%,code.ilike.PLD%,code.ilike.PGC%,code.ilike.PIP%,code.ilike.GEP%,name.ilike.%packaging%,name.ilike.%packadging%')
+        .order('code'),
     ]);
     const optionMap = new Map<string, { code: string; name: string; packagingSkuId?: string | null }>();
     for (const s of skuRes.data || []) {
@@ -974,8 +979,8 @@ export default function ProductionOrdersPage() {
       optionMap.set(code, { code, name: (s as any).description || code, packagingSkuId: (s as any).id });
     }
     for (const r of paRmRes.data || []) {
-      const code = String((r as any).code || '').trim().toUpperCase();
-      if (!code || optionMap.has(code)) continue;
+      const code = String((r as any).sage_code || (r as any).code || '').trim().toUpperCase();
+      if (!code || code === 'PARA500' || optionMap.has(code)) continue;
       optionMap.set(code, { code, name: (r as any).name || code, packagingSkuId: null });
     }
     setAvailablePackagingOptions(Array.from(optionMap.values()).sort((a, b) => a.code.localeCompare(b.code)));

@@ -322,9 +322,14 @@ function ReturnToRmTimeline({ reversal, originalSageLog }: { reversal?: Material
 }
 
 function isPackagingMaterial(material: any) {
+  const code = String(material.sage_code || material.code || '').trim().toUpperCase();
+  const category = String(material.category || '').trim().toLowerCase();
   const description = `${material.code || ''} ${material.sage_code || ''} ${material.name || ''}`.toUpperCase();
-  return material.code?.toUpperCase().startsWith('PA')
+  if (code === 'PARA500') return false;
+  return category === 'packaging'
+    || /^(?:PA|PLD|PGC|PIP|GEP)/.test(code)
     || description.includes('PACKAGING')
+    || description.includes('PACKADGING')
     || description.includes('MACRO PACK')
     || description.includes('MACROPACK')
     || description.includes('MAXIPACK');
