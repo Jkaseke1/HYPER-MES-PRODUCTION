@@ -75,11 +75,15 @@ export type PermissionCode =
   | 'reports.view' | 'reports.export'
   | 'reconciliation.view' | 'reconciliation.create' | 'reconciliation.approve'
   | 'settings.view' | 'settings.edit'
+  | 'requests.view' | 'requests.create' | 'requests.approve' | 'requests.reassign'
+  | 'requests.view_all_departments' | 'requests.manage_templates' | 'requests.manage_rules'
+  | 'requests.view_reports' | 'requests.manage_sage'
   | 'admin.users' | 'admin.roles' | 'admin.permissions' | 'admin.branches' | 'admin.full';
 
 // Module groupings for UI
 export const PERMISSION_MODULES = {
   dashboard: 'Dashboard',
+  requests: 'Requests & Approvals',
   raw_materials: 'Raw Materials',
   grn: 'Goods Received',
   quality: 'Quality Inspection',

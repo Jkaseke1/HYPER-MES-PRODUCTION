@@ -2,9 +2,13 @@ export interface Profile {
   id: string;
   full_name: string;
   username?: string | null;
-  role: 'md' | 'production_manager' | 'production_officer' | 'supervisor' | 'warehouse_manager' | 'logistics' | 'operator' | 'finance' | 'admin' | 'raw_material_manager' | 'accountant' | 'merchandiser' | string;
+  role: 'md' | 'production_manager' | 'production_officer' | 'supervisor' | 'warehouse_manager' | 'logistics' | 'operator' | 'finance' | 'admin' | 'raw_material_manager' | 'accountant' | 'merchandiser' | 'hr' | 'maintenance' | 'department_manager' | string;
   email: string;
   phone: string;
+  department?: string | null;
+  cost_centre?: string | null;
+  approval_limit_usd?: number | null;
+  manager_id?: string | null;
   created_at: string;
   updated_at: string;
 }

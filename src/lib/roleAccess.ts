@@ -22,11 +22,14 @@ const rolePaths: Record<string, string[]> = {
   finance_viewer: ['/quotations', '/weigh-bridge', '/goods-received', '/quality-inspection', '/warehouse', '/stock-take', '/material-transfer', '/rm-stock-dashboard', '/rm-receipts-matrix', '/rm-issues-matrix', '/rm-history', '/rm-prices', '/formulations', '/production-orders', '/production-control', '/incoming-materials', '/production-warehouse', '/finished-goods', '/reports/gross-margin', '/production-report', '/daily-production-report', '/reports/process-loss', '/reports/macropack-reconciliation', '/reports/rm-reconciliation', '/reports/intake-movement', '/reports/stock-movement-drs', '/reports/logistics-stock-movement', '/reports/bulk-rm-position', '/reconciliation'],
   accountant: ['/quotations', '/goods-received', '/stock-take', '/formulations', '/production-orders', '/production-control', '/incoming-materials', '/production-warehouse', '/finished-goods', '/reports/gross-margin', '/production-report', '/daily-production-report', '/reports/process-loss', '/reports/macropack-reconciliation', '/reports/rm-reconciliation', '/reports/sold-tonnage', '/reports/intake-movement', '/reports/stock-movement-drs', '/reports/logistics-stock-movement', '/reports/bulk-rm-position', '/reconciliation'],
   maintenance_tech: ['/maintenance', '/maintenance-procurement', '/maintenance-work-orders', '/maintenance-schedules', '/spare-parts', '/maintenance-transactions', '/maintenance-low-stock'],
+  maintenance: ['/maintenance', '/maintenance-procurement', '/maintenance-work-orders', '/maintenance-schedules', '/spare-parts', '/maintenance-transactions', '/maintenance-low-stock', '/requests'],
+  hr: ['/requests'],
+  department_manager: ['/requests'],
   procurement: ['/maintenance-procurement'],
 };
 
 const roleLandingPaths: Record<string, string> = {
-  weighbridge: '/weigh-bridge', weigh_bridge: '/weigh-bridge', production_receiver: '/incoming-materials', warehouse_clerk: '/goods-received', raw_material_manager: '/warehouse', warehouse_manager: '/warehouse', production_manager: '/production-orders', production_officer: '/production-orders', supervisor: '/production-orders', operator: '/production-orders', logistics: '/dispatch', merchandiser: '/quotations', sales_rep: '/quotations', sales_manager: '/crm', finance: '/goods-received', finance_viewer: '/goods-received', accountant: '/goods-received', maintenance_tech: '/maintenance', procurement: '/maintenance-procurement',
+  weighbridge: '/weigh-bridge', weigh_bridge: '/weigh-bridge', production_receiver: '/incoming-materials', warehouse_clerk: '/goods-received', raw_material_manager: '/warehouse', warehouse_manager: '/warehouse', production_manager: '/production-orders', production_officer: '/production-orders', supervisor: '/production-orders', operator: '/production-orders', logistics: '/dispatch', merchandiser: '/quotations', sales_rep: '/quotations', sales_manager: '/crm', finance: '/goods-received', finance_viewer: '/goods-received', accountant: '/goods-received', maintenance_tech: '/maintenance', maintenance: '/maintenance', hr: '/requests', department_manager: '/requests', procurement: '/maintenance-procurement',
 };
 
 export function isFullAccessRole(role: MesRole): boolean {
@@ -108,6 +111,10 @@ export function canAccessProductionNotices(profile?: AccessProfile | null): bool
 
 export function canAccessPath(role: MesRole, path: string, profile?: AccessProfile | null): boolean {
   const cleanPath = path.split('?')[0];
+  // Every authenticated user can access PlantControl Requests & Approvals (fine-grained RLS + role rules apply inside).
+  if (cleanPath === '/requests' || cleanPath.startsWith('/requests/')) {
+    return true;
+  }
   // Dashboard access never implies access to any other module; merchandisers go straight to Quotations.
   if (cleanPath === '/') return String(role || '').toLowerCase() !== 'merchandiser';
   if (cleanPath === '/production-notices' || cleanPath.startsWith('/production-notices/')) {

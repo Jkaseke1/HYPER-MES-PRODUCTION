@@ -77,6 +77,13 @@ const IntakeMovementReportPage = lazy(() => import('./pages/IntakeMovementReport
 const BulkRMPositionReportPage = lazy(() => import('./pages/BulkRMPositionReportPage'));
 const StockMovementDRSPage = lazy(() => import('./pages/StockMovementDRSPage'));
 const LogisticsStockMovementPage = lazy(() => import('./pages/LogisticsStockMovementPage'));
+const RequestsDashboardPage = lazy(() => import('./pages/requests/RequestsDashboardPage'));
+const RequestFormPage = lazy(() => import('./pages/requests/RequestFormPage'));
+const RequestsListPage = lazy(() => import('./pages/requests/RequestsListPage'));
+const RequestDetailPage = lazy(() => import('./pages/requests/RequestDetailPage'));
+const RequestTemplatesPage = lazy(() => import('./pages/requests/RequestTemplatesPage'));
+const ApprovalRulesPage = lazy(() => import('./pages/requests/ApprovalRulesPage'));
+const RequestsReportsPage = lazy(() => import('./pages/requests/RequestsReportsPage'));
 import { canAccessPath, defaultPathForRole } from './lib/roleAccess';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -216,6 +223,16 @@ export default function App() {
               <Route path="plant-integrations" element={<PlantIntegrationHubPage />} />
               <Route path="management-reporting" element={<ManagementReportingPage />} />
               <Route path="quotations" element={<QuotationsPage />} />
+              <Route path="requests" element={<RequestsDashboardPage />} />
+              <Route path="requests/new" element={<RequestFormPage />} />
+              <Route path="requests/my-requests" element={<RequestsListPage mode="my-requests" />} />
+              <Route path="requests/approvals" element={<RequestsListPage mode="approvals" />} />
+              <Route path="requests/departments" element={<RequestsListPage mode="departments" />} />
+              <Route path="requests/templates" element={<RequestTemplatesPage />} />
+              <Route path="requests/rules" element={<ApprovalRulesPage />} />
+              <Route path="requests/reports" element={<RequestsReportsPage />} />
+              <Route path="requests/:id" element={<RequestDetailPage />} />
+              <Route path="requests/:id/edit" element={<RequestFormPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

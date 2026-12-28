@@ -38,6 +38,12 @@ import {
   Calendar,
   Gauge,
   Waypoints,
+  Inbox,
+  PlusCircle,
+  Send,
+  CheckSquare,
+  Building2,
+  Sliders,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { canAccessPath, canAccessProductionNotices } from '../../lib/roleAccess';
@@ -55,6 +61,20 @@ interface NavGroup {
 }
 
 const navGroups: NavGroup[] = [
+  {
+    label: 'Requests & Approvals',
+    icon: Inbox,
+    items: [
+      { to: '/requests', icon: LayoutDashboard, label: 'Requests Dashboard' },
+      { to: '/requests/new', icon: PlusCircle, label: 'New Request' },
+      { to: '/requests/my-requests', icon: Send, label: 'My Requests' },
+      { to: '/requests/approvals', icon: CheckSquare, label: 'My Approvals' },
+      { to: '/requests/departments', icon: Building2, label: 'Department Queues' },
+      { to: '/requests/templates', icon: FileText, label: 'Request Templates' },
+      { to: '/requests/rules', icon: Sliders, label: 'Approval Rules' },
+      { to: '/requests/reports', icon: BarChart3Icon, label: 'Reports & Audit Trail' },
+    ],
+  },
   {
     label: 'Inventory',
     icon: PackageIcon,

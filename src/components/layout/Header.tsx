@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, Loader2, Search, Menu, Sparkles, RefreshCw, AlertTriangle, CheckCircle2, Radio, Info, Clock, ArrowRightLeft, PackageCheck, ChevronRight } from 'lucide-react';
+import { Bell, Loader2, Search, Menu, Sparkles, RefreshCw, AlertTriangle, CheckCircle2, Radio, Info, Clock, ArrowRightLeft, PackageCheck, ChevronRight, CheckCheck, Inbox } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
+import { fetchRequestNotifications, markAllNotificationsRead, markNotificationRead } from '../../lib/requestsService';
+import type { RequestNotification } from '../../types/requests';
 import NetworkStatusBadge from '../ui/NetworkStatusBadge';
 import { UPDATE_CHANNEL_NAME, UPDATE_EVENT_NAME, SystemUpdatePayload, fetchRecentSystemUpdates, fetchPendingUpdates, SystemUpdateLogRecord } from '../../lib/updateManager';
 import { APP_VERSION } from '../../config/version';
@@ -85,6 +87,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
   const [sageQueue, setSageQueue] = useState<SageQueueItem[]>([]);
   const [loadingSageQueue, setLoadingSageQueue] = useState(true);
   const [incomingProductionTransfers, setIncomingProductionTransfers] = useState<IncomingProductionTransfer[]>([]);
+  const [requestNotifications, setRequestNotifications] = useState<RequestNotification[]>([]);
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const updateRef = useRef<HTMLDivElement>(null);
@@ -368,7 +371,58 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
     finance: 'Finance / Accountant',
     finance_viewer: 'Finance Viewer (Read Only)',
     accountant: 'Accountant',
+    hr: 'Human Resources',
+    maintenance: 'Maintenance Manager',
+    department_manager: 'Department Manager',
   };
+
+  useEffect(() => {
+    if (!user?.id) {
+      setRequestNotifications([]);
+      return;
+    }
+    let mounted = true;
+    const loadReqNotifs = async () => {
+      try {
+        const list = await fetchRequestNotifications(15);
+        if (mounted) setRequestNotifications(list);
+      } catch {
+        // Ignore gracefully if offline
+      }
+    };
+    loadReqNotifs();
+    const channel = supabase
+      .channel(`header-req-notifs-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'request_notifications', filter: `recipient_id=eq.${user.id}` },
+        () => {
+          void loadReqNotifs();
+        }
+      )
+      .subscribe();
+    return () => {
+      mounted = false;
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id]);
+
+  const unreadRequestCount = requestNotifications.filter((n) => !n.is_read).length;
+
+  async function handleOpenRequestNotification(item: RequestNotification) {
+    if (!item.is_read) {
+      setRequestNotifications((prev) => prev.map((n) => (n.id === item.id ? { ...n, is_read: true } : n)));
+      void markNotificationRead(item.id);
+    }
+    setOpen(false);
+    navigate(item.request_id ? `/requests/${item.request_id}` : '/requests');
+  }
+
+  async function handleMarkAllRequestNotifsRead() {
+    if (!user?.id) return;
+    setRequestNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    await markAllNotificationsRead(user.id);
+  }
 
   useEffect(() => {
     if (!canViewPlantSageNotifications) {
@@ -565,7 +619,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
           />
         </div>
 
-        {canViewPlantSageNotifications && (
+        {(canViewPlantSageNotifications || requestNotifications.length > 0 || Boolean(user?.id)) && (
         <div className="relative" ref={dropdownRef}>
           <button
             className="relative p-2 rounded-lg hover:bg-slate-100 transition-colors"
@@ -573,20 +627,76 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
             aria-label="View notifications"
           >
             <Bell className="w-5 h-5 text-slate-500" />
-            {(notifications.length > 0 || sageQueue.length > 0 || incomingProductionTransfers.length > 0) && (
+            {unreadRequestCount > 0 ? (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">
+                {unreadRequestCount > 99 ? '99+' : unreadRequestCount}
+              </span>
+            ) : (notifications.length > 0 || sageQueue.length > 0 || incomingProductionTransfers.length > 0) ? (
               <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-amber-500 rounded-full" />
-            )}
+            ) : null}
           </button>
           {open && (
             <div className="absolute right-0 z-50 mt-2 w-[380px] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">Notifications</p>
-                  <p className="text-xs text-slate-500">Operational activity requiring attention</p>
+                  <p className="text-xs text-slate-500">Requests, approvals & operational alerts</p>
                 </div>
-                <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600">{notifications.length + sageQueue.length + incomingProductionTransfers.length}</span>
+                <div className="flex items-center gap-2">
+                  {unreadRequestCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleMarkAllRequestNotifsRead}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:text-teal-900"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" /> Mark read
+                    </button>
+                  )}
+                  <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600">{unreadRequestCount + notifications.length + sageQueue.length + incomingProductionTransfers.length}</span>
+                </div>
               </div>
               <div className="max-h-[420px] space-y-2 overflow-y-auto p-3">
+                {requestNotifications.length > 0 && (
+                  <div className="space-y-1.5 pb-2 border-b border-slate-100">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#0c1f2e]">
+                        <Inbox className="w-3.5 h-3.5 text-teal-600" /> Requests &amp; Approvals ({unreadRequestCount} unread)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => { setOpen(false); navigate('/requests/approvals'); }}
+                        className="text-[11px] font-semibold text-teal-700 hover:underline"
+                      >
+                        Open queue
+                      </button>
+                    </div>
+                    {requestNotifications.slice(0, 6).map((rn) => (
+                      <button
+                        key={rn.id}
+                        type="button"
+                        onClick={() => handleOpenRequestNotification(rn)}
+                        className={`w-full rounded-lg border p-2.5 text-left transition-colors ${
+                          rn.is_read
+                            ? 'border-slate-100 bg-white hover:bg-slate-50'
+                            : rn.severity === 'critical'
+                              ? 'border-rose-200 bg-rose-50/70 hover:bg-rose-50'
+                              : rn.severity === 'warning'
+                                ? 'border-amber-200 bg-amber-50/70 hover:bg-amber-50'
+                                : 'border-teal-200 bg-teal-50/60 hover:bg-teal-50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] mb-0.5">
+                          <span className={`font-semibold ${rn.is_read ? 'text-slate-600' : 'text-[#0c1f2e]'}`}>
+                            {!rn.is_read && <span className="inline-block w-1.5 h-1.5 rounded-full bg-teal-600 mr-1.5 align-middle" />}
+                            {rn.title}
+                          </span>
+                          <span className="text-slate-400 shrink-0">{formatDate(rn.created_at)}</span>
+                        </div>
+                        <p className="text-xs text-slate-600 line-clamp-2">{rn.message}</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {incomingProductionTransfers.map((transfer) => (
                   <button
                     key={transfer.id}

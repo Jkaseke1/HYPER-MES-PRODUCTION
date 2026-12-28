@@ -18,6 +18,7 @@ const CATEGORY_META: Record<string, { label: string; pill: string }> = {
   material_transfer:     { label: 'Transfer',        pill: 'bg-amber-100 text-amber-700' },
   chick_booking:         { label: 'Chick Bookings',  pill: 'bg-emerald-100 text-emerald-700' },
   weigh_bridge_ticket:   { label: 'Weigh Bridge',    pill: 'bg-cyan-100 text-cyan-700' },
+  operational_request:   { label: 'Requests & Approvals', pill: 'bg-teal-100 text-teal-800' },
 };
 
 const STAGE_META: Record<string, string> = {
@@ -221,6 +222,42 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
         } catch (e) { console.warn('Weigh bridge fallback error:', e); }
       }
 
+      // ── PlantControl Requests & Approvals ──
+      try {
+        const { data: opReqs } = await supabase
+          .from('operational_requests')
+          .select('id, request_number, request_type, title, status, department, requester_id, current_approver_role, current_approver_id, created_at')
+          .in('status', ['submitted', 'under_review'])
+          .order('created_at', { ascending: false })
+          .limit(30);
+        const myDept = (profile as any)?.department || '';
+        const myId = profile?.id;
+        opReqs?.forEach((r: any) => {
+          const roleMatches =
+            ['admin', 'administrator', 'md', 'managing_director'].includes(role) ||
+            (r.current_approver_id && r.current_approver_id === myId) ||
+            (!r.current_approver_id && (
+              r.current_approver_role === role ||
+              (r.current_approver_role === 'finance' && role === 'accountant') ||
+              (r.current_approver_role === 'maintenance' && role === 'maintenance_tech') ||
+              (r.current_approver_role === 'department_manager' &&
+                ['production_manager', 'warehouse_manager', 'supervisor', 'sales_manager', 'branch_manager', 'raw_material_manager'].includes(role) &&
+                (!myDept || r.department === myDept))
+            ));
+          if (!roleMatches) return;
+          if (r.requester_id === myId && !['admin', 'administrator', 'md', 'managing_director'].includes(role)) return;
+          approvalsMap.set(`operational_request:${r.id}`, {
+            entity_type: 'operational_request',
+            entity_id: r.id,
+            entity_number: r.request_number,
+            entity_name: `[${String(r.request_type || '').toUpperCase()}] ${r.title}`,
+            status: r.status,
+            created_at: r.created_at,
+            created_by: r.requester_id || undefined,
+          });
+        });
+      } catch (e) { console.warn('Operational requests pending approvals fallback:', e); }
+
       const combined = Array.from(approvalsMap.values()).sort((a, b) => {
         const aBom = a.entity_type === 'production_order' && a.status === 'pending_finance' ? 1 : 0;
         const bBom = b.entity_type === 'production_order' && b.status === 'pending_finance' ? 1 : 0;
@@ -268,9 +305,14 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
       chick_booking: '/chick-bookings',
       material_transfer: '/material-transfer',
       weigh_bridge_ticket: '/weigh-bridge',
+      operational_request: '/requests',
     };
     const route = routes[approval.entity_type];
     if (!route) return;
+    if (approval.entity_type === 'operational_request') {
+      navigate(`/requests/${encodeURIComponent(approval.entity_id)}`);
+      return;
+    }
     if (approval.entity_type === 'production_order') {
       navigate(`${route}?orderId=${encodeURIComponent(approval.entity_id)}`);
       return;

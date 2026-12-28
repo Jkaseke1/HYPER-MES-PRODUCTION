@@ -49,6 +49,14 @@ const pageTitles: Record<string, string> = {
   '/spare-parts': 'Spare Parts',
   '/settings': 'Settings',
   '/admin/users': 'User Management',
+  '/requests': 'Requests & Approvals',
+  '/requests/new': 'New Operational Request',
+  '/requests/my-requests': 'My Requests',
+  '/requests/approvals': 'My Approvals Queue',
+  '/requests/departments': 'Department Queues',
+  '/requests/templates': 'Request Templates',
+  '/requests/rules': 'Approval Rules',
+  '/requests/reports': 'Requests Reports & Audit Trail',
 };
 
 export default function Layout() {
@@ -57,7 +65,9 @@ export default function Layout() {
   const location = useLocation();
   const { user, profile } = useAuth();
 
-  const title = pageTitles[location.pathname] || 'PlantControl';
+  const title =
+    pageTitles[location.pathname] ||
+    (location.pathname.startsWith('/requests/') ? 'Request Detail & Approval' : 'PlantControl');
 
   // Record user access log on page view
   useEffect(() => {
