@@ -160,6 +160,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signOut() {
+    try {
+      localStorage.removeItem('hyperfeeds_active_merchandiser_v1');
+      localStorage.removeItem('hyperfeeds_merchandiser_directory_v1');
+      sessionStorage.removeItem('hyperfeeds_active_merchandiser_v1');
+    } catch {
+      // ignore storage errors
+    }
     await supabase.auth.signOut();
     setSupabaseSessionRole(null);
     setProfile(null);
