@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Search, Eye, Play, Check, Package, CheckCircle2, Clock, RefreshCw, Layers, AlertCircle, AlertTriangle, ArrowRight, ArrowRightLeft, X, Factory, FileText, CalendarDays, ClipboardList, Activity, Radio, SquarePen, Trash2, Minimize2, Maximize2, Truck } from 'lucide-react';
+import { Plus, Search, Eye, Play, Check, Package, CheckCircle2, Clock, RefreshCw, Layers, AlertCircle, AlertTriangle, ArrowRight, ArrowRightLeft, X, Factory, FileText, CalendarDays, ClipboardList, Activity, Radio, SquarePen, Trash2, Minimize2, Maximize2, Truck, Lock } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
@@ -165,6 +165,10 @@ const emptyForm = {
 
 export default function ProductionOrdersPage() {
   const { profile } = useAuth();
+  const normalizedUserRole = (profile?.role || '').toLowerCase();
+  const isProductionOfficer = normalizedUserRole === 'production_officer';
+  // Only Finance (and Admin) are permitted to Start Manufacture, Retry Sage Issues, or Complete Manufacture
+  const canCompleteManufacture = ['admin', 'administrator', 'finance', 'finance_manager', 'accountant'].includes(normalizedUserRole);
   const [searchParams, setSearchParams] = useSearchParams();
   const [orders, setOrders] = useState<ProductionOrder[]>([]);
   const [formulations, setFormulations] = useState<Formulation[]>([]);
@@ -1591,6 +1595,10 @@ export default function ProductionOrdersPage() {
   }, [orders, loading, searchParams]);
 
   const openDetail = async (order: ProductionOrder) => {
+    if (isProductionOfficer && order.status !== 'pending') {
+      toast.error('This production order has been sent to Finance. Only Finance can open and complete it.');
+      return;
+    }
     setSelected(order);
     setSageIssueStatus(null);
     setCosting({ raw_material_cost: order.raw_material_cost, labour_cost: order.labour_cost, production_line_cost: order.machine_cost, overhead_cost: order.overhead_cost });
@@ -2327,6 +2335,10 @@ export default function ProductionOrdersPage() {
 
   const openEditQtyModal = () => {
     if (!selected) return;
+    if (selected.status !== 'pending' && !canCompleteManufacture) {
+      toast.error('Only Finance can edit a production order after it has been sent to Finance.');
+      return;
+    }
     setEditQtyForm({ planned_qty: selected.planned_qty });
     setShowEditQty(true);
   };
@@ -2449,6 +2461,12 @@ export default function ProductionOrdersPage() {
   /* ── Production completion with packaging ── */
   async function handleCompletionRequest() {
     if (!selected) return;
+    if (!canCompleteManufacture) {
+      const msg = 'Only Finance can complete manufacturing.';
+      setWorkflowError(msg);
+      toast.error(msg);
+      return;
+    }
     if (selected.status !== 'in_progress' && selected.status !== 'materials_issued') {
       setWorkflowError('Cannot complete — manufacture must be started first.');
       return;
@@ -2498,6 +2516,10 @@ export default function ProductionOrdersPage() {
     if (!selected) return;
     if (!['pending', 'pending_finance'].includes(selected.status)) {
       setWorkflowError('Only Pending or Finance Review orders that have not posted to Sage can be deleted.');
+      return;
+    }
+    if (selected.status === 'pending_finance' && !canCompleteManufacture) {
+      setWorkflowError('Only Finance can delete an order after it has been sent to Finance.');
       return;
     }
     if (sageIssueStatus && ['success', 'processing'].includes(sageIssueStatus.status)) {
@@ -2572,6 +2594,9 @@ export default function ProductionOrdersPage() {
       }
       
       if (status === 'completed') {
+        if (!canCompleteManufacture) {
+          throw new Error('Only Finance can complete manufacturing.');
+        }
         if (selected.status !== 'in_progress' && selected.status !== 'materials_issued') {
           throw new Error('Cannot complete manufacture — manufacture must be started first.');
         }
@@ -3021,6 +3046,8 @@ export default function ProductionOrdersPage() {
                       .slice(0, 2)
                       .toUpperCase();
 
+                    const lockedAfterFinanceSend = isProductionOfficer && order.status !== 'pending';
+
                     return (
                       <tr
                         key={order.id}
@@ -3029,14 +3056,23 @@ export default function ProductionOrdersPage() {
                         <td className="pl-5 pr-3 py-3.5 align-middle">
                           <div className="flex items-center gap-2">
                             <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${order.status === 'completed' ? 'bg-emerald-500' : order.status === 'in_progress' ? 'bg-cyan-500 animate-pulse' : 'bg-amber-400'}`} />
-                            <button
-                              type="button"
-                              onClick={() => openDetail(order)}
-                              className="font-mono text-sm font-extrabold tracking-tight text-[#0a1829] tabular-nums hover:text-teal-700 hover:underline"
-                              title={createdLabel ? `Created ${createdLabel}` : undefined}
-                            >
-                              {order.batch_number}
-                            </button>
+                            {lockedAfterFinanceSend ? (
+                              <span
+                                className="font-mono text-sm font-extrabold tracking-tight text-slate-700 tabular-nums"
+                                title="Sent to Finance — locked to Finance"
+                              >
+                                {order.batch_number}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openDetail(order)}
+                                className="font-mono text-sm font-extrabold tracking-tight text-[#0a1829] tabular-nums hover:text-teal-700 hover:underline"
+                                title={createdLabel ? `Created ${createdLabel}` : undefined}
+                              >
+                                {order.batch_number}
+                              </button>
+                            )}
                             {showExtRef && (
                               <span className="rounded-md bg-amber-50 border border-amber-200/90 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800">
                                 {extRef}
@@ -3092,15 +3128,29 @@ export default function ProductionOrdersPage() {
                           {renderRegisterSageSync(order)}
                         </td>
                         <td className="pl-3 pr-5 py-3.5 align-middle text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => openDetail(order)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a1829] px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition-all hover:bg-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
-                            title={`Manage ${order.batch_number}`}
-                          >
-                            <Eye className="w-3.5 h-3.5 text-teal-300" />
-                            Manage
-                          </button>
+                          {lockedAfterFinanceSend ? (
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                                order.status === 'completed'
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                  : 'border-violet-200 bg-violet-50 text-violet-700'
+                              }`}
+                              title="Locked to Finance after Send to Finance"
+                            >
+                              <Lock className="w-3 h-3" />
+                              {order.status === 'completed' ? 'Completed' : 'With Finance'}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openDetail(order)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a1829] px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition-all hover:bg-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                              title={`Manage ${order.batch_number}`}
+                            >
+                              <Eye className="w-3.5 h-3.5 text-teal-300" />
+                              Manage
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -3183,14 +3233,27 @@ export default function ProductionOrdersPage() {
                         <span className="h-3.5 w-px bg-slate-200" aria-hidden="true" />
                         {renderRegisterSageSync(order)}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => openDetail(order)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 shrink-0"
-                      >
-                        <Eye className="w-3.5 h-3.5 text-slate-500" />
-                        Manage
-                      </button>
+                      {isProductionOfficer && order.status !== 'pending' ? (
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold shrink-0 ${
+                            order.status === 'completed'
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-violet-200 bg-violet-50 text-violet-700'
+                          }`}
+                        >
+                          <Lock className="w-3 h-3" />
+                          {order.status === 'completed' ? 'Completed' : 'With Finance'}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openDetail(order)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 shrink-0"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-slate-500" />
+                          Manage
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -4357,7 +4420,7 @@ export default function ProductionOrdersPage() {
                     </button>
                   )}
                   {selected.status === 'pending_finance' && (
-                    canValidateBom ? (
+                    canCompleteManufacture ? (
                       <button
                         onClick={() => (allIngredientsIssued() ? updateStatus('materials_issued') : bulkIssueMaterials())}
                         disabled={saving || confirmingAction || detailMaterials.length === 0 || (!allIngredientsIssued() && !allMaterialsAvailable())}
@@ -4374,37 +4437,44 @@ export default function ProductionOrdersPage() {
                     )
                   )}
                   {(selected.status === 'materials_issued' || selected.status === 'in_progress') && (
-                    <>
-                      {sageIssueStatus?.status === 'failed' && (
+                    canCompleteManufacture ? (
+                      <>
+                        {sageIssueStatus?.status === 'failed' && (
+                          <button
+                            onClick={retrySageMaterialIssue}
+                            disabled={saving || retryingSageIssue}
+                            title="Requeue the existing failed Sage material issue. MES materials will not be issued again."
+                            className="inline-flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-amber-200 transition-all disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <RefreshCw className={`w-4 h-4 ${retryingSageIssue ? 'animate-spin' : ''}`} />
+                            {retryingSageIssue ? 'Requeuing Sage Issue' : 'Retry Sage Issue'}
+                          </button>
+                        )}
                         <button
-                          onClick={retrySageMaterialIssue}
-                          disabled={saving || retryingSageIssue}
-                          title="Requeue the existing failed Sage material issue. MES materials will not be issued again."
-                          className="inline-flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-amber-200 transition-all disabled:cursor-not-allowed disabled:opacity-50"
+                          onClick={handleCompletionRequest}
+                          disabled={saving || !canStartProduction || sageCompletionInFlight || sageCompletionPosted || sageCompletionFailed || ((output.actual_qty || selected.actual_qty || 0) <= 0)}
+                          className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-emerald-200 transition-all disabled:opacity-50"
                         >
-                          <RefreshCw className={`w-4 h-4 ${retryingSageIssue ? 'animate-spin' : ''}`} />
-                          {retryingSageIssue ? 'Requeuing Sage Issue' : 'Retry Sage Issue'}
+                          {sageCompletionInFlight || (selected.status === 'materials_issued' && !canStartProduction)
+                            ? <RefreshCw className="w-4 h-4 animate-spin" />
+                            : <CheckCircle2 className="w-4 h-4" />}
+                          {selected.status === 'materials_issued' && !canStartProduction
+                            ? 'Posting Sage Issue...'
+                            : sageCompletionInFlight
+                              ? 'Posting Sage Receipt...'
+                              : sageCompletionPosted
+                                ? 'Sage Receipt Posted'
+                                : sageCompletionFailed
+                                  ? 'Sage Completion Failed'
+                                  : 'Complete Manufacture'}
                         </button>
-                      )}
-                      <button
-                        onClick={handleCompletionRequest}
-                        disabled={saving || !canStartProduction || sageCompletionInFlight || sageCompletionPosted || sageCompletionFailed || ((output.actual_qty || selected.actual_qty || 0) <= 0)}
-                        className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-sm shadow-emerald-200 transition-all disabled:opacity-50"
-                      >
-                        {sageCompletionInFlight || (selected.status === 'materials_issued' && !canStartProduction)
-                          ? <RefreshCw className="w-4 h-4 animate-spin" />
-                          : <CheckCircle2 className="w-4 h-4" />}
-                        {selected.status === 'materials_issued' && !canStartProduction
-                          ? 'Posting Sage Issue...'
-                          : sageCompletionInFlight
-                            ? 'Posting Sage Receipt...'
-                            : sageCompletionPosted
-                              ? 'Sage Receipt Posted'
-                              : sageCompletionFailed
-                                ? 'Sage Completion Failed'
-                                : 'Complete Manufacture'}
-                      </button>
-                    </>
+                      </>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-violet-200 bg-violet-50 text-xs font-bold text-violet-700">
+                        <Lock className="w-3.5 h-3.5" />
+                        Awaiting Finance to Complete Manufacture
+                      </span>
+                    )
                   )}
                   {selected.status === 'completed' && (
                     <span className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-800">
@@ -4413,7 +4483,7 @@ export default function ProductionOrdersPage() {
                     </span>
                   )}
                 </div>
-                {(selected.status === 'pending' || selected.status === 'pending_finance') && (
+                {(selected.status === 'pending' || (selected.status === 'pending_finance' && canCompleteManufacture)) && (
                   <div className="flex gap-2">
                     <button
                       onClick={openEditQtyModal}
@@ -4600,7 +4670,7 @@ export default function ProductionOrdersPage() {
                           setOutput({ ...output, rejected_bags: rejectedBags, rejected_qty: kgFromBags(rejectedBags, selected.unit_size) });
                         }}
                         className={inputCls}
-                        disabled={!['pending', 'materials_issued', 'in_progress'].includes(selected.status)}
+                        disabled={selected.status === 'pending' ? false : (!canCompleteManufacture || !['materials_issued', 'in_progress'].includes(selected.status))}
                       />
                       <p className="mt-1 text-[11px] text-slate-500">{output.rejected_qty.toLocaleString()} kg</p>
                     </div>
@@ -4614,7 +4684,7 @@ export default function ProductionOrdersPage() {
                         onChange={(e) => setOutput({ ...output, actual_hours: e.target.value })}
                         className={inputCls}
                         placeholder="e.g. 7"
-                        disabled={!['pending', 'materials_issued', 'in_progress'].includes(selected.status)}
+                        disabled={selected.status === 'pending' ? false : (!canCompleteManufacture || !['materials_issued', 'in_progress'].includes(selected.status))}
                       />
                       <p className="mt-1 text-[11px] text-slate-500">
                         {Number(output.actual_hours) > 0 && output.actual_qty > 0
@@ -4625,7 +4695,7 @@ export default function ProductionOrdersPage() {
                     <div>
                       <div className="flex items-center justify-between">
                         <label className={labelCls}>Rate (MT/hr) · Auto / Manual</label>
-                        {output.average_throughput !== '' && (
+                        {output.average_throughput !== '' && (selected.status === 'pending' || canCompleteManufacture) && (
                           <button
                             type="button"
                             onClick={() => setOutput({ ...output, average_throughput: '' })}
@@ -4647,7 +4717,7 @@ export default function ProductionOrdersPage() {
                             ? `${((output.actual_qty / 1000) / Number(output.actual_hours)).toFixed(2)} MT/hr (auto)`
                             : 'Auto from MT ÷ Hours'
                         }
-                        disabled={!['pending', 'materials_issued', 'in_progress'].includes(selected.status)}
+                        disabled={selected.status === 'pending' ? false : (!canCompleteManufacture || !['materials_issued', 'in_progress'].includes(selected.status))}
                       />
                       <p className="mt-1 text-[11px] text-teal-700 font-medium">
                         {output.average_throughput !== ''
@@ -5114,7 +5184,7 @@ export default function ProductionOrdersPage() {
                                 value={costing.labour_cost}
                                 onChange={(e) => setCosting({ ...costing, labour_cost: parseFloat(e.target.value) || 0 })}
                                 className={inputCls}
-                                disabled={selected.status !== 'in_progress'}
+                                disabled={selected.status !== 'in_progress' || !canCompleteManufacture}
                               />
                               <div className="text-xs text-slate-500 mt-1">
                                 {autoLabour > 0 ? (
@@ -5127,7 +5197,7 @@ export default function ProductionOrdersPage() {
                             <div>
                               <div className="flex items-center justify-between mb-1">
                                 <label className={labelCls + ' !mb-0'}>Overhead Cost</label>
-                                {autoOverhead > 0 && overheadOverridden && selected.status === 'in_progress' && (
+                                {autoOverhead > 0 && overheadOverridden && selected.status === 'in_progress' && canCompleteManufacture && (
                                   <button
                                     onClick={() => setCosting({ ...costing, overhead_cost: autoOverhead })}
                                     className="text-xs font-medium text-teal-600 hover:text-teal-700"
@@ -5142,7 +5212,7 @@ export default function ProductionOrdersPage() {
                                 value={costing.overhead_cost}
                                 onChange={(e) => setCosting({ ...costing, overhead_cost: parseFloat(e.target.value) || 0 })}
                                 className={inputCls}
-                                disabled={selected.status !== 'in_progress'}
+                                disabled={selected.status !== 'in_progress' || !canCompleteManufacture}
                               />
                               <div className="text-xs text-slate-500 mt-1">
                                 Auto-calculated: {overheadPct}% of ${rawMaterialCost.toFixed(2)} RM = <strong>${autoOverhead.toFixed(2)}</strong>{overheadOverridden && ' (overridden)'}
@@ -5188,7 +5258,7 @@ export default function ProductionOrdersPage() {
                         setOutput({ ...output, actual_bags: actualBags, actual_qty: kgFromBags(actualBags, selected.unit_size) });
                       }}
                       className={inputCls}
-                      disabled={selected.status !== 'in_progress'}
+                      disabled={selected.status !== 'in_progress' || !canCompleteManufacture}
                     />
                     <p className="mt-1 text-[11px] text-slate-500">{output.actual_qty.toLocaleString()} kg at {bagSizeKg(selected.unit_size)} kg/bag</p>
                   </div>
@@ -5203,7 +5273,7 @@ export default function ProductionOrdersPage() {
                         setOutput({ ...output, rejected_bags: rejectedBags, rejected_qty: kgFromBags(rejectedBags, selected.unit_size) });
                       }}
                       className={inputCls}
-                      disabled={selected.status !== 'in_progress'}
+                      disabled={selected.status !== 'in_progress' || !canCompleteManufacture}
                     />
                     <p className="mt-1 text-[11px] text-slate-500">{output.rejected_qty.toLocaleString()} kg</p>
                   </div>
@@ -5218,7 +5288,7 @@ export default function ProductionOrdersPage() {
                         setOutput({ ...output, wastage_bags: wastageBags, wastage_qty: kgFromBags(wastageBags, selected.unit_size) });
                       }}
                       className={inputCls}
-                      disabled={selected.status !== 'in_progress'}
+                      disabled={selected.status !== 'in_progress' || !canCompleteManufacture}
                     />
                     <p className="mt-1 text-[11px] text-slate-500">{output.wastage_qty.toLocaleString()} kg</p>
                   </div>
@@ -5232,7 +5302,7 @@ export default function ProductionOrdersPage() {
                       onChange={(e) => setOutput({ ...output, actual_hours: e.target.value })}
                       className={inputCls}
                       placeholder="e.g. 7"
-                      disabled={selected.status !== 'in_progress'}
+                      disabled={selected.status !== 'in_progress' || !canCompleteManufacture}
                     />
                     <div className="text-[11px] text-slate-500 mt-1">
                       {Number(output.actual_hours) > 0 && output.actual_qty > 0
@@ -5243,7 +5313,7 @@ export default function ProductionOrdersPage() {
                   <div>
                     <div className="flex items-center justify-between">
                       <label className={labelCls}>Rate (MT/hr) · Auto / Manual</label>
-                      {output.average_throughput !== '' && (
+                      {output.average_throughput !== '' && canCompleteManufacture && selected.status === 'in_progress' && (
                         <button
                           type="button"
                           onClick={() => setOutput({ ...output, average_throughput: '' })}
@@ -5265,7 +5335,7 @@ export default function ProductionOrdersPage() {
                           ? `${((output.actual_qty / 1000) / Number(output.actual_hours)).toFixed(2)} MT/hr (auto)`
                           : 'Auto from MT ÷ Hours'
                       }
-                      disabled={selected.status !== 'in_progress'}
+                      disabled={selected.status !== 'in_progress' || !canCompleteManufacture}
                     />
                     <div className="text-[11px] text-teal-700 font-medium mt-1">
                       {output.average_throughput !== ''

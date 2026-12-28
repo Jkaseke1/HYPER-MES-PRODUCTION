@@ -256,7 +256,6 @@ interface ProductionNoticeLookupRow {
   ingredients_snapshot: ProductionNoticeSnapshotItem[] | null;
   issued_by_name: string | null;
   issued_at: string | null;
-  status: string | null;
 }
 
 const LOCAL_SAVED_FORMULAS_KEY = 'plantcontrol_saved_master_formulas_v1';
@@ -475,7 +474,7 @@ export default function FormulationsPage() {
     try {
       const { data, error } = await supabase
         .from('formula_production_notices')
-        .select('id, serial_number, formulation_id, formulation_code, formulation_name, version, target_batch_qty, batch_unit, notes, ingredients_snapshot, issued_by_name, issued_at, status')
+        .select('id, serial_number, formulation_id, formulation_code, formulation_name, version, target_batch_qty, batch_unit, notes, ingredients_snapshot, issued_by_name, issued_at')
         .order('issued_at', { ascending: false })
         .limit(150);
       if (error) throw error;
@@ -707,16 +706,30 @@ export default function FormulationsPage() {
     setNoticeLoading(true);
     try {
       const sanitized = q.replace(/[%_,]/g, '');
+      const isDigitsOnly = /^\d{1,6}$/.test(sanitized);
+      const padded4 = isDigitsOnly ? sanitized.padStart(4, '0') : '';
+      const orFilter = isDigitsOnly
+        ? `serial_number.ilike.%-${padded4},serial_number.ilike.%${sanitized}%`
+        : `serial_number.ilike.%${sanitized}%,formulation_name.ilike.%${sanitized}%,formulation_code.ilike.%${sanitized}%`;
+
       const { data, error } = await supabase
         .from('formula_production_notices')
-        .select('id, serial_number, formulation_id, formulation_code, formulation_name, version, target_batch_qty, batch_unit, notes, ingredients_snapshot, issued_by_name, issued_at, status')
-        .or(`serial_number.ilike.%${sanitized}%,formulation_name.ilike.%${sanitized}%,formulation_code.ilike.%${sanitized}%`)
+        .select('id, serial_number, formulation_id, formulation_code, formulation_name, version, target_batch_qty, batch_unit, notes, ingredients_snapshot, issued_by_name, issued_at')
+        .or(orFilter)
         .order('issued_at', { ascending: false })
         .limit(20);
       if (error) throw error;
       const rows = (data as ProductionNoticeLookupRow[]) || [];
       setNoticeLookupResults(rows);
-      const exactSerial = rows.find((r) => r.serial_number.toLowerCase() === q.toLowerCase());
+      const exactSerial =
+        rows.find((r) => r.serial_number.toLowerCase() === q.toLowerCase()) ||
+        (isDigitsOnly && rows.length === 1 ? rows[0] : undefined) ||
+        (isDigitsOnly
+          ? (() => {
+              const suffixMatches = rows.filter((r) => r.serial_number.toLowerCase().endsWith(`-${padded4}`));
+              return suffixMatches.length === 1 ? suffixMatches[0] : undefined;
+            })()
+          : undefined);
       if (exactSerial) {
         await applyProductionNotice(exactSerial);
       } else if (rows.length === 0) {
@@ -870,10 +883,16 @@ export default function FormulationsPage() {
     const q = noticeSearch.trim().toLowerCase();
     if (!q) return [];
     const pool = noticeLookupResults ?? productionNotices;
+    const isDigitsOnly = /^\d{1,6}$/.test(q);
+    const padded4 = isDigitsOnly ? q.padStart(4, '0') : '';
     const tokens = q.split(/\s+/).filter(Boolean);
     return pool
       .filter((n) => {
-        const hay = `${n.serial_number || ''} ${n.formulation_code || ''} ${n.formulation_name || ''} ${n.issued_by_name || ''}`.toLowerCase();
+        const serial = String(n.serial_number || '').toLowerCase();
+        if (isDigitsOnly) {
+          return serial.includes(q) || serial.endsWith(`-${padded4}`);
+        }
+        const hay = `${serial} ${n.formulation_code || ''} ${n.formulation_name || ''} ${n.issued_by_name || ''}`.toLowerCase();
         return tokens.every((t) => hay.includes(t));
       })
       .slice(0, 6);
@@ -3448,7 +3467,7 @@ export default function FormulationsPage() {
                           void searchProductionNoticeLive();
                         }
                       }}
-                      placeholder="Type PN serial # (e.g. PN-2026-0067) or product..."
+                      placeholder="Type last 4 digits (e.g. 0061) or PN #..."
                       aria-label="Search Production Notice serial number"
                       className="w-full !pl-8 pr-3 py-2 border border-teal-300 rounded-lg text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600"
                     />
