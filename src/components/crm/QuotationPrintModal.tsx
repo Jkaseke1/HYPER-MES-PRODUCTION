@@ -152,15 +152,21 @@ export function buildWhatsAppQuoteMessage(q: PrintableQuotation): string {
   return `Good day ${q.customer_name}, please find attached your official Hyperfeeds Quotation ${q.quote_number}.`;
 }
 
+export function normalizeQuotationCurrency(currency?: string | null): 'USD' | 'ZWG' {
+  const upper = String(currency || 'USD').trim().toUpperCase();
+  if (upper === 'ZWG' || upper === 'ZIG') return 'ZWG';
+  return 'USD';
+}
+
 function buildQuotationTerms(q: PrintableQuotation): string[] {
-  const cur = (q.currency || 'USD').toUpperCase();
+  const cur = normalizeQuotationCurrency(q.currency);
   const validDateStr = q.valid_until ? fmtDateSlash(q.valid_until) : '';
   const validityLine = validDateStr
     ? `1. Validity: This quotation is valid until ${validDateStr} (7 days from date of issue) and is subject to stock availability.`
     : '1. Validity: This quotation is valid for 7 days from date of issue and is subject to stock availability.';
   const currencyLine =
-    cur === 'ZIG'
-      ? '2. Currency & Payment: Payable in ZiG at the prevailing bank rate on date of payment. Goods released upon confirmation of cleared funds.'
+    cur === 'ZWG'
+      ? '2. Currency & Payment: Payable in ZWG (Zimbabwe Gold) at the prevailing bank rate on date of payment. Goods released upon confirmation of cleared funds.'
       : '2. Currency & Payment: Payable strictly in USD only (cash or FCA USD transfer). Goods released strictly upon confirmation of payment or approved credit terms.';
   return [
     validityLine,
@@ -170,7 +176,7 @@ function buildQuotationTerms(q: PrintableQuotation): string[] {
 }
 
 export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{ file: File; filename: string; doc: jsPDF }> {
-  const cur = q.currency || 'USD';
+  const cur = normalizeQuotationCurrency(q.currency);
   const dateStr = fmtDateSlash(q.quote_date || q.created_at);
   const shipTo = q.ship_to || q.customer_name;
   const accountCode = q.account_code || 'GRA0001';
@@ -507,7 +513,7 @@ interface Props {
 export default function QuotationPrintModal({ quotation, open, onClose }: Props) {
   if (!open || !quotation) return null;
 
-  const cur = quotation.currency || 'USD';
+  const cur = normalizeQuotationCurrency(quotation.currency);
   const dateStr = fmtDateSlash(quotation.quote_date || quotation.created_at);
   const shipTo = quotation.ship_to || quotation.customer_name;
   const accountCode = quotation.account_code || 'GRA0001';

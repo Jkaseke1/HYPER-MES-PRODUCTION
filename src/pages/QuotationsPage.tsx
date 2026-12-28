@@ -31,6 +31,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import QuotationPrintModal, {
   DEFAULT_BANKING_DETAILS,
+  normalizeQuotationCurrency,
   shareQuotationPdfOnWhatsApp,
   type PrintableQuotation,
   type QuotationBankingDetails,
@@ -156,7 +157,8 @@ function stripLeadingZerosInCode(val: string): string {
 }
 
 function fmtCurrency(val: number | null | undefined, cur = 'USD'): string {
-  return `${cur} ${Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const normalized = normalizeQuotationCurrency(cur);
+  return `${normalized} ${Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function safeDateDisplay(val?: string | null): string {
@@ -208,8 +210,8 @@ export default function QuotationsPage() {
   const [accountCode, setAccountCode] = useState('GRA0001');
   const [quoteDate, setQuoteDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [validUntil, setValidUntil] = useState(() => new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
-  const [currency, setCurrency] = useState<'USD' | 'ZiG'>('USD');
-  const [usdToZigRate, setUsdToZigRate] = useState<number>(27.0);
+  const [currency, setCurrency] = useState<'USD' | 'ZWG'>('USD');
+  const [usdToZwgRate, setUsdToZwgRate] = useState<number>(35.0);
   const [convertingQuoteId, setConvertingQuoteId] = useState<string | null>(null);
   const [sagePrices, setSagePrices] = useState<
     Array<{
@@ -268,8 +270,9 @@ export default function QuotationsPage() {
           .limit(5000),
       ]);
 
+      let resolvedFxRate = 0;
       if (!fxRes.error && fxRes.data && Number((fxRes.data as any).rate) > 0) {
-        setUsdToZigRate(Number((fxRes.data as any).rate));
+        resolvedFxRate = Number((fxRes.data as any).rate);
       }
 
       const sageRefPrices: Record<string, number> = {};
@@ -281,14 +284,36 @@ export default function QuotationsPage() {
           description: r.description ? String(r.description) : null,
           excl_price: Number(r.excl_price || 0),
           incl_price: Number(r.incl_price || 0),
-          currency: String(r.currency || 'USD'),
+          currency: String(r.currency || 'USD').toUpperCase() === 'ZIG' ? 'ZWG' : String(r.currency || 'USD').toUpperCase(),
         }));
         setSagePrices(cleaned);
+        const zwgByCode = new Map<string, number>();
         for (const row of cleaned) {
           if (row.price_list_id === 30 && row.incl_price > 0) {
             sageRefPrices[row.item_code] = row.incl_price;
+          } else if (row.price_list_id === 29 && row.incl_price > 0) {
+            zwgByCode.set(row.item_code, row.incl_price);
           }
         }
+        // Derive live USD -> ZWG exchange rate from Sage price lists (29 / 30) if no manual FX row exists
+        if (!(resolvedFxRate > 0)) {
+          const ratios: number[] = [];
+          for (const [code, usdVal] of Object.entries(sageRefPrices)) {
+            const zwgVal = zwgByCode.get(code);
+            if (zwgVal && usdVal > 0) {
+              const r = zwgVal / usdVal;
+              if (r >= 5 && r <= 200) ratios.push(r);
+            }
+          }
+          if (ratios.length > 0) {
+            ratios.sort((a, b) => a - b);
+            const median = ratios[Math.floor(ratios.length / 2)];
+            resolvedFxRate = Math.round(median * 100) / 100;
+          }
+        }
+      }
+      if (resolvedFxRate > 0) {
+        setUsdToZwgRate(resolvedFxRate);
       }
 
       const custList = ((cRes.data || []) as CrmCustomerRow[]);
@@ -341,7 +366,7 @@ export default function QuotationsPage() {
             order_reference: raw.order_reference || '',
             delivery_note_ref: raw.delivery_note_ref || '',
             invoice_ref: raw.invoice_ref || '',
-            currency: raw.currency || 'USD',
+            currency: normalizeQuotationCurrency(raw.currency),
             subtotal: Number(raw.subtotal || 0),
             tax_total: Number(raw.tax_total || 0),
             discount_amount: Number(raw.discount_amount || 0),
@@ -500,6 +525,7 @@ export default function QuotationsPage() {
     setQuoteDate(new Date().toISOString().slice(0, 10));
     setValidUntil(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
     setCurrency('USD');
+    setSelectedPriceListId(30);
     setOrderRef('');
     setDeliveryNoteRef('');
     setInvoiceRef('');
@@ -535,7 +561,9 @@ export default function QuotationsPage() {
     setAccountCode(q.account_code || 'GRA0001');
     setQuoteDate(duplicate ? new Date().toISOString().slice(0, 10) : q.quote_date || new Date().toISOString().slice(0, 10));
     setValidUntil(q.valid_until || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
-    setCurrency((q.currency as 'USD' | 'ZiG') || 'USD');
+    const normalizedCur = normalizeQuotationCurrency(q.currency);
+    setCurrency(normalizedCur);
+    setSelectedPriceListId(normalizedCur === 'ZWG' ? 29 : 30);
     setOrderRef(duplicate ? '' : q.order_reference || '');
     setDeliveryNoteRef(duplicate ? '' : q.delivery_note_ref || '');
     setInvoiceRef(duplicate ? '' : q.invoice_ref || '');
@@ -596,8 +624,8 @@ export default function QuotationsPage() {
       liveSage !== undefined
         ? liveSage.incl
         : baseUsd !== undefined
-        ? currency === 'ZiG'
-          ? Math.round(baseUsd * usdToZigRate * 100) / 100
+        ? currency === 'ZWG'
+          ? Math.round(baseUsd * usdToZwgRate * 100) / 100
           : baseUsd
         : undefined;
     setDraftLines((prev) =>
@@ -619,12 +647,32 @@ export default function QuotationsPage() {
     setCatalogQuery('');
   };
 
+  const syncBankingAccountLabelForCurrency = (nextCur: 'USD' | 'ZWG') => {
+    setBanking((prev) => {
+      const currentName = String(prev.account_name || '').trim();
+      const isDefaultUsdName =
+        currentName === DEFAULT_BANKING_DETAILS.account_name ||
+        currentName === 'Hyperfeeds Animal Nutrition FCA' ||
+        currentName === 'Hyperfeeds Animal Nutrition (USD)';
+      const isDefaultZwgName = currentName === 'Hyperfeeds Animal Nutrition (ZWG)';
+      if (nextCur === 'ZWG' && isDefaultUsdName) {
+        return { ...prev, account_name: 'Hyperfeeds Animal Nutrition (ZWG)' };
+      }
+      if (nextCur === 'USD' && isDefaultZwgName) {
+        return { ...prev, account_name: DEFAULT_BANKING_DETAILS.account_name };
+      }
+      return prev;
+    });
+  };
+
   const handlePriceListChange = (nextListId: number) => {
+    const prevCur = currency;
     setSelectedPriceListId(nextListId);
     const meta = sagePriceListOptions.find((l) => l.id === nextListId);
-    if (meta) {
-      setCurrency(meta.currency === 'ZiG' ? 'ZiG' : 'USD');
-    }
+    const nextCur: 'USD' | 'ZWG' = meta && normalizeQuotationCurrency(meta.currency) === 'ZWG' ? 'ZWG' : 'USD';
+    setCurrency(nextCur);
+    syncBankingAccountLabelForCurrency(nextCur);
+
     const nextMap = new Map<string, { incl: number; excl: number; vatPct: number }>();
     for (const p of sagePrices) {
       if (p.price_list_id !== nextListId) continue;
@@ -633,29 +681,43 @@ export default function QuotationsPage() {
       const vatPct = excl > 0 && incl > excl + 0.005 ? Math.round(((incl - excl) / excl) * 1000) / 10 : 0;
       nextMap.set(p.item_code, { incl, excl, vatPct });
     }
+    const rate = usdToZwgRate > 0 ? usdToZwgRate : 35;
     setDraftLines((prev) =>
       prev.map((row) => {
         const hit = nextMap.get(row.item_code.trim().toUpperCase());
-        if (!hit) return row;
-        return {
-          ...row,
-          unit_price_raw: String(hit.incl),
-          vat_pct_raw: String(hit.vatPct),
-        };
+        if (hit) {
+          return {
+            ...row,
+            unit_price_raw: String(hit.incl),
+            vat_pct_raw: String(hit.vatPct),
+          };
+        }
+        // Convert custom/non-Sage items smoothly when crossing between USD and ZWG
+        if (nextCur !== prevCur) {
+          const currentPrice = parseFloat(row.unit_price_raw);
+          if (Number.isFinite(currentPrice) && currentPrice > 0) {
+            const factor = nextCur === 'ZWG' ? rate : 1 / rate;
+            return {
+              ...row,
+              unit_price_raw: String(Math.round(currentPrice * factor * 100) / 100),
+            };
+          }
+        }
+        return row;
       })
     );
   };
 
-  const handleCurrencySwitch = (nextCur: 'USD' | 'ZiG') => {
+  const handleCurrencySwitch = (nextCur: 'USD' | 'ZWG') => {
     if (nextCur === currency) return;
-    // If live Sage has the matching default list (30 = USD, 29 = ZiG), switch directly to that Sage list
-    const targetListId = nextCur === 'ZiG' ? 29 : 30;
+    // If live Sage has the matching default list (30 = USD, 29 = ZWG/ZiG), switch directly to that Sage list
+    const targetListId = nextCur === 'ZWG' ? 29 : 30;
     if (sagePriceListOptions.some((l) => l.id === targetListId)) {
       handlePriceListChange(targetListId);
       return;
     }
-    const rate = usdToZigRate > 0 ? usdToZigRate : 27;
-    const factor = nextCur === 'ZiG' ? rate : 1 / rate;
+    const rate = usdToZwgRate > 0 ? usdToZwgRate : 35;
+    const factor = nextCur === 'ZWG' ? rate : 1 / rate;
     setDraftLines((prev) =>
       prev.map((row) => {
         const currentPrice = parseFloat(row.unit_price_raw);
@@ -667,6 +729,7 @@ export default function QuotationsPage() {
       })
     );
     setCurrency(nextCur);
+    syncBankingAccountLabelForCurrency(nextCur);
   };
 
   const handleConvertToDispatch = async (q: QuotationRecord) => {
@@ -829,18 +892,20 @@ export default function QuotationsPage() {
 
     setSaving(true);
     try {
-      // Update local smart price memory
-      const updatedMemory = { ...priceMemory };
-      for (const vl of validLines) {
-        if (vl.item_code && vl.unit_price > 0) {
-          updatedMemory[vl.item_code.toUpperCase()] = vl.unit_price;
+      // Update local smart USD price memory (only for USD quotes so ZWG prices never overwrite USD memory)
+      if (currency === 'USD') {
+        const updatedMemory = { ...priceMemory };
+        for (const vl of validLines) {
+          if (vl.item_code && vl.unit_price > 0) {
+            updatedMemory[vl.item_code.toUpperCase()] = vl.unit_price;
+          }
         }
-      }
-      setPriceMemory(updatedMemory);
-      try {
-        localStorage.setItem(PRICE_MEMORY_STORAGE_KEY, JSON.stringify(updatedMemory));
-      } catch {
-        /* ignore storage quota */
+        setPriceMemory(updatedMemory);
+        try {
+          localStorage.setItem(PRICE_MEMORY_STORAGE_KEY, JSON.stringify(updatedMemory));
+        } catch {
+          /* ignore storage quota */
+        }
       }
 
       const finalPhone = (
@@ -1105,12 +1170,12 @@ export default function QuotationsPage() {
       activeMerchandiserLabel ? q.rep_name === activeMerchandiserLabel : q.rep_id === user?.id
     ).length;
     const totalUsd = scopedQuotations
-      .filter((q) => (q.currency || 'USD') === 'USD')
+      .filter((q) => normalizeQuotationCurrency(q.currency) === 'USD')
       .reduce((s, q) => s + Number(q.total_amount || 0), 0);
-    const totalZig = scopedQuotations
-      .filter((q) => (q.currency || 'USD') === 'ZiG')
+    const totalZwg = scopedQuotations
+      .filter((q) => normalizeQuotationCurrency(q.currency) === 'ZWG')
       .reduce((s, q) => s + Number(q.total_amount || 0), 0);
-    return { total: scopedQuotations.length, todayCount, pendingCount, convertedCount, approvedCount, myCount, totalUsd, totalZig };
+    return { total: scopedQuotations.length, todayCount, pendingCount, convertedCount, approvedCount, myCount, totalUsd, totalZwg };
   }, [scopedQuotations, user?.id, activeMerchandiserLabel]);
 
   const filteredUsdTotal = useMemo(
@@ -1220,8 +1285,8 @@ export default function QuotationsPage() {
               ${stats.totalUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
             <p className="mt-0.5 text-[11px] font-medium text-slate-500">
-              {stats.totalZig > 0
-                ? `+ ZiG ${stats.totalZig.toLocaleString('en-US', { maximumFractionDigits: 0 })}`
+              {stats.totalZwg > 0
+                ? `+ ZWG ${stats.totalZwg.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                 : 'Active quotation pipeline'}
             </p>
           </div>
@@ -1886,15 +1951,15 @@ export default function QuotationsPage() {
                   )}
                   <div>
                     <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Currency {currency === 'ZiG' ? `(1:${usdToZigRate})` : ''}
+                      Currency {currency === 'ZWG' ? `(1:${usdToZwgRate})` : ''}
                     </label>
                     <select
                       value={currency}
-                      onChange={(e) => handleCurrencySwitch(e.target.value as 'USD' | 'ZiG')}
+                      onChange={(e) => handleCurrencySwitch(e.target.value as 'USD' | 'ZWG')}
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold"
                     >
                       <option value="USD">USD</option>
-                      <option value="ZiG">ZiG</option>
+                      <option value="ZWG">ZWG (ZiG)</option>
                     </select>
                   </div>
                   <div>
@@ -2016,7 +2081,17 @@ export default function QuotationsPage() {
                           {isPickerOpen && (
                             <div className="absolute left-0 top-full z-40 mt-1 w-full sm:w-96 max-w-[90vw] max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
                               {filteredCatalog.map((item) => {
-                                const memPrice = priceMemory[item.item_code.toUpperCase()] ?? item.default_price;
+                                const codeKey = item.item_code.toUpperCase();
+                                const liveSage = activeSagePriceMap.get(codeKey);
+                                const baseUsd = priceMemory[codeKey] ?? item.default_price;
+                                const displayPrice =
+                                  liveSage !== undefined
+                                    ? liveSage.incl
+                                    : baseUsd !== undefined
+                                    ? currency === 'ZWG'
+                                      ? Math.round(baseUsd * usdToZwgRate * 100) / 100
+                                      : baseUsd
+                                    : undefined;
                                 return (
                                   <button
                                     key={item.key}
@@ -2036,9 +2111,9 @@ export default function QuotationsPage() {
                                       </div>
                                       <p className="text-[11px] text-slate-700 truncate">{item.description}</p>
                                     </div>
-                                    {memPrice !== undefined && (
+                                    {displayPrice !== undefined && (
                                       <span className="shrink-0 font-mono text-[11px] font-bold text-teal-700">
-                                        ${memPrice.toFixed(2)}
+                                        {currency === 'ZWG' ? `ZWG ${displayPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `$${displayPrice.toFixed(2)}`}
                                       </span>
                                     )}
                                   </button>
@@ -2195,7 +2270,13 @@ export default function QuotationsPage() {
                 </div>
 
                 {showBankEditor && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    {currency === 'ZWG' && (
+                      <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                        ZWG quotation selected — confirm or update the ZWG bank account number below if different from the USD FCA account.
+                      </p>
+                    )}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     <div>
                       <label className="block text-[10px] font-bold uppercase text-slate-500">Account Name</label>
                       <input
@@ -2243,6 +2324,7 @@ export default function QuotationsPage() {
                         onChange={(e) => setBanking({ ...banking, branch_code: e.target.value })}
                         className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-mono"
                       />
+                    </div>
                     </div>
                   </div>
                 )}

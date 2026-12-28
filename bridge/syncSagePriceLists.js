@@ -3,7 +3,7 @@ const { sql, sageConfig, supabase } = require('./lib/db');
 
 function inferCurrency(listName) {
   const upper = String(listName || '').toUpperCase();
-  if (upper.includes('ZIG')) return 'ZiG';
+  if (upper.includes('ZIG') || upper.includes('ZWG')) return 'ZWG';
   if (upper.includes('RAND') || upper.includes('ZAR')) return 'ZAR';
   return 'USD';
 }
