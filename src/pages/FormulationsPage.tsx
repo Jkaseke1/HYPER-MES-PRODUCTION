@@ -231,6 +231,34 @@ interface SavedMasterFormula {
   updated_at: string;
 }
 
+interface ProductionNoticeSnapshotItem {
+  raw_material_id?: string | null;
+  code?: string | null;
+  name?: string | null;
+  qty?: number | string | null;
+  baseQty?: number | string | null;
+  pct?: number | string | null;
+  unit?: string | null;
+  isPremix?: boolean;
+  typeCode?: string | null;
+}
+
+interface ProductionNoticeLookupRow {
+  id: string;
+  serial_number: string;
+  formulation_id: string | null;
+  formulation_code: string | null;
+  formulation_name: string | null;
+  version: number | null;
+  target_batch_qty: number | null;
+  batch_unit: string | null;
+  notes: string | null;
+  ingredients_snapshot: ProductionNoticeSnapshotItem[] | null;
+  issued_by_name: string | null;
+  issued_at: string | null;
+  status: string | null;
+}
+
 const LOCAL_SAVED_FORMULAS_KEY = 'plantcontrol_saved_master_formulas_v1';
 
 export default function FormulationsPage() {
@@ -276,6 +304,19 @@ export default function FormulationsPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [sourceFormulaId, setSourceFormulaId] = useState('');
   const [sourceFormulaSearch, setSourceFormulaSearch] = useState('');
+  const [productionNotices, setProductionNotices] = useState<ProductionNoticeLookupRow[]>([]);
+  const [noticeSearch, setNoticeSearch] = useState('');
+  const [noticeLoading, setNoticeLoading] = useState(false);
+  const [noticeLookupResults, setNoticeLookupResults] = useState<ProductionNoticeLookupRow[] | null>(null);
+  const [loadedNoticeBanner, setLoadedNoticeBanner] = useState<{
+    serial: string;
+    name: string;
+    count: number;
+    skippedCount: number;
+    batchSize: number;
+  } | null>(null);
+  const [highlightedIngIdx, setHighlightedIngIdx] = useState<number | null>(null);
+  const [highlightedBomIdx, setHighlightedBomIdx] = useState<number | null>(null);
   const [copiedBatchSize, setCopiedBatchSize] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [compareMode, setCompareMode] = useState(false);
@@ -430,7 +471,27 @@ export default function FormulationsPage() {
     setCategories((data as { code: string; name: string }[]) || []);
   }, []);
 
+  const fetchProductionNotices = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from('formula_production_notices')
+        .select('id, serial_number, formulation_id, formulation_code, formulation_name, version, target_batch_qty, batch_unit, notes, ingredients_snapshot, issued_by_name, issued_at, status')
+        .order('issued_at', { ascending: false })
+        .limit(150);
+      if (error) throw error;
+      setProductionNotices((data as ProductionNoticeLookupRow[]) || []);
+    } catch (err) {
+      console.error('Failed to load production notices for formula import:', err);
+    }
+  }, []);
+
   useEffect(() => { fetchFormulations(true); fetchMaterials(); fetchCategories(); }, [fetchFormulations, fetchMaterials, fetchCategories]);
+
+  useEffect(() => {
+    if (editOpen && formulaStage === 'formula') {
+      void fetchProductionNotices();
+    }
+  }, [editOpen, formulaStage, fetchProductionNotices]);
 
   useEffect(() => {
     const targetId = searchParams.get('editId');
@@ -576,6 +637,10 @@ export default function FormulationsPage() {
     setEditId(null);
     setSourceFormulaId('');
     setSourceFormulaSearch('');
+    setNoticeSearch('');
+    setNoticeLookupResults(null);
+    setLoadedNoticeBanner(null);
+    setEditorError(null);
     setForm({ ...emptyForm });
     setIngs([emptyIng()]);
     setFormulaStage('formula');
@@ -583,6 +648,236 @@ export default function FormulationsPage() {
     setCopiedBatchSize(null);
     setEditOpen(true);
   }
+
+  function addIngredientRow() {
+    const nextIdx = ings.length;
+    setIngs((prev) => [...prev, emptyIng()]);
+    setHighlightedIngIdx(nextIdx);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const row = document.querySelector<HTMLTableRowElement>(`tr[data-formula-ing-row="${nextIdx}"]`);
+        if (row) {
+          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const trigger = row.querySelector<HTMLButtonElement>('button[aria-expanded], button[aria-haspopup]');
+          trigger?.focus({ preventScroll: true });
+        }
+      });
+    });
+    window.setTimeout(() => {
+      setHighlightedIngIdx((curr) => (curr === nextIdx ? null : curr));
+    }, 1800);
+  }
+
+  function addDetailBomRow() {
+    if (!selected) return;
+    const nextIdx = bomEditIngs.length;
+    const newIng: FormulationIngredient = {
+      id: crypto.randomUUID(),
+      formulation_id: selected.id,
+      raw_material_id: '',
+      quantity: 0,
+      unit: 'kg',
+      percentage: 0,
+      is_critical: false,
+      sort_order: nextIdx + 1,
+    };
+    setBomEditIngs((prev) => [...prev, newIng]);
+    setHighlightedBomIdx(nextIdx);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const row = document.querySelector<HTMLTableRowElement>(`tr[data-bom-edit-row="${nextIdx}"]`);
+        if (row) {
+          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const selectEl = row.querySelector<HTMLSelectElement>('select');
+          selectEl?.focus({ preventScroll: true });
+        }
+      });
+    });
+    window.setTimeout(() => {
+      setHighlightedBomIdx((curr) => (curr === nextIdx ? null : curr));
+    }, 1800);
+  }
+
+  async function searchProductionNoticeLive(rawQuery?: string) {
+    const q = (rawQuery ?? noticeSearch).trim();
+    if (!q) {
+      setNoticeLookupResults(null);
+      return;
+    }
+    setNoticeLoading(true);
+    try {
+      const sanitized = q.replace(/[%_,]/g, '');
+      const { data, error } = await supabase
+        .from('formula_production_notices')
+        .select('id, serial_number, formulation_id, formulation_code, formulation_name, version, target_batch_qty, batch_unit, notes, ingredients_snapshot, issued_by_name, issued_at, status')
+        .or(`serial_number.ilike.%${sanitized}%,formulation_name.ilike.%${sanitized}%,formulation_code.ilike.%${sanitized}%`)
+        .order('issued_at', { ascending: false })
+        .limit(20);
+      if (error) throw error;
+      const rows = (data as ProductionNoticeLookupRow[]) || [];
+      setNoticeLookupResults(rows);
+      const exactSerial = rows.find((r) => r.serial_number.toLowerCase() === q.toLowerCase());
+      if (exactSerial) {
+        await applyProductionNotice(exactSerial);
+      } else if (rows.length === 0) {
+        toast.error(`No Production Notice found matching "${q}".`);
+      }
+    } catch (err: any) {
+      console.error('Production Notice search error:', err);
+      toast.error(err?.message || 'Could not search Production Notices.');
+    } finally {
+      setNoticeLoading(false);
+    }
+  }
+
+  async function applyProductionNotice(notice: ProductionNoticeLookupRow) {
+    setEditorError(null);
+    let snapshotItems: ProductionNoticeSnapshotItem[] = Array.isArray(notice.ingredients_snapshot)
+      ? notice.ingredients_snapshot
+      : [];
+
+    // Fallback to the linked formulation's live ingredients if an older notice has an empty snapshot
+    if (snapshotItems.length === 0 && notice.formulation_id) {
+      try {
+        const { data: fallbackIngs } = await supabase
+          .from('formulation_ingredients')
+          .select('raw_material_id, quantity, unit, percentage, raw_materials(code, name)')
+          .eq('formulation_id', notice.formulation_id)
+          .order('sort_order');
+        if (fallbackIngs && fallbackIngs.length > 0) {
+          snapshotItems = fallbackIngs.map((row: any) => ({
+            raw_material_id: row.raw_material_id,
+            code: row.raw_materials?.code || null,
+            name: row.raw_materials?.name || null,
+            qty: Number(row.quantity || 0),
+            baseQty: Number(row.quantity || 0),
+            unit: row.unit || 'kg',
+          }));
+        }
+      } catch (err) {
+        console.error('Fallback notice ingredients lookup failed:', err);
+      }
+    }
+
+    if (snapshotItems.length === 0) {
+      toast.error(`Production Notice ${notice.serial_number} does not contain any formula materials.`);
+      return;
+    }
+
+    const byId = new Map(materials.map((m) => [m.id, m]));
+    const byCode = new Map(materials.map((m) => [String(m.code || '').trim().toUpperCase(), m]));
+    const byName = new Map(materials.map((m) => [String(m.name || '').trim().toLowerCase(), m]));
+
+    // Prefer baseQty (standard 1000kg recipe quantities) when available; otherwise use qty
+    const hasBaseQty = snapshotItems.some((item) => Number(item.baseQty) > 0);
+    const mergedByMaterial = new Map<string, IngRow>();
+    let skippedCount = 0;
+
+    for (const item of snapshotItems) {
+      const rawUnit = String(item.unit || 'kg').trim().toLowerCase();
+      if (rawUnit === 'units' || rawUnit === 'unit' || rawUnit === 'pcs' || rawUnit === 'ea' || rawUnit === 'each' || rawUnit === 'bags') {
+        skippedCount += 1;
+        continue;
+      }
+
+      const resolvedMat =
+        (item.raw_material_id ? byId.get(String(item.raw_material_id)) : undefined) ||
+        (item.code ? byCode.get(String(item.code).trim().toUpperCase()) : undefined) ||
+        (item.name ? byName.get(String(item.name).trim().toLowerCase()) : undefined);
+
+      if (!resolvedMat) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const rawQty = hasBaseQty && Number(item.baseQty) > 0
+        ? Number(item.baseQty)
+        : Number(item.qty ?? item.baseQty ?? 0);
+      if (!Number.isFinite(rawQty) || rawQty <= 0) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const factor = formulaMassFactor(rawUnit || 'kg') ?? 1;
+      const qtyKg = Math.round(rawQty * factor * 10000) / 10000;
+
+      const existing = mergedByMaterial.get(resolvedMat.id);
+      if (existing) {
+        existing.quantity = Math.round((existing.quantity + qtyKg) * 10000) / 10000;
+      } else {
+        mergedByMaterial.set(resolvedMat.id, {
+          raw_material_id: resolvedMat.id,
+          quantity: qtyKg,
+          unit: 'kg',
+          percentage: 0,
+          is_critical: Boolean(item.isPremix),
+        });
+      }
+    }
+
+    const mappedRows = Array.from(mergedByMaterial.values());
+    if (mappedRows.length === 0) {
+      toast.error(`None of the materials on ${notice.serial_number} matched active raw materials.`);
+      return;
+    }
+
+    const summedKg = Math.round(mappedRows.reduce((s, r) => s + (Number(r.quantity) || 0), 0) * 100) / 100;
+    const noticeBatch = Number(notice.target_batch_qty || 0);
+    const resolvedBatch = hasBaseQty
+      ? (summedKg > 0 ? summedKg : STANDARD_FORMULA_BATCH_KG)
+      : (noticeBatch > 0 && Math.abs(summedKg - noticeBatch) <= 1 ? noticeBatch : (summedKg > 0 ? summedKg : STANDARD_FORMULA_BATCH_KG));
+
+    const sortedRows = sortBulkFirstThenMacro(mappedRows);
+    const balancedRows = recalculatePercentages(sortedRows, resolvedBatch);
+
+    const rawNoticeName = notice.formulation_name || notice.formulation_code || '';
+    const cleanName = stripBagSizeFromFormulaName(rawNoticeName) || rawNoticeName;
+    const resolvedCategory = getFormulationCategory(cleanName, form.category);
+
+    setForm((prev) => ({
+      ...prev,
+      name: cleanName || prev.name,
+      category: resolvedCategory,
+      batch_size: String(resolvedBatch),
+      batch_unit: 'kg',
+      unit_size_variants: [{ size: '', batch_size: resolvedBatch }],
+      description: notice.notes?.trim()
+        ? notice.notes.trim()
+        : `Loaded from Production Notice ${notice.serial_number}`,
+      status: prev.status || 'draft',
+    }));
+    setIngs(balancedRows);
+    setCountedBomLines([]);
+    setLegacyBomNotice(null);
+    setCopiedBatchSize(resolvedBatch);
+    setSourceFormulaId('');
+    setSourceFormulaSearch('');
+    setNoticeSearch('');
+    setNoticeLookupResults(null);
+    setLoadedNoticeBanner({
+      serial: notice.serial_number,
+      name: cleanName || notice.serial_number,
+      count: balancedRows.length,
+      skippedCount,
+      batchSize: resolvedBatch,
+    });
+    toast.success(
+      `Loaded ${balancedRows.length} material${balancedRows.length === 1 ? '' : 's'} from ${notice.serial_number} (${resolvedBatch.toLocaleString()} kg)`
+    );
+  }
+
+  const matchingProductionNotices = (() => {
+    const q = noticeSearch.trim().toLowerCase();
+    if (!q) return [];
+    const pool = noticeLookupResults ?? productionNotices;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return pool
+      .filter((n) => {
+        const hay = `${n.serial_number || ''} ${n.formulation_code || ''} ${n.formulation_name || ''} ${n.issued_by_name || ''}`.toLowerCase();
+        return tokens.every((t) => hay.includes(t));
+      })
+      .slice(0, 6);
+  })();
 
   // Start a new draft version from an existing formula, prefilling its
   // metadata and existing BOM ingredients so small ingredient swaps are fast.
@@ -699,6 +994,10 @@ export default function FormulationsPage() {
   async function openEdit(f: Formulation) {
     setEditId(f.id);
     setCopiedBatchSize(null);
+    setNoticeSearch('');
+    setNoticeLookupResults(null);
+    setLoadedNoticeBanner(null);
+    setEditorError(null);
     const variants = (f as any).unit_size_variants;
     console.log('Loading formulation variants:', variants);
     setForm({
@@ -1050,6 +1349,10 @@ export default function FormulationsPage() {
     setCopiedBatchSize(sf.reference_batch_size);
     setCountedBomLines([]);
     setLegacyBomNotice(null);
+    setNoticeSearch('');
+    setNoticeLookupResults(null);
+    setLoadedNoticeBanner(null);
+    setEditorError(null);
     setForm({
       name: sf.name,
       code: '',
@@ -2669,9 +2972,17 @@ export default function FormulationsPage() {
                       const typeInfo = getIngredientTypeCode(i.raw_materials?.name || '', i.raw_materials?.code || '');
                       
                       return (
-                        <tr key={i.id} className={`border-b border-slate-100 transition-colors ${
-                          typeInfo.isPremix ? 'bg-amber-50/60 hover:bg-amber-100/60' : 'hover:bg-slate-50'
-                        }`}>
+                        <tr
+                          key={i.id}
+                          data-bom-edit-row={idx}
+                          className={`border-b border-slate-100 transition-colors ${
+                            highlightedBomIdx === idx
+                              ? 'bg-teal-100/80 ring-1 ring-inset ring-teal-400'
+                              : typeInfo.isPremix
+                                ? 'bg-amber-50/60 hover:bg-amber-100/60'
+                                : 'hover:bg-slate-50'
+                          }`}
+                        >
                           <td className="px-3 py-2">
                             {bomEditMode ? (
                               <select
@@ -2794,37 +3105,13 @@ export default function FormulationsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-amber-50/80 border border-amber-200 rounded-xl">
                     <div className="flex flex-wrap items-center gap-2">
                       <button
-                        onClick={() => {
-                          const newIng: FormulationIngredient = {
-                            id: crypto.randomUUID(),
-                            formulation_id: selected.id,
-                            raw_material_id: '',
-                            quantity: 0,
-                            unit: 'kg',
-                            percentage: 0,
-                            is_critical: false,
-                            sort_order: bomEditIngs.length + 1,
-                          };
-                          setBomEditIngs([...bomEditIngs, newIng]);
-                        }}
+                        onClick={addDetailBomRow}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white rounded-lg text-xs font-extrabold shadow-sm transition-all active:scale-95"
                       >
                         <Plus className="w-3.5 h-3.5" /> ⭐️ Add Premix / Micro-Ingredient
                       </button>
                       <button
-                        onClick={() => {
-                          const newIng: FormulationIngredient = {
-                            id: crypto.randomUUID(),
-                            formulation_id: selected.id,
-                            raw_material_id: '',
-                            quantity: 0,
-                            unit: 'kg',
-                            percentage: 0,
-                            is_critical: false,
-                            sort_order: bomEditIngs.length + 1,
-                          };
-                          setBomEditIngs([...bomEditIngs, newIng]);
-                        }}
+                        onClick={addDetailBomRow}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-extrabold shadow-sm transition-all active:scale-95"
                       >
                         <Plus className="w-3.5 h-3.5" /> + Add Ingredient Line
@@ -3132,6 +3419,118 @@ export default function FormulationsPage() {
           </div>
 
           <div className="grid grid-cols-2 gap-2">
+            {formulaStage === 'formula' && (
+              <div className="col-span-2 rounded-xl border border-teal-200 bg-teal-50/60 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-teal-900">
+                    <FileText className="h-3.5 w-3.5 text-teal-700" />
+                    Pull from Production Notice (Serial #)
+                  </label>
+                  {productionNotices.length > 0 && (
+                    <span className="text-[10px] font-semibold text-teal-700">
+                      {productionNotices.length} recent notices
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={noticeSearch}
+                      onChange={(e) => {
+                        setNoticeSearch(e.target.value);
+                        if (!e.target.value.trim()) setNoticeLookupResults(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void searchProductionNoticeLive();
+                        }
+                      }}
+                      placeholder="Type PN serial # (e.g. PN-2026-0067) or product..."
+                      aria-label="Search Production Notice serial number"
+                      className="w-full !pl-8 pr-3 py-2 border border-teal-300 rounded-lg text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={noticeLoading || !noticeSearch.trim()}
+                    onClick={() => void searchProductionNoticeLive()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-50 shrink-0"
+                    title="Search all Production Notices in the database"
+                  >
+                    {noticeLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+                    Find
+                  </button>
+                </div>
+
+                {noticeSearch.trim().length > 0 && (
+                  <div className="max-h-48 overflow-y-auto rounded-lg border border-teal-200 bg-white divide-y divide-slate-100 shadow-sm">
+                    {matchingProductionNotices.length > 0 ? (
+                      matchingProductionNotices.map((notice) => {
+                        const itemCount = Array.isArray(notice.ingredients_snapshot) ? notice.ingredients_snapshot.length : 0;
+                        return (
+                          <button
+                            key={notice.id}
+                            type="button"
+                            onClick={() => void applyProductionNotice(notice)}
+                            className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left hover:bg-teal-50 transition-colors"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-300">
+                                  {notice.serial_number}
+                                </span>
+                                {notice.formulation_code && (
+                                  <span className="font-mono text-[10px] font-bold text-slate-500">
+                                    {notice.formulation_code}
+                                  </span>
+                                )}
+                                <span className="text-[10px] font-semibold text-slate-400">
+                                  {Number(notice.target_batch_qty || 0).toLocaleString()} kg · {itemCount} items
+                                </span>
+                              </div>
+                              <p className="mt-0.5 truncate text-xs font-bold text-slate-800">
+                                {stripBagSizeFromFormulaName(notice.formulation_name || '') || notice.formulation_name || 'Untitled Formula'}
+                              </p>
+                            </div>
+                            <span className="shrink-0 rounded-md bg-teal-600 px-2 py-1 text-[10px] font-extrabold text-white">
+                              Pull
+                            </span>
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <div className="px-3 py-2.5 text-center text-[11px] text-slate-500">
+                        {noticeLoading ? 'Searching notices...' : 'No recent match — click Find or press Enter to search full history.'}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {loadedNoticeBanner && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] text-emerald-900">
+                    <span className="flex items-center gap-1.5 font-semibold min-w-0">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      <span className="truncate">
+                        Pulled <strong>{loadedNoticeBanner.count}</strong> materials from <strong>{loadedNoticeBanner.serial}</strong> ({loadedNoticeBanner.batchSize.toLocaleString()} kg)
+                        {loadedNoticeBanner.skippedCount > 0 ? ` · ${loadedNoticeBanner.skippedCount} non-RM skipped` : ''}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLoadedNoticeBanner(null)}
+                      className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100"
+                      aria-label="Dismiss notice banner"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {formulaStage === 'formula' && !editId && <div className="col-span-2">
                 <label className="block text-xs font-medium text-slate-600 mb-1">Pick an existing Master Formula (unified name without kg)</label>
               <input
@@ -3322,7 +3721,7 @@ export default function FormulationsPage() {
                 >
                   <ArrowUpDown className="w-3.5 h-3.5" /> Bulk → Macro
                 </button>
-                <button type="button" onClick={() => setIngs([...ings, emptyIng()])} className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-teal-50 text-teal-700 rounded-lg hover:bg-teal-100 transition-colors"><Plus className="w-3.5 h-3.5" /> Add material</button>
+                <button type="button" onClick={addIngredientRow} className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-teal-50 text-teal-700 rounded-lg hover:bg-teal-100 transition-colors"><Plus className="w-3.5 h-3.5" /> Add material</button>
               </div>
             </div>
             {countedBomLines.length > 0 && <div className="mb-3 border-l-2 border-teal-400 bg-teal-50 px-3 py-2 text-xs text-slate-700">
@@ -3337,6 +3736,7 @@ export default function FormulationsPage() {
               <tbody>{ings.map((ing, idx) => (
                 <tr
                   key={idx}
+                  data-formula-ing-row={idx}
                   draggable
                   onDragStart={() => setDragIngIdx(idx)}
                   onDragOver={(e) => e.preventDefault()}
@@ -3345,7 +3745,13 @@ export default function FormulationsPage() {
                     setDragIngIdx(null);
                   }}
                   onDragEnd={() => setDragIngIdx(null)}
-                  className={`border-b border-slate-50 transition-colors ${dragIngIdx === idx ? 'bg-teal-50/70 opacity-70' : ''}`}
+                  className={`border-b border-slate-50 transition-colors ${
+                    dragIngIdx === idx
+                      ? 'bg-teal-50/70 opacity-70'
+                      : highlightedIngIdx === idx
+                        ? 'bg-teal-100/80 ring-1 ring-inset ring-teal-400'
+                        : ''
+                  }`}
                 >
                   <td className="py-1.5 pr-1">
                     <div className="flex items-center gap-0.5">
@@ -3477,6 +3883,21 @@ export default function FormulationsPage() {
                 </tr>
               ))}</tbody>
             </table>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-teal-300 bg-teal-50/40 px-3 py-2.5">
+              <span className="text-xs font-semibold text-slate-600">
+                {ings.length} material line{ings.length === 1 ? '' : 's'} · Mass balance:{' '}
+                <strong className={formulaBatchSize > 0 && Math.abs(formulaBalanceDifference) <= 0.01 ? 'text-teal-700' : 'text-amber-700'}>
+                  {formulaIngredientTotal.toFixed(2)} / {formulaBatchSize.toFixed(2)} kg
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={addIngredientRow}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-700 transition-colors"
+              >
+                <Plus className="w-4 h-4" /> Add material line
+              </button>
             </div>
           </section>
         </div>
