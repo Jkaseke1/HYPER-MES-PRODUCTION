@@ -115,7 +115,7 @@ namespace SDK_Test
                 Date = request.ReceiptDate == default(DateTime) ? DateTime.Today : request.ReceiptDate.Date,
                 Reference = request.Reference.Trim(),
                 Reference2 = request.Reference2 ?? "",
-                Description = string.IsNullOrWhiteSpace(request.Description) ? "Finished goods manufacture" : request.Description.Trim(),
+                Description = FinishedGoodDescriptionHelper.Resolve(request.Description, item.Code, item.Description, 50),
                 PostToGL = true
             };
             if (!transaction.Validate()) throw new InvalidOperationException("Sage rejected finished-goods receipt validation for " + item.Code + ".");

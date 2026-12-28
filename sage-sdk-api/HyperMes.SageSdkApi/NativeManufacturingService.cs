@@ -127,6 +127,7 @@ namespace SDK_Test
 
                     var outputItem = InventoryItem.GetByCode(request.FinishedGoodCode);
                     Require(outputItem != null && outputItem.ID == bomStockLink, "Finished item identity differs from BomMast.");
+                    var resolvedDescription = FinishedGoodDescriptionHelper.Resolve(request.Description, request.FinishedGoodCode, outputItem.Description, 50);
                     Require(!outputItem.IsLotTracked && !outputItem.IsSerialTracked && !outputItem.IsServiceItem,
                         "Native manufacturing requires non-lot, non-serial finished stock items.");
                     Require(outputItem.CostingMethod == InventoryCostingMethod.Latest,
@@ -185,7 +186,7 @@ namespace SDK_Test
                             var lineAmount = TrialLineAmount(unitCost, c.Quantity);
                             componentUnitCosts[c.SageCode] = unitCost;
 
-                            var tx = Prepare(item, warehouse, drawCode, request, ModuleID.MFDR, 0, (double)c.Quantity, (double)unitCost, lineAmount);
+                            var tx = Prepare(item, warehouse, drawCode, request, ModuleID.MFDR, 0, (double)c.Quantity, (double)unitCost, lineAmount, resolvedDescription);
                             var group = context.Group ?? item.Group;
                             tx.OverrideDebitAccount = drawCode.DebitAccount;
                             tx.OverrideCreditAccount = group != null && group.StockAccountID > 0 ? group.StockAccount : drawCode.CreditAccount;
@@ -243,7 +244,7 @@ namespace SDK_Test
                         var item = InventoryItem.GetByCode(c.SageCode);
                         var draw = draws.Single(r => I(r, "AccountLink") == item.ID);
                         var drawCredit = D(draw, "Credit");
-                        var tx = Prepare(item, warehouse, makeCode, request, ModuleID.MFR4MF, (double)c.Quantity, -(double)c.Quantity, (double)c.UnitCost, drawCredit);
+                        var tx = Prepare(item, warehouse, makeCode, request, ModuleID.MFR4MF, (double)c.Quantity, -(double)c.Quantity, (double)c.UnitCost, drawCredit, resolvedDescription);
                         tx.GLDebitPosting += SuppressPrincipalLeg;
                         tx.GLCreditPosting += delegate(TransactionBase s, TransactionBase.GLPostingEventArgs e) { SetTrialGlAmount((GLTransaction)e.GLTransaction, 0m, drawCredit); };
                         tx.OverrideCreditAccount = drawCode.DebitAccount;
@@ -274,7 +275,7 @@ namespace SDK_Test
                     var beforeContext = outputItem.WarehouseContexts[warehouse];
                     var beforeOutput = beforeContext != null ? beforeContext.QtyOnHand : 0d;
 
-                    var output = Prepare(outputItem, warehouse, makeCode, request, ModuleID.MFMF, (double)request.Quantity, 0, (double)(total / request.Quantity), total);
+                    var output = Prepare(outputItem, warehouse, makeCode, request, ModuleID.MFMF, (double)request.Quantity, 0, (double)(total / request.Quantity), total, resolvedDescription);
                     output.Operation = InventoryOperation.Increase;
 
                     var pdInventoryPosted = false;
@@ -409,7 +410,7 @@ namespace SDK_Test
                     phase = "manufacturing document";
                     if (request.UatValidationFault == "before-document" && !commit)
                         throw new InvalidOperationException("Injected validation-only document failure; completion must roll back.");
-                    WriteDocument(request, actual, draws, total, connection, transaction);
+                    WriteDocument(request, actual, draws, total, resolvedDescription, connection, transaction);
                     RequireTransaction(connection, transaction);
                     Require(DocumentCount(request, connection, transaction) == 1, "Manufacturing document missing.");
 
@@ -744,7 +745,7 @@ namespace SDK_Test
             }
         }
 
-        private static void WriteDocument(ManufacturingProcessRequest r, ManufacturingProcessComponent[] components, DataRow[] draws, decimal total, SqlConnection connection, SqlTransaction transaction)
+        private static void WriteDocument(ManufacturingProcessRequest r, ManufacturingProcessComponent[] components, DataRow[] draws, decimal total, string resolvedDescription, SqlConnection connection, SqlTransaction transaction)
         {
             int projectLink;
             using (var c = new SqlCommand("SELECT ProjectLink FROM dbo.Project WHERE ProjectCode = @ProjectCode AND ActiveProject = 1", connection, transaction))
@@ -773,7 +774,7 @@ namespace SDK_Test
                 c.Parameters.AddWithValue("@WarehouseID", r.WarehouseId);
                 c.Parameters.AddWithValue("@UnitCost", (double)(total / r.Quantity));
                 c.Parameters.AddWithValue("@TransactionDate", r.TransactionDate.Date);
-                c.Parameters.AddWithValue("@Description", string.IsNullOrWhiteSpace(r.Description) ? "MES native manufacturing" : r.Description);
+                c.Parameters.AddWithValue("@Description", string.IsNullOrWhiteSpace(resolvedDescription) ? "MES native manufacturing" : resolvedDescription);
                 c.Parameters.Add("@Components", SqlDbType.Xml).Value = xml.ToString(SaveOptions.DisableFormatting);
                 c.Parameters.AddWithValue("@ProjectID", projectLink);
                 c.ExecuteScalar();
@@ -836,7 +837,7 @@ namespace SDK_Test
         }
 
         private static InventoryTransaction Prepare(InventoryItem item, Warehouse warehouse, TransactionCode code,
-            ManufacturingProcessRequest r, ModuleID module, double qty, double wip, double cost, decimal lineAmount)
+            ManufacturingProcessRequest r, ModuleID module, double qty, double wip, double cost, decimal lineAmount, string resolvedDescription)
         {
             var tx = new InventoryTransaction
             {
@@ -850,7 +851,7 @@ namespace SDK_Test
                 Date = r.TransactionDate.Date,
                 Reference = r.InventoryReference,
                 Reference2 = r.InventoryReference2,
-                Description = string.IsNullOrWhiteSpace(r.Description) ? ("MES " + r.ProcessReference) : r.Description,
+                Description = string.IsNullOrWhiteSpace(resolvedDescription) ? ("MES " + r.ProcessReference) : resolvedDescription,
                 PostToGL = true
             };
             Property("QuantityWIP").SetValue(tx, module == ModuleID.MFDR ? wip : 0.0, null);

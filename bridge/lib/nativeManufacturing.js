@@ -1,6 +1,7 @@
 const { supabase, DRY_RUN } = require('./db');
 const { requestJson } = require('./manufacturingSdk');
 const { getSageProductUnitSettings, toSageUnits } = require('./sageProductUnits');
+const { formatFinishedGoodDescription } = require('./finishedGoodDescription');
 const { reconcilePackagingDeclaration } = require('./manufacturingReconciliation');
 const { ALLOWED_UAT_DATABASES, PRODUCTION_DATABASE, isProductionNativeAllowed } = require('./manufacturingEndpoint');
 
@@ -18,7 +19,7 @@ const MFP010440_ORDER_ID = '844df5c9-362b-49af-8876-eab663d1358d';
 const MFP010442_ORDER_ID = '8331fa46-8033-4155-8cec-12b296e3bd4d';
 const MFP010446_ORDER_ID = '59eea569-34c1-4582-9a17-b2801fefdea8';
 
-function nativeBody(order, expected, units, itemCode) {
+function nativeBody(order, expected, units, itemCode, kgPerSageUnit = null) {
   const dedicatedTest = itemCode === 'UATBSG50' && units === 20;
   const scopedBsg50 = itemCode === 'BSG50' && units === 20
     && order?.id === MFP010438_ORDER_ID && order?.batch_number === 'MFP010438'
@@ -66,7 +67,7 @@ function nativeBody(order, expected, units, itemCode) {
   return {
     processReference: order.batch_number,
     externalReference: String(order.sage_mfp_external_reference || order.batch_number).trim().slice(0, 50),
-    description: String(order.sage_mfp_description || order.formulations?.name || itemCode).trim().slice(0, 50),
+    description: formatFinishedGoodDescription(order.sage_mfp_description || order.formulations?.name || itemCode, itemCode, kgPerSageUnit, 50),
     finishedGoodCode: itemCode, quantity: units, warehouseId: 19,
     transactionDate,
     inventoryReference: 'WO-' + order.batch_number,
@@ -133,7 +134,7 @@ async function nativeRequest(endpoint, phase, body, { recoverOnly = false } = {}
 async function issueNative(order, expected, endpoint, sdkIssue) {
   const code = String(order.formulations?.sage_code || '').trim().toUpperCase();
   const { kgPerSageUnit } = await getSageProductUnitSettings(supabase, order.formulations?.id, code);
-  const body = nativeBody(order, expected, toSageUnits(order.planned_qty, kgPerSageUnit, code), code);
+  const body = nativeBody(order, expected, toSageUnits(order.planned_qty, kgPerSageUnit, code), code, kgPerSageUnit);
   const result = await nativeRequest(endpoint, 'issue', body);
   return { message: result.message || 'Native manufacturing WIP draw posted.', sage_response: result,
     details: { sdkMaterialIssue: sdkIssue, nativeManufacturing: true, postedComponents: result.components || [], sageStatus: result.status } };
@@ -183,7 +184,7 @@ async function completeNative(order, expected, packaging, endpoint, quantityKg, 
   if (kgPerSageUnit >= 5 && Number(order.actual_bags) > 0 && Math.abs(units - Number(order.actual_bags)) > 1e-6) {
     throw new Error(`${code} Sage unit count (${units}) does not match actual_bags (${order.actual_bags}).`);
   }
-  const body = nativeBody(order, expected, units, code);
+  const body = nativeBody(order, expected, units, code, kgPerSageUnit);
   const result = await nativeRequest(endpoint, 'complete', body, options);
   return { message: 'Native Sage manufacturing reconciled: ' + quantityKg + 'kg / ' + units + ' units of ' + code,
     sage_response: result, details: { nativeManufacturing: true, manufacturingProcess: result,

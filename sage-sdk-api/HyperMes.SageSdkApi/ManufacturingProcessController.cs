@@ -61,18 +61,22 @@ namespace SDK_Test
                             ? AllocateNextMfpReference(connection, transaction)
                             : request.ProcessReference.Trim();
 
+                        var finishedGoodCode = request.FinishedGoodCode.Trim().ToUpperInvariant();
+                        var sageStockDescription = LookupStockDescription(connection, transaction, finishedGoodCode);
+                        var resolvedDescription = FinishedGoodDescriptionHelper.Resolve(request.Description, finishedGoodCode, sageStockDescription, 50);
+
                         using (var command = new SqlCommand("dbo.PostManufacturingProcessDocumentV1", connection, transaction))
                         {
                         command.CommandType = CommandType.StoredProcedure;
                         command.CommandTimeout = 120;
                         command.Parameters.Add("@ProcessReference", SqlDbType.VarChar, 50).Value = processReference;
                         command.Parameters.Add("@ExternalReference", SqlDbType.VarChar, 50).Value = (request.ExternalReference ?? "").Trim();
-                        command.Parameters.Add("@FinishedGoodCode", SqlDbType.VarChar, 50).Value = request.FinishedGoodCode.Trim().ToUpperInvariant();
+                        command.Parameters.Add("@FinishedGoodCode", SqlDbType.VarChar, 50).Value = finishedGoodCode;
                         command.Parameters.Add("@Quantity", SqlDbType.Float).Value = (double)request.Quantity;
                         command.Parameters.Add("@WarehouseID", SqlDbType.Int).Value = request.WarehouseId;
                         command.Parameters.Add("@UnitCost", SqlDbType.Float).Value = (double)request.UnitCost;
                         command.Parameters.Add("@TransactionDate", SqlDbType.DateTime).Value = request.TransactionDate == default(DateTime) ? DateTime.Today : request.TransactionDate.Date;
-                        command.Parameters.Add("@Description", SqlDbType.VarChar, 50).Value = FitDescription(request.Description);
+                        command.Parameters.Add("@Description", SqlDbType.VarChar, 50).Value = FitDescription(resolvedDescription);
                         command.Parameters.Add("@Components", SqlDbType.Xml).Value = ComponentsXml(request);
                         command.Parameters.Add("@ProjectID", SqlDbType.Int).Value = 0;
                         command.ExecuteNonQuery();
@@ -179,6 +183,16 @@ namespace SDK_Test
                 new XAttribute("unit_cost", component.UnitCost),
                 new XAttribute("warehouse_id", component.WarehouseId),
                 new XAttribute("description", FitDescription(component.Description))))).ToString(SaveOptions.DisableFormatting);
+        }
+
+        private static string LookupStockDescription(SqlConnection connection, SqlTransaction transaction, string stockCode)
+        {
+            using (var command = new SqlCommand("SELECT TOP 1 LTRIM(RTRIM(ISNULL(Description_1, ''))) FROM dbo.StkItem WHERE Code = @Code;", connection, transaction))
+            {
+                command.Parameters.Add("@Code", SqlDbType.VarChar, 50).Value = stockCode;
+                var value = command.ExecuteScalar();
+                return value == null || value == DBNull.Value ? "" : Convert.ToString(value).Trim();
+            }
         }
 
         private static string FitDescription(string description)

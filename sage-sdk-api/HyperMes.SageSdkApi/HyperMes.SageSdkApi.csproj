@@ -78,6 +78,7 @@
     <Compile Include="CrmCustomerSalesController.cs" />
     <Compile Include="GoodsReceiptController.cs" />
     <Compile Include="GoodsReceiptRequest.cs" />
+    <Compile Include="FinishedGoodDescriptionHelper.cs" />
     <Compile Include="FinishedGoodsReceiptController.cs" />
     <Compile Include="FinishedGoodsReceiptRequest.cs" />
     <Compile Include="HealthController.cs" />

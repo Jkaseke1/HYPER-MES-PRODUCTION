@@ -1,6 +1,7 @@
 // Completion documents use actual posted Sage costs and warehouses.
 const { supabase, DRY_RUN } = require('./lib/db');
 const { getSageProductUnitSettings, toSageUnits } = require('./lib/sageProductUnits');
+const { formatFinishedGoodDescription } = require('./lib/finishedGoodDescription');
 const { addPackaging, reconcileIssues, calculateManufacturingCost, reconcileReceipt, reconcilePackagingDeclaration } = require('./lib/manufacturingReconciliation');
 const { requestJson } = require('./lib/manufacturingSdk');
 const { manufacturingEndpoint, isNativeManufacturingBatch } = require('./lib/manufacturingEndpoint');
@@ -48,7 +49,13 @@ async function handleBatchComplete(syncEvent, options = {}) {
     .select('bags_used, packaging_skus(sage_stock_code)').eq('production_order_id', order.id);
   if (declarationError) throw new Error('Could not verify actual completion packaging: ' + declarationError.message);
   reconcilePackagingDeclaration(packaging, declaredPackaging);
-  const body = { reference, reference2, itemCode, description: order.formulations.name + ' manufacture',
+  const fullProductName = formatFinishedGoodDescription(
+    order.sage_mfp_description || order.formulations?.name || itemCode,
+    itemCode,
+    kgPerSageUnit,
+    50
+  );
+  const body = { reference, reference2, itemCode, description: fullProductName,
     warehouse: FINISHED_GOODS_WAREHOUSE, transactionCode: 'MFMF', quantity: sageUnits,
     unitCost: actualCost.unitCost,
     receiptDate: new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Harare' }), confirmPost: true };
@@ -95,7 +102,7 @@ async function handleBatchComplete(syncEvent, options = {}) {
       externalReference: (order.sage_mfp_external_reference || 'MES-PO-' + order.id).substring(0, 50),
       finishedGoodCode: itemCode, quantity: sageUnits, warehouseId: receipt.warehouseId,
       unitCost: receipt.unitCost, transactionDate: postedReceipt.transactionDate,
-      description: order.formulations.name + ' manufacture (' + quantityKg + 'kg / ' + sageUnits + ' units)',
+      description: fullProductName,
       inventoryReference: reference, inventoryReference2: reference2, components, confirmPost: true };
     manufacturingProcessResult = await requestJson(SDK_BASE_URL + '/api/v1/manufacturing-processes/post', processBody);
     // The legacy endpoint's existing-document lookup does not verify document contents.

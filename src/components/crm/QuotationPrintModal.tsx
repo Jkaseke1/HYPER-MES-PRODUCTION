@@ -2,6 +2,7 @@ import { FileText, MessageSquare, Printer, X } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import jsPDF from 'jspdf';
+import { ensurePackSizeInDescription } from '../../lib/finishedGoodDescription';
 
 export interface QuotationLineItem {
   formulation_id?: string | null;
@@ -326,7 +327,7 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
       ty = 20;
     }
     doc.text(String(l.item_code || '').slice(0, 12), colX.code, ty);
-    doc.text(String(l.description || '').slice(0, 40), colX.desc, ty);
+    doc.text(ensurePackSizeInDescription(l.description, l.item_code).slice(0, 44), colX.desc, ty);
     doc.text(fmtQty(l.quantity), colX.qty, ty, { align: 'right' });
     doc.text(String(l.unit || 'Each'), colX.unit, ty);
     doc.text(fmtMoney(l.unit_price), colX.price, ty, { align: 'right' });
@@ -533,7 +534,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
         (l) => `
         <tr>
           <td class="c-code">${esc(l.item_code)}</td>
-          <td class="c-desc">${esc(l.description)}</td>
+          <td class="c-desc">${esc(ensurePackSizeInDescription(l.description, l.item_code))}</td>
           <td class="num">${fmtQty(l.quantity)}</td>
           <td class="c-unit">${esc(l.unit || 'Each')}</td>
           <td class="num">${fmtMoney(l.unit_price)}</td>
@@ -731,7 +732,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[96vh] flex flex-col overflow-hidden border border-slate-200"
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[96vh] flex flex-col overflow-hidden border border-slate-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Action Bar */}
@@ -781,7 +782,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
 
         {/* Visual Sheet Preview Matching Official Sage 200 Evolution Layout */}
         <div className="flex-1 min-h-0 overflow-y-auto bg-slate-100/80 p-3 sm:p-4">
-          <div className="mx-auto max-w-[780px] bg-white shadow-md border border-slate-200 px-6 py-5 text-black">
+          <div className="mx-auto max-w-[840px] bg-white shadow-md border border-slate-200 px-5 sm:px-6 py-5 text-black">
             {/* Top Logo + Quotation Title + Page/VAT/TIN */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
               <div className="sm:col-span-5 flex flex-col items-center sm:items-start">
@@ -888,7 +889,9 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="font-mono font-bold text-[#0a146e]">{l.item_code}</span>
-                      <p className="font-semibold text-slate-900 leading-snug">{l.description}</p>
+                      <p className="font-semibold text-slate-900 leading-snug">
+                        {ensurePackSizeInDescription(l.description, l.item_code)}
+                      </p>
                     </div>
                     <span className="font-mono font-extrabold text-slate-900 shrink-0 tabular-nums">
                       {cur} {fmtMoney(l.line_total)}
@@ -907,17 +910,17 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
             </div>
 
             {/* Items Table — Full 8-Column Sage Layout on Tablet/Desktop (>=640px) */}
-            <div className="mt-3 hidden sm:block overflow-x-auto">
-              <table className={`w-full min-w-[640px] table-fixed border-collapse ${isDense ? 'text-[11px]' : 'text-xs'}`}>
+            <div className="mt-3 hidden sm:block">
+              <table className={`w-full table-fixed border-collapse ${isDense ? 'text-[11px]' : 'text-xs'}`}>
                 <colgroup>
-                  <col style={{ width: '13%' }} />
-                  <col style={{ width: '34%' }} />
-                  <col style={{ width: '11%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '35%' }} />
+                  <col style={{ width: '10%' }} />
                   <col style={{ width: '7%' }} />
                   <col style={{ width: '11%' }} />
                   <col style={{ width: '8%' }} />
                   <col style={{ width: '6%' }} />
-                  <col style={{ width: '10%' }} />
+                  <col style={{ width: '11%' }} />
                 </colgroup>
                 <thead>
                   <tr>
@@ -935,7 +938,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
                   {lines.map((l, idx) => (
                     <tr key={`${l.item_code}-${idx}`} className="hover:bg-slate-50/70">
                       <td className="py-1 pr-2 font-mono truncate">{l.item_code}</td>
-                      <td className="py-1 px-2">{l.description}</td>
+                      <td className="py-1 px-2">{ensurePackSizeInDescription(l.description, l.item_code)}</td>
                       <td className="py-1 px-1 text-right font-mono tabular-nums">{fmtQty(l.quantity)}</td>
                       <td className="py-1 px-1 text-left text-[11px]">{l.unit || 'Each'}</td>
                       <td className="py-1 px-1 text-right font-mono tabular-nums">{fmtMoney(l.unit_price)}</td>
