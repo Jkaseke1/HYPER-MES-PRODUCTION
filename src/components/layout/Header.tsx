@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, Loader2, Search, Menu, Sparkles, RefreshCw, AlertTriangle, CheckCircle2, Radio, Info, Clock, ArrowRightLeft, PackageCheck, ChevronRight, CheckCheck, Inbox } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { canAccessPath } from '../../lib/roleAccess';
+import { canAccessPath, canAccessRequestsHub } from '../../lib/roleAccess';
 import { supabase } from '../../lib/supabase';
 import { fetchRequestNotifications, markAllNotificationsRead, markNotificationRead } from '../../lib/requestsService';
 import type { RequestNotification } from '../../types/requests';
@@ -64,6 +64,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
     normalizedRole === 'sales_rep' ||
     normalizedRole === 'sales_manager' ||
     normalizedEmail === 'crm@hyperfeeds.co.zw';
+  const canAccessRequests = canAccessRequestsHub(profile);
   const canViewPlantSageNotifications =
     !isSalesOrMerchandiserOnly &&
     [
@@ -381,7 +382,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
   };
 
   useEffect(() => {
-    if (!user?.id) {
+    if (!user?.id || !canAccessRequests) {
       setRequestNotifications([]);
       return;
     }
@@ -409,7 +410,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
       mounted = false;
       supabase.removeChannel(channel);
     };
-  }, [user?.id]);
+  }, [user?.id, canAccessRequests]);
 
   const unreadRequestCount = requestNotifications.filter((n) => !n.is_read).length;
 
@@ -709,7 +710,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
           )}
         </div>
 
-        {(canViewPlantSageNotifications || requestNotifications.length > 0 || Boolean(user?.id)) && (
+        {(canViewPlantSageNotifications || (canAccessRequests && requestNotifications.length > 0)) && (
         <div className="relative" ref={dropdownRef}>
           <button
             className="relative p-2 rounded-lg hover:bg-slate-100 transition-colors"
@@ -746,7 +747,7 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
                 </div>
               </div>
               <div className="max-h-[420px] space-y-2 overflow-y-auto p-3">
-                {requestNotifications.length > 0 && (
+                {canAccessRequests && requestNotifications.length > 0 && (
                   <div className="space-y-1.5 pb-2 border-b border-slate-100">
                     <div className="flex items-center justify-between px-1">
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#0c1f2e]">

@@ -898,22 +898,24 @@ export default function DashboardPage() {
                   </Link>
                 )}
 
-                {/* Quick link to Requests & Approvals Hub */}
-                <div className="mt-2.5 flex items-center gap-1.5">
-                  <Link
-                    to="/requests"
-                    className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-teal-400/35 bg-teal-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-teal-100 transition hover:bg-teal-500/25"
-                  >
-                    <span>Requests &amp; Approvals</span>
-                    <ArrowRight className="h-3 w-3 text-teal-300" />
-                  </Link>
-                  <Link
-                    to="/requests/new"
-                    className="rounded-lg bg-[#00d4aa] px-2.5 py-1.5 text-[11px] font-bold text-[#0a192b] transition hover:bg-[#00be98]"
-                  >
-                    + New Request
-                  </Link>
-                </div>
+                {/* Quick link to Requests & Approvals Hub (Admin & Matthew Jonga only) */}
+                {canAccessPath(profile?.role, '/requests', profile) && (
+                  <div className="mt-2.5 flex items-center gap-1.5">
+                    <Link
+                      to="/requests"
+                      className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-teal-400/35 bg-teal-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-teal-100 transition hover:bg-teal-500/25"
+                    >
+                      <span>Requests &amp; Approvals</span>
+                      <ArrowRight className="h-3 w-3 text-teal-300" />
+                    </Link>
+                    <Link
+                      to="/requests/new"
+                      className="rounded-lg bg-[#00d4aa] px-2.5 py-1.5 text-[11px] font-bold text-[#0a192b] transition hover:bg-[#00be98]"
+                    >
+                      + New Request
+                    </Link>
+                  </div>
+                )}
 
                 {/* Segmented Queue Switcher */}
                 <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-white/10 p-0.5 text-[11px] font-bold">

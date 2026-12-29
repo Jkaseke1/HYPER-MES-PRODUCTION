@@ -222,7 +222,8 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
         } catch (e) { console.warn('Weigh bridge fallback error:', e); }
       }
 
-      // ── PlantControl Requests & Approvals ──
+      // ── PlantControl Requests & Approvals (Admin & Matthew Jonga only) ──
+      if (canAccessPath(profile?.role, '/requests', profile)) {
       try {
         const { data: opReqs } = await supabase
           .from('operational_requests')
@@ -257,6 +258,7 @@ export default function PendingApprovalsWidget({ limit = 10, compact = false, em
           });
         });
       } catch (e) { console.warn('Operational requests pending approvals fallback:', e); }
+      }
 
       const combined = Array.from(approvalsMap.values()).sort((a, b) => {
         const aBom = a.entity_type === 'production_order' && a.status === 'pending_finance' ? 1 : 0;
