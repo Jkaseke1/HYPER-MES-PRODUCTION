@@ -26,6 +26,7 @@ import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import SearchableSelect, { type SearchableOption } from '../components/ui/SearchableSelect';
 import {
   calculateFormulationCosting,
   compareFormulationVersions,
@@ -566,6 +567,53 @@ export default function ProductCostingPage() {
     setActiveTab('workings');
   };
 
+  const productSelectOptions = useMemo<SearchableOption[]>(
+    () =>
+      finishedProducts.map((p) => ({
+        value: p.sku,
+        code: p.sku,
+        label: p.display_name,
+        group: p.product_family,
+        unit: `${p.pack_size_kg}kg`,
+        sublabel: [
+          `Cost ${fmtUsd(p.total_cost_per_unit)}`,
+          p.selling_price_usd !== null ? `SP ${fmtUsd(p.selling_price_usd)}` : 'No Sage SP',
+          p.gp_margin_pct !== null ? `${p.gp_margin_pct.toFixed(1)}% GP` : null,
+          `v${p.formulation.version}`,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        keywords: `${p.sku} ${p.display_name} ${p.product_family}`,
+      })),
+    [finishedProducts]
+  );
+
+  const versionSelectOptions = useMemo<SearchableOption[]>(
+    () =>
+      selectedSkuVersions.map((v, i) => ({
+        value: v.id,
+        code: `v${v.version}`,
+        label: `${v.name}${i === 0 ? ' (Current Active)' : ''}`,
+        group: v.status === 'active' ? 'Active' : 'Draft / Older',
+        sublabel: `${v.status.toUpperCase()} · Batch ${v.batch_size || 50} ${v.batch_unit || 'kg'}`,
+      })),
+    [selectedSkuVersions]
+  );
+
+  const compareVersionOptions = useMemo<SearchableOption[]>(
+    () =>
+      selectedSkuVersions
+        .filter((v) => v.id !== activeFormulation?.id)
+        .map((v) => ({
+          value: v.id,
+          code: `v${v.version}`,
+          label: v.name,
+          group: v.status === 'active' ? 'Active' : 'Draft / Older',
+          sublabel: `${v.status.toUpperCase()} · Batch ${v.batch_size || 50} ${v.batch_unit || 'kg'}`,
+        })),
+    [selectedSkuVersions, activeFormulation?.id]
+  );
+
   const handleSaveManualCost = async () => {
     if (!editCostTarget || !canEditCosts) return;
     const num = Number(editCostValue);
@@ -1003,15 +1051,15 @@ export default function ProductCostingPage() {
             <div className="space-y-4">
               {/* Clean Selector Bar */}
               <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
-                <div className="flex flex-wrap items-end gap-3">
-                  <div>
+                <div className="flex flex-wrap items-end gap-3 flex-1 min-w-0">
+                  <div className="w-full sm:w-[320px]">
                     <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">
-                      Product
+                      Finished Product ({finishedProducts.length})
                     </label>
-                    <select
+                    <SearchableSelect
                       value={selectedSku}
-                      onChange={(e) => {
-                        const sku = e.target.value;
+                      onChange={(sku) => {
+                        if (!sku) return;
                         setSelectedSku(sku);
                         const vs = versionsBySku.get(sku) || [];
                         setSelectedFormulationId(vs[0]?.id || '');
@@ -1020,34 +1068,30 @@ export default function ProductCostingPage() {
                         setWhatIfEnabled(false);
                         setWhatIfOverrides({});
                       }}
-                      className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-extrabold text-slate-900 outline-none focus:border-teal-600 min-w-[260px]"
-                    >
-                      {finishedProducts.map((p) => (
-                        <option key={p.sku} value={p.sku}>
-                          {p.sku} — {p.display_name}
-                        </option>
-                      ))}
-                    </select>
+                      options={productSelectOptions}
+                      title="Select Finished Product"
+                      placeholder="Search product or SKU..."
+                      searchPlaceholder="Search SKU (e.g. BSC50, BFP50), product name, or category..."
+                      emptyMessage="No matching finished products found"
+                    />
                   </div>
 
-                  <div>
+                  <div className="w-full sm:w-[240px]">
                     <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">
-                      Formula Version
+                      Formula Version ({selectedSkuVersions.length})
                     </label>
-                    <select
+                    <SearchableSelect
                       value={activeFormulation?.id || ''}
-                      onChange={(e) => {
-                        setSelectedFormulationId(e.target.value);
+                      onChange={(id) => {
+                        if (!id) return;
+                        setSelectedFormulationId(id);
                         setWhatIfOverrides({});
                       }}
-                      className="rounded-xl border border-teal-300 bg-teal-50/50 px-3 py-2 text-xs font-extrabold text-teal-900 outline-none focus:border-teal-600"
-                    >
-                      {selectedSkuVersions.map((v, i) => (
-                        <option key={v.id} value={v.id}>
-                          v{v.version} ({v.status}){i === 0 ? ' · Active' : ''}
-                        </option>
-                      ))}
-                    </select>
+                      options={versionSelectOptions}
+                      title={`Select Formula Version — ${selectedSku}`}
+                      placeholder="Select formula version..."
+                      searchPlaceholder="Filter formula version..."
+                    />
                   </div>
 
                   {selectedSkuVersions.length > 1 && (
@@ -1372,21 +1416,20 @@ export default function ProductCostingPage() {
                 versionDiff && (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
-                      <div className="flex items-center gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2.5 text-xs">
                         <span className="font-bold text-slate-500">Comparing against:</span>
-                        <select
-                          value={versionDiff.older.formulation.id}
-                          onChange={(e) => setCompareOldId(e.target.value)}
-                          className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 font-bold text-slate-800"
-                        >
-                          {selectedSkuVersions
-                            .filter((v) => v.id !== activeFormulation?.id)
-                            .map((v) => (
-                              <option key={v.id} value={v.id}>
-                                v{v.version} ({v.status}) — {v.name}
-                              </option>
-                            ))}
-                        </select>
+                        <div className="w-64">
+                          <SearchableSelect
+                            value={versionDiff.older.formulation.id}
+                            onChange={(id) => {
+                              if (id) setCompareOldId(id);
+                            }}
+                            options={compareVersionOptions}
+                            title={`Compare Previous Formula — ${selectedSku}`}
+                            placeholder="Select previous version..."
+                            searchPlaceholder="Search formula version..."
+                          />
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-4 font-mono text-xs">
                         <span>
