@@ -2582,7 +2582,7 @@ export default function QuotationsPage() {
                               <input
                                 type="number"
                                 min="0"
-                                step="0.01"
+                                step="any"
                                 readOnly={hasLockedSagePrice}
                                 tabIndex={hasLockedSagePrice ? -1 : undefined}
                                 value={line.unit_price_raw}
@@ -2619,7 +2619,7 @@ export default function QuotationsPage() {
                             type="number"
                             min="0"
                             max="100"
-                            step="0.5"
+                            step="any"
                             value={line.discount_pct_raw}
                             onChange={(e) =>
                               setDraftLines((prev) =>
