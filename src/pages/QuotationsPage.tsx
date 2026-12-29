@@ -139,6 +139,35 @@ const STATIC_SALES_ITEMS: Omit<CatalogItem, 'key'>[] = [
   { item_code: 'LH', description: 'Lamp Holder', category: 'Equipment & Vet Meds', unit: '', formulation_id: null },
 ];
 
+interface SavedInProgressQuotationDraft {
+  editingId: string | null;
+  customerMode: 'walkin' | 'account';
+  selectedCustomerId: string;
+  customerSearch: string;
+  customerName: string;
+  customerPhone: string;
+  customerVat: string;
+  customerBp: string;
+  shipTo: string;
+  accountCode: string;
+  quoteDate: string;
+  validUntil: string;
+  currency: 'USD' | 'ZWG';
+  selectedPriceListId: number;
+  orderRef: string;
+  deliveryNoteRef: string;
+  invoiceRef: string;
+  notes: string;
+  banking: QuotationBankingDetails;
+  draftLines: DraftLine[];
+  savedAt: string;
+  summary: {
+    customerLabel: string;
+    lineCount: number;
+    totalAmount: number;
+  };
+}
+
 function makeEmptyDraftLine(): DraftLine {
   return {
     rowKey: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -237,6 +266,70 @@ export default function QuotationsPage() {
   const [openCatalogRowKey, setOpenCatalogRowKey] = useState<string | null>(null);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogCategory, setCatalogCategory] = useState<'All' | 'Finished Feeds' | 'Chicks' | 'Equipment & Vet Meds'>('All');
+
+  // Persistent In-Progress Draft (survives tab close, refresh, and logout/login)
+  const draftStorageKey = useMemo(() => {
+    const identity = (activeMerchandiserLabel || user?.id || profile?.email || 'default')
+      .toLowerCase()
+      .replace(/[^a-z0-9@._-]+/g, '_');
+    return `plantcontrol_quotation_in_progress_draft_v1:${identity}`;
+  }, [activeMerchandiserLabel, user?.id, profile?.email]);
+
+  const [inProgressDraft, setInProgressDraft] = useState<SavedInProgressQuotationDraft | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(draftStorageKey);
+      if (!raw) {
+        setInProgressDraft(null);
+        return;
+      }
+      const parsed = JSON.parse(raw) as SavedInProgressQuotationDraft;
+      if (parsed && Array.isArray(parsed.draftLines)) {
+        setInProgressDraft(parsed);
+      } else {
+        setInProgressDraft(null);
+      }
+    } catch {
+      setInProgressDraft(null);
+    }
+  }, [draftStorageKey]);
+
+  const clearInProgressDraft = useCallback(() => {
+    try {
+      localStorage.removeItem(draftStorageKey);
+    } catch {
+      /* ignore storage errors */
+    }
+    setInProgressDraft(null);
+  }, [draftStorageKey]);
+
+  const resumeInProgressDraft = useCallback(() => {
+    if (!inProgressDraft) return;
+    setEditingId(inProgressDraft.editingId || null);
+    setCustomerMode(inProgressDraft.customerMode || 'walkin');
+    setSelectedCustomerId(inProgressDraft.selectedCustomerId || '');
+    setCustomerSearch(inProgressDraft.customerSearch || '');
+    setCustomerName(inProgressDraft.customerName || '');
+    setCustomerPhone(inProgressDraft.customerPhone || '');
+    setCustomerVat(inProgressDraft.customerVat || '');
+    setCustomerBp(inProgressDraft.customerBp || '');
+    setShipTo(inProgressDraft.shipTo || '');
+    setAccountCode(inProgressDraft.accountCode || 'GRA0001');
+    setQuoteDate(inProgressDraft.quoteDate || new Date().toISOString().slice(0, 10));
+    setValidUntil(inProgressDraft.validUntil || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+    setCurrency(normalizeQuotationCurrency(inProgressDraft.currency));
+    setSelectedPriceListId(inProgressDraft.selectedPriceListId || (inProgressDraft.currency === 'ZWG' ? 29 : 30));
+    setOrderRef(inProgressDraft.orderRef || '');
+    setDeliveryNoteRef(inProgressDraft.deliveryNoteRef || '');
+    setInvoiceRef(inProgressDraft.invoiceRef || '');
+    setNotes(inProgressDraft.notes || '');
+    setBanking({ ...DEFAULT_BANKING_DETAILS, ...(inProgressDraft.banking || {}) });
+    setDraftLines(
+      inProgressDraft.draftLines.length > 0 ? inProgressDraft.draftLines : [makeEmptyDraftLine()]
+    );
+    setShowForm(true);
+  }, [inProgressDraft]);
 
   // Price memory map (code -> last unit price)
   const [priceMemory, setPriceMemory] = useState<Record<string, number>>(() => {
@@ -911,6 +1004,102 @@ export default function QuotationsPage() {
     return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
   };
 
+  // Live auto-save of in-progress quotation whenever modal is open and has entered content
+  useEffect(() => {
+    if (!showForm) return;
+    const meaningfulLines = draftLines.filter(
+      (l) => l.item_code.trim() || l.description.trim() || Number(l.quantity_raw || 0) > 0
+    );
+    const hasContent = Boolean(
+      customerName.trim() ||
+      selectedCustomerId ||
+      customerPhone.trim() ||
+      orderRef.trim() ||
+      invoiceRef.trim() ||
+      notes.trim() ||
+      meaningfulLines.length > 0
+    );
+    if (!hasContent) return;
+
+    const timer = window.setTimeout(() => {
+      const custLabel =
+        (customerMode === 'account'
+          ? customers.find((c) => c.id === selectedCustomerId)?.name || customerName
+          : customerName
+        ).trim() || 'Untitled Customer';
+
+      const snapshot: SavedInProgressQuotationDraft = {
+        editingId,
+        customerMode,
+        selectedCustomerId,
+        customerSearch,
+        customerName,
+        customerPhone,
+        customerVat,
+        customerBp,
+        shipTo,
+        accountCode,
+        quoteDate,
+        validUntil,
+        currency,
+        selectedPriceListId,
+        orderRef,
+        deliveryNoteRef,
+        invoiceRef,
+        notes,
+        banking,
+        draftLines,
+        savedAt: new Date().toISOString(),
+        summary: {
+          customerLabel: custLabel,
+          lineCount: meaningfulLines.length,
+          totalAmount: computedDraft.grandTotal,
+        },
+      };
+      try {
+        localStorage.setItem(draftStorageKey, JSON.stringify(snapshot));
+        setInProgressDraft(snapshot);
+      } catch {
+        /* ignore quota errors */
+      }
+    }, 250);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    showForm,
+    editingId,
+    customerMode,
+    selectedCustomerId,
+    customerSearch,
+    customerName,
+    customerPhone,
+    customerVat,
+    customerBp,
+    shipTo,
+    accountCode,
+    quoteDate,
+    validUntil,
+    currency,
+    selectedPriceListId,
+    orderRef,
+    deliveryNoteRef,
+    invoiceRef,
+    notes,
+    banking,
+    draftLines,
+    customers,
+    computedDraft.grandTotal,
+    draftStorageKey,
+  ]);
+
+  const handleCloseFormModal = useCallback(() => {
+    if (saving) return;
+    setShowForm(false);
+    if (inProgressDraft) {
+      toast('Quotation draft kept in progress — resume anytime.', { icon: '💾' });
+    }
+  }, [saving, inProgressDraft]);
+
   const handleSaveQuotation = async (e: FormEvent, openPrintAfter = true) => {
     e.preventDefault();
     const finalCustomerName = (
@@ -1153,6 +1342,7 @@ export default function QuotationsPage() {
         );
       }
 
+      clearInProgressDraft();
       setShowForm(false);
       await loadData(true);
 
@@ -1348,6 +1538,16 @@ export default function QuotationsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {inProgressDraft && (
+              <button
+                type="button"
+                onClick={resumeInProgressDraft}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3.5 py-2.5 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/30"
+              >
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                Resume In-Progress Quote
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void loadData()}
@@ -1366,6 +1566,60 @@ export default function QuotationsPage() {
           </div>
         </div>
       </section>
+
+      {/* In-Progress Unsaved Quotation Recovery Banner */}
+      {inProgressDraft && !showForm && (
+        <section className="flex flex-col gap-3 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-amber-50 via-white to-teal-50/60 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
+              <Clock className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+                  Quotation In Progress
+                </span>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Auto-saved {format(new Date(inProgressDraft.savedAt), 'dd MMM, HH:mm')}
+                </span>
+              </div>
+              <p className="mt-1 truncate text-sm font-extrabold text-slate-900">
+                {inProgressDraft.summary.customerLabel}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-600">
+                <strong>{inProgressDraft.summary.lineCount}</strong> item line{inProgressDraft.summary.lineCount === 1 ? '' : 's'} ·{' '}
+                <strong className="font-mono text-teal-800">
+                  {fmtCurrency(inProgressDraft.summary.totalAmount, inProgressDraft.currency)}
+                </strong>
+                {inProgressDraft.invoiceRef ? ` · Ref: ${inProgressDraft.invoiceRef}` : ''}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={resumeInProgressDraft}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0a1829] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-teal-700"
+            >
+              <FileText className="h-3.5 w-3.5 text-emerald-400" />
+              Resume Quotation
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('Discard this in-progress quotation draft?')) {
+                  clearInProgressDraft();
+                  toast.success('In-progress quotation draft discarded.');
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Discard
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Clean Elevated KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -1864,7 +2118,7 @@ export default function QuotationsPage() {
       {showForm && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/65 sm:p-3 backdrop-blur-xs"
-          onClick={() => !saving && setShowForm(false)}
+          onClick={handleCloseFormModal}
         >
           <div
             className="flex h-[96dvh] sm:h-auto sm:max-h-[94vh] w-full sm:max-w-[96vw] xl:max-w-6xl flex-col overflow-hidden bg-white sm:rounded-2xl border border-slate-200 shadow-2xl"
@@ -1883,7 +2137,7 @@ export default function QuotationsPage() {
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => setShowForm(false)}
+                onClick={handleCloseFormModal}
                 className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -2561,13 +2815,28 @@ export default function QuotationsPage() {
                       : 'Saves to live Quotations register and opens the official Hyperfeeds print/PDF sheet.'}
                   </p>
                   <div className="flex items-center gap-2 ml-auto">
+                    {inProgressDraft && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => {
+                          if (window.confirm('Discard this in-progress draft and close?')) {
+                            clearInProgressDraft();
+                            setShowForm(false);
+                          }
+                        }}
+                        className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                      >
+                        Discard Draft
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={saving}
-                      onClick={() => setShowForm(false)}
+                      onClick={handleCloseFormModal}
                       className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
                     >
-                      Cancel
+                      Save &amp; Close
                     </button>
                     <button
                       type="submit"
