@@ -527,36 +527,34 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
 
   return (
     <header
-      className={`sticky top-0 z-30 flex h-16 items-center justify-between border-b px-4 sm:px-6 transition-colors ${
-        title === 'Dashboard'
-          ? 'border-slate-200/90 bg-white/90 backdrop-blur-md shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
-          : 'border-slate-200/80 bg-white/90 backdrop-blur-md shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
-      }`}
+      className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200/75 bg-white/85 backdrop-blur-xl px-4 sm:px-7"
     >
-      {/* Mobile menu button & title / scrolling system banner */}
+      {/* Mobile menu button & breadcrumb title */}
       <div className="flex min-w-0 flex-1 items-center gap-3 mr-3">
         <button
           onClick={onMobileMenuToggle}
           className="lg:hidden shrink-0 p-2 rounded-lg hover:bg-slate-100 transition-colors"
           aria-label="Toggle menu"
         >
-          <Menu className="w-6 h-6 text-slate-600" />
+          <Menu className="w-5 h-5 text-slate-600" />
         </button>
         {title === 'Dashboard' ? (
-          <div
-            className="relative min-w-0 flex-1 max-w-2xl overflow-hidden py-1 [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]"
-            aria-label="HYPERFEEDS PLANT CONTROL SYSTEM"
-          >
-            <div className="animate-header-marquee text-lg sm:text-xl lg:text-2xl font-black uppercase tracking-[0.14em] bg-gradient-to-r from-[#0d1f35] via-[#0f4c5c] to-[#0d9488] bg-clip-text text-transparent">
-              HYPERFEEDS PLANT CONTROL SYSTEM
-            </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+            <h2 className="text-[14px] font-bold tracking-tight text-slate-900 truncate">
+              Executive Operations Dashboard
+            </h2>
           </div>
         ) : (
-          <h2 className="text-base sm:text-lg font-semibold text-slate-800 truncate">{title}</h2>
+          <div className="flex items-center gap-2 text-[13px] min-w-0">
+            <span className="hidden sm:inline font-medium text-slate-400">PlantControl</span>
+            <ChevronRight className="hidden sm:inline w-3.5 h-3.5 text-slate-300 shrink-0" />
+            <h2 className="font-semibold text-slate-900 truncate">{title}</h2>
+          </div>
         )}
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-4">
+      <div className="flex items-center gap-2 sm:gap-3">
         {/* User System Version & Update Status Tab */}
         <div className="relative" ref={updateRef}>
           <button
@@ -876,14 +874,16 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
         </div>
         )}
 
-        <div className="flex items-center gap-3 pl-3 sm:pl-4 border-l border-slate-200">
-          <div className="w-8 h-8 rounded-full bg-teal-500 flex items-center justify-center text-white text-sm font-semibold">
+        <div
+          className="flex items-center gap-2 pl-2.5 border-l border-slate-200/80"
+          title={`${profile?.full_name || 'User'} (${roleLabels[profile?.role || ''] || profile?.role})`}
+        >
+          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white text-xs font-bold shadow-2xs">
             {profile?.full_name?.charAt(0)?.toUpperCase() || 'U'}
           </div>
-          <div className="hidden md:block">
-            <p className="text-sm font-medium text-slate-700">{profile?.full_name || 'User'}</p>
-            <p className="text-xs text-slate-400">{roleLabels[profile?.role || ''] || profile?.role}</p>
-          </div>
+          <span className="hidden lg:inline text-xs font-semibold text-slate-700 max-w-[120px] truncate">
+            {profile?.full_name || 'User'}
+          </span>
         </div>
       </div>
 

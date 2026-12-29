@@ -99,7 +99,7 @@ export default function Layout() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#f6f8fb]">
+    <div className="min-h-screen bg-[#f8fafc]">
       {/* Mobile overlay */}
       {mobileMenuOpen && (
         <div
@@ -119,7 +119,7 @@ export default function Layout() {
       {/* Main content */}
       <div
         className={`transition-all duration-300 ${
-          collapsed ? 'lg:ml-[68px]' : 'lg:ml-[248px]'
+          collapsed ? 'lg:ml-[68px]' : 'lg:ml-[244px]'
         }`}
       >
         <OfflineBanner />
@@ -127,7 +127,7 @@ export default function Layout() {
           title={title}
           onMobileMenuToggle={() => setMobileMenuOpen(!mobileMenuOpen)}
         />
-        <main className="px-4 py-5 pb-24 sm:px-6 lg:px-7 lg:pb-8">
+        <main className="px-4 py-6 pb-24 sm:px-7 lg:px-8 lg:pb-10">
           {profile?.role === 'md' && <div role="status" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">Managing Director: read-only access</div>}
           <Outlet />
         </main>

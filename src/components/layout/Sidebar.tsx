@@ -255,55 +255,56 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
 
   return (
     <aside
-      className={`fixed left-0 top-0 h-full bg-gradient-to-b from-[#081521] via-[#0b1c2c] to-[#0c2233] text-white z-50 border-r border-white/[0.06] shadow-xl transition-all duration-300 flex flex-col ${
-        collapsed ? 'w-[68px]' : 'w-[248px]'
+      className={`fixed left-0 top-0 h-full bg-[#090e17] text-white z-50 border-r border-white/[0.06] transition-all duration-300 flex flex-col ${
+        collapsed ? 'w-[68px]' : 'w-[244px]'
       } ${
         mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
       } lg:translate-x-0`}
     >
-      <div className="flex items-center gap-3 px-4 pt-5 pb-4 flex-shrink-0">
-        <div className="w-9 h-9 bg-gradient-to-br from-[#00e0b5] to-[#00a888] rounded-xl flex items-center justify-center flex-shrink-0 shadow-md shadow-[#00d4aa]/20">
-          <div className="w-[17px] h-[17px] border-2 border-white rounded-sm" />
+      <div className="flex items-center gap-3 px-4 h-14 border-b border-white/[0.06] flex-shrink-0">
+        <div className="w-8 h-8 bg-gradient-to-br from-emerald-400 to-teal-600 rounded-lg flex items-center justify-center flex-shrink-0 shadow-sm shadow-emerald-500/25">
+          <div className="w-3.5 h-3.5 border-[2px] border-white rounded-[3px]" />
         </div>
         {!collapsed && (
-          <div className="leading-tight overflow-hidden">
-            <h1 className="text-[15px] font-bold tracking-tight text-white">PlantControl</h1>
-            <p className="text-[10px] font-semibold text-[#00d4aa]/80 uppercase tracking-[0.14em] mt-0.5">Operations ERP</p>
+          <div className="leading-none overflow-hidden">
+            <h1 className="text-[14.5px] font-bold tracking-tight text-white">PlantControl</h1>
+            <p className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-[0.14em] mt-1">Hyperfeeds ERP</p>
           </div>
         )}
       </div>
 
       {!collapsed && (
-        <div className="px-3.5 pb-3">
+        <div className="px-3 pt-3 pb-2">
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/35" />
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Jump to module..."
-              className="w-full pl-8 pr-3 py-2 rounded-lg border border-white/10 bg-white/[0.05] text-[12px] text-white/90 placeholder:text-white/35 focus:outline-none focus:ring-1 focus:ring-[#00d4aa]/50 focus:border-[#00d4aa]/50 focus:bg-white/[0.08] transition-colors"
+              placeholder="Filter navigation..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] text-[12px] text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400/50 focus:bg-white/[0.07] transition-colors"
             />
           </div>
         </div>
       )}
 
-      <nav className="flex-1 px-3 py-1.5 overflow-y-auto scrollbar-thin">
+      <nav className="flex-1 px-2.5 py-2 overflow-y-auto scrollbar-thin">
         {canAccessPath(profile?.role, '/', profile) && (
           <NavLink
             to="/"
             end
             onClick={onMobileMenuClose}
             className={({ isActive }) =>
-              `flex items-center gap-2.5 px-3 py-2 mb-1 rounded-lg text-[13.5px] transition-all ${
+              `relative flex items-center gap-2.5 px-3 py-2 mb-1 rounded-lg text-[13px] outline-none focus:outline-none transition-all ${
                 isActive
-                  ? 'bg-[#00d4aa]/15 text-white font-semibold ring-1 ring-inset ring-[#00d4aa]/30'
-                  : 'text-white/80 hover:text-white hover:bg-white/[0.05]'
+                  ? 'bg-white/[0.09] text-white font-semibold'
+                  : 'text-slate-300 hover:text-white hover:bg-white/[0.05]'
               }`
             }
           >
             {({ isActive }) => (
               <>
-                <LayoutDashboard className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-[#00d4aa]' : 'text-white/50'}`} />
+                {isActive && <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r-full bg-emerald-400" />}
+                <LayoutDashboard className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-emerald-400' : 'text-slate-400'}`} />
                 {!collapsed && <span className="truncate">Dashboard</span>}
               </>
             )}
@@ -320,15 +321,15 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
           );
           const isExpanded = normalizedQuery ? true : expandedGroup === group.label || containsActive;
           return (
-            <div key={group.label} className="mt-2.5">
+            <div key={group.label} className="mt-2">
               {!collapsed && (
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.label)}
-                  className={`flex items-center justify-between w-full px-2.5 py-1.5 mb-1 rounded-md text-[11px] uppercase tracking-[0.08em] font-bold transition-colors ${
+                  className={`flex items-center justify-between w-full px-2.5 py-1.5 mb-0.5 rounded-md text-[10.5px] uppercase tracking-[0.09em] font-semibold outline-none focus:outline-none transition-colors ${
                     containsActive
-                      ? 'text-[#00d4aa] bg-white/[0.03]'
-                      : 'text-white/45 hover:text-white/75 hover:bg-white/[0.03]'
+                      ? 'text-emerald-400'
+                      : 'text-slate-500 hover:text-slate-300'
                   }`}
                 >
                   <span className="flex items-center gap-2 min-w-0">
@@ -338,9 +339,9 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
                   <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
                 </button>
               )}
-              {collapsed && <div className="h-px bg-white/10 my-2" />}
+              {collapsed && <div className="h-px bg-white/[0.07] my-2" />}
               {isExpanded && !collapsed && (
-                <div className="space-y-0.5 pl-1">
+                <div className="space-y-0.5">
                   {group.items.map((item) => {
                     const ItemIcon = item.icon;
                     return (
@@ -350,16 +351,17 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
                         end={item.to === '/requests' || item.to === '/'}
                         onClick={onMobileMenuClose}
                         className={({ isActive }) =>
-                          `flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
+                          `relative flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[13px] outline-none focus:outline-none transition-all ${
                             isActive
-                              ? 'bg-[#00d4aa]/15 text-white font-semibold ring-1 ring-inset ring-[#00d4aa]/25 shadow-2xs'
-                              : 'text-white/70 hover:text-white hover:bg-white/[0.05]'
+                              ? 'bg-white/[0.09] text-white font-semibold'
+                              : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
                           }`
                         }
                       >
                         {({ isActive }) => (
                           <>
-                            <ItemIcon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-[#00d4aa]' : 'text-white/45'}`} />
+                            {isActive && <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r-full bg-emerald-400" />}
+                            <ItemIcon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-emerald-400' : 'text-slate-500'}`} />
                             <span className="truncate">{item.label}</span>
                           </>
                         )}
@@ -378,8 +380,8 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
                       onClick={onMobileMenuClose}
                       title={item.label}
                       className={({ isActive }) =>
-                        `flex items-center justify-center px-2 py-2 rounded-lg transition-colors ${
-                          isActive ? 'bg-[#00d4aa]/15 text-[#00d4aa]' : 'text-white/50 hover:text-white/80 hover:bg-white/[0.05]'
+                        `flex items-center justify-center px-2 py-2 rounded-lg outline-none focus:outline-none transition-colors ${
+                          isActive ? 'bg-white/[0.09] text-emerald-400' : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
                         }`
                       }
                     >
@@ -394,41 +396,41 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
       </nav>
 
       {/* User profile + sign out */}
-      <div className="p-3 border-t border-white/[0.08] bg-black/15 flex-shrink-0">
+      <div className="p-2.5 border-t border-white/[0.06] flex-shrink-0">
         {!collapsed ? (
-          <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.06]">
-            <div className="w-8 h-8 bg-[#00d4aa]/20 ring-1 ring-[#00d4aa]/30 rounded-lg flex items-center justify-center text-[12px] font-bold text-[#00d4aa] flex-shrink-0">
+          <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.05] transition-colors">
+            <div className="w-7 h-7 bg-emerald-500/20 ring-1 ring-emerald-400/30 rounded-lg flex items-center justify-center text-[11px] font-bold text-emerald-300 flex-shrink-0">
               {initials}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-[12.5px] font-semibold text-white truncate">{profile?.full_name || profile?.email || 'User'}</p>
-              <p className="text-[10.5px] text-white/55 capitalize truncate">{(profile?.role || 'Operator').replace(/_/g, ' ')}</p>
+              <p className="text-[12px] font-semibold text-slate-100 truncate">{profile?.full_name || profile?.email || 'User'}</p>
+              <p className="text-[10.5px] text-slate-400 capitalize truncate">{(profile?.role || 'Operator').replace(/_/g, ' ')}</p>
             </div>
             <button
               onClick={doSignOut || signOut}
               title="Sign out"
-              className="p-1.5 rounded-lg text-white/40 hover:text-rose-300 hover:bg-rose-500/15 transition-colors flex-shrink-0"
+              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/15 transition-colors flex-shrink-0"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-2">
-            <div className="w-8 h-8 bg-[#00d4aa]/20 ring-1 ring-[#00d4aa]/30 rounded-lg flex items-center justify-center text-[11px] font-bold text-[#00d4aa]">
+            <div className="w-7 h-7 bg-emerald-500/20 ring-1 ring-emerald-400/30 rounded-lg flex items-center justify-center text-[11px] font-bold text-emerald-300">
               {initials}
             </div>
             <button
               onClick={doSignOut || signOut}
               title="Sign out"
-              className="p-1.5 rounded-lg text-white/40 hover:text-rose-300 hover:bg-rose-500/15 transition-colors"
+              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/15 transition-colors"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
         <button
           onClick={onToggle}
-          className="hidden lg:flex items-center justify-center w-full py-1.5 mt-1.5 rounded-lg text-white/35 hover:text-white/80 hover:bg-white/[0.05] transition-all"
+          className="hidden lg:flex items-center justify-center w-full py-1 mt-1 rounded-lg text-slate-600 hover:text-slate-300 hover:bg-white/[0.04] transition-all"
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           {collapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}

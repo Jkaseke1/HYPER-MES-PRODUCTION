@@ -2,19 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { format, isSameMonth } from 'date-fns';
 import {
-  AlertTriangle,
   ArrowRight,
   CalendarDays,
   CheckCircle2,
   ClipboardList,
-  Clock,
   CreditCard,
   Fuel,
   Loader2,
   Receipt,
   ShoppingCart,
   Wrench,
-  XCircle,
 } from 'lucide-react';
 import {
   Bar,
@@ -34,7 +31,6 @@ import {
 import {
   canUserActOnRequest,
   isRequestOverdue,
-  REQUEST_TYPE_META,
   type OperationalRequest,
   type RequestAuditLog,
   type RequestNotification,
@@ -166,117 +162,107 @@ export default function RequestsDashboardPage() {
   return (
     <RequestsNavShell
       title="Requests & Approvals"
-      subtitle="Unified operational approvals, workflow routing, audit trail and Sage payment tracking."
+      subtitle="Manage payments, leave, maintenance, fuel, and procurement approvals in one place."
       onRefresh={loadData}
       refreshing={loading}
     >
-      {/* 1. Unified Executive KPI & Live Pipeline Strip (Replaces 7 stacked cards) */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
-        <div className="grid grid-cols-2 divide-y divide-slate-100 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          <button
-            type="button"
-            onClick={() => navigate('/requests/approvals')}
-            className="group p-4 sm:p-5 text-left transition-colors hover:bg-amber-50/40"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">My Approvals</span>
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                <Clock className="h-4 w-4" />
-              </span>
-            </div>
-            <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-[#081928] tabular-nums">
-              {metrics.awaitingMyApproval.length}
-            </p>
-            <p className="mt-1 text-[11px] font-semibold text-amber-700 group-hover:underline">
-              Open queue →
-            </p>
-          </button>
+      {/* Top Asymmetric Bento Row: Editorial KPIs (Left 8) + Signature Dark Quick-Launch Card (Right 4) */}
+      <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Left 8 Cols: Crisp Elevated Operational Overview Bento */}
+        <div className="flex flex-col justify-between overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] lg:col-span-8">
+          <div className="grid grid-cols-2 divide-y divide-slate-100 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+            <button
+              type="button"
+              onClick={() => navigate('/requests/approvals')}
+              className="group p-5 text-left transition-colors hover:bg-slate-50/70"
+            >
+              <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+                <span className="h-2 w-2 rounded-full bg-amber-500" />
+                <span>Awaiting You</span>
+              </div>
+              <p className="mt-3 text-3xl font-bold tracking-tight text-slate-950 tabular-nums">
+                {metrics.awaitingMyApproval.length}
+              </p>
+              <p className="mt-1.5 text-[11.5px] font-semibold text-amber-600 group-hover:text-amber-700">
+                Review queue →
+              </p>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => navigate('/requests/my-requests')}
-            className="group p-4 sm:p-5 text-left transition-colors hover:bg-teal-50/40"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Submitted by Me</span>
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-50 text-teal-600">
-                <ClipboardList className="h-4 w-4" />
-              </span>
-            </div>
-            <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-[#081928] tabular-nums">
-              {metrics.mySubmitted.length}
-            </p>
-            <p className="mt-1 text-[11px] text-slate-500">
-              {metrics.mySubmitted.filter((r) => r.status === 'draft').length} draft ·{' '}
-              {metrics.mySubmitted.filter((r) => r.status === 'returned_for_changes').length} returned
-            </p>
-          </button>
+            <button
+              type="button"
+              onClick={() => navigate('/requests/my-requests')}
+              className="group p-5 text-left transition-colors hover:bg-slate-50/70"
+            >
+              <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+                <span className="h-2 w-2 rounded-full bg-teal-500" />
+                <span>Submitted</span>
+              </div>
+              <p className="mt-3 text-3xl font-bold tracking-tight text-slate-950 tabular-nums">
+                {metrics.mySubmitted.length}
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-slate-400">
+                {metrics.mySubmitted.filter((r) => r.status === 'draft').length} draft ·{' '}
+                {metrics.mySubmitted.filter((r) => r.status === 'returned_for_changes').length} returned
+              </p>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => navigate('/requests/departments?status=overdue')}
-            className="group p-4 sm:p-5 text-left transition-colors hover:bg-rose-50/40"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Overdue SLA</span>
-              <span
-                className={`flex h-7 w-7 items-center justify-center rounded-lg ${
-                  metrics.overdue.length > 0 ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-500'
+            <button
+              type="button"
+              onClick={() => navigate('/requests/departments?status=overdue')}
+              className="group p-5 text-left transition-colors hover:bg-slate-50/70"
+            >
+              <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+                <span className={`h-2 w-2 rounded-full ${metrics.overdue.length > 0 ? 'bg-rose-500 animate-pulse' : 'bg-slate-300'}`} />
+                <span>Overdue SLA</span>
+              </div>
+              <p
+                className={`mt-3 text-3xl font-bold tracking-tight tabular-nums ${
+                  metrics.overdue.length > 0 ? 'text-rose-600' : 'text-slate-950'
                 }`}
               >
-                <AlertTriangle className="h-4 w-4" />
-              </span>
-            </div>
-            <p
-              className={`mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums ${
-                metrics.overdue.length > 0 ? 'text-rose-600' : 'text-[#081928]'
-              }`}
-            >
-              {metrics.overdue.length}
-            </p>
-            <p className="mt-1 text-[11px] text-slate-500">
-              {unreadNotifications.length} unread alert{unreadNotifications.length === 1 ? '' : 's'}
-            </p>
-          </button>
+                {metrics.overdue.length}
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-slate-400">
+                {unreadNotifications.length} unread alert{unreadNotifications.length === 1 ? '' : 's'}
+              </p>
+            </button>
 
-          <div className="p-4 sm:p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                {format(new Date(), 'MMM yyyy')}
-              </span>
-              <div className="flex items-center gap-1">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                <XCircle className="h-4 w-4 text-rose-400" />
+            <div className="p-5">
+              <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span>{format(new Date(), 'MMM yyyy')}</span>
               </div>
+              <div className="mt-3 flex items-baseline gap-3 tabular-nums">
+                <span className="text-3xl font-bold tracking-tight text-emerald-600">
+                  {metrics.approvedThisMonth.length}
+                </span>
+                <span className="text-xs font-medium text-slate-400">
+                  ok · <strong className="text-rose-500">{metrics.rejectedThisMonth.length}</strong> rej
+                </span>
+              </div>
+              <p className="mt-1.5 text-[11.5px] text-slate-400">{requests.length} total records</p>
             </div>
-            <div className="mt-2 flex items-baseline gap-3 tabular-nums">
-              <span className="text-2xl font-extrabold text-emerald-700">
-                {metrics.approvedThisMonth.length}
-                <span className="ml-1 text-[11px] font-semibold text-emerald-600">ok</span>
-              </span>
-              <span className="text-2xl font-extrabold text-rose-600">
-                {metrics.rejectedThisMonth.length}
-                <span className="ml-1 text-[11px] font-semibold text-rose-500">rej</span>
-              </span>
-            </div>
-            <p className="mt-1 text-[11px] text-slate-500">{requests.length} total visible</p>
           </div>
-        </div>
 
-        {/* Compact Operational Totals Footer Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-4 py-2.5 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Sleek Live Exposure Footer Strip */}
+          <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 bg-slate-50/60 p-4 sm:grid-cols-3">
             <button
               type="button"
               onClick={() => navigate('/requests/departments?type=payment')}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 transition-colors hover:border-teal-300 hover:bg-teal-50/50"
+              className="group flex items-center justify-between rounded-xl bg-white px-3.5 py-2.5 text-left ring-1 ring-slate-200/80 transition-all hover:ring-teal-400 hover:shadow-xs"
             >
-              <CreditCard className="h-3.5 w-3.5 text-teal-600" />
-              <span>Pending Payments:</span>
-              <strong className="font-mono text-[#081928]">
-                USD {metrics.pendingPaymentsUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </strong>
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] font-bold text-slate-600">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-600">
+                  <CreditCard className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-slate-500">Pending Payments</p>
+                  <p className="truncate font-mono text-sm font-bold text-slate-900">
+                    ${metrics.pendingPaymentsUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600 group-hover:bg-teal-50 group-hover:text-teal-700">
                 {metrics.pendingPayments.length}
               </span>
             </button>
@@ -284,12 +270,20 @@ export default function RequestsDashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/requests/departments?type=fuel')}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 transition-colors hover:border-orange-300 hover:bg-orange-50/50"
+              className="group flex items-center justify-between rounded-xl bg-white px-3.5 py-2.5 text-left ring-1 ring-slate-200/80 transition-all hover:ring-orange-400 hover:shadow-xs"
             >
-              <Fuel className="h-3.5 w-3.5 text-orange-600" />
-              <span>Pending Fuel:</span>
-              <strong className="font-mono text-[#081928]">{metrics.pendingFuelLitres.toLocaleString()} L</strong>
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] font-bold text-slate-600">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-600">
+                  <Fuel className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-slate-500">Pending Fuel</p>
+                  <p className="truncate font-mono text-sm font-bold text-slate-900">
+                    {metrics.pendingFuelLitres.toLocaleString()} L
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600 group-hover:bg-orange-50 group-hover:text-orange-700">
                 {metrics.pendingFuel.length}
               </span>
             </button>
@@ -297,91 +291,86 @@ export default function RequestsDashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/requests/departments?type=maintenance')}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-medium text-slate-700 transition-colors hover:border-amber-300 hover:bg-amber-50/50"
+              className="group flex items-center justify-between rounded-xl bg-white px-3.5 py-2.5 text-left ring-1 ring-slate-200/80 transition-all hover:ring-amber-400 hover:shadow-xs"
             >
-              <Wrench className="h-3.5 w-3.5 text-amber-600" />
-              <span>Maintenance:</span>
-              <strong className="text-[#081928]">{metrics.openMaintenance.length} open</strong>
-              {metrics.criticalMaintenance.length > 0 && (
-                <span className="rounded-full bg-rose-100 px-1.5 py-0.2 text-[10px] font-bold text-rose-700">
-                  {metrics.criticalMaintenance.length} critical
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                  <Wrench className="h-4 w-4" />
                 </span>
-              )}
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-slate-500">Maintenance</p>
+                  <p className="truncate text-sm font-bold text-slate-900">
+                    {metrics.openMaintenance.length} open
+                    {metrics.criticalMaintenance.length > 0 && (
+                      <span className="ml-1 text-xs font-semibold text-rose-600">
+                        ({metrics.criticalMaintenance.length} crit)
+                      </span>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="h-3.5 w-3.5 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-amber-600" />
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => navigate('/requests/reports')}
-            className="text-[11px] font-bold text-teal-700 hover:underline"
-          >
-            View full analytics →
-          </button>
         </div>
-      </section>
 
-      {/* 2. Compact 6-Tile Quick Launcher */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold text-[#081928]">Quick Create</h2>
-            <span className="text-xs text-slate-400">Pick a template to start a request</span>
+        {/* Right 4 Cols: Signature Obsidian Quick-Create Command Card */}
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0b1220] via-[#101c2e] to-[#0c2a36] p-4 sm:p-5 text-white shadow-[0_8px_30px_-10px_rgba(11,18,32,0.45)] lg:col-span-4">
+          <div className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-emerald-400/15 blur-2xl" />
+          <div className="relative flex items-center justify-between mb-3.5">
+            <div>
+              <h2 className="text-sm font-bold tracking-tight text-white">Start a Request</h2>
+              <p className="text-[11.5px] text-slate-400">Auto-routed with SLA &amp; rules</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/requests/templates')}
+              className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300"
+            >
+              Templates
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate('/requests/templates')}
-            className="text-xs font-semibold text-teal-700 hover:underline"
-          >
-            Manage templates
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-          {TYPE_CARDS.map(({ type, icon: Icon, shortLabel, hint }) => {
-            const meta = REQUEST_TYPE_META[type];
-            return (
+          <div className="relative grid grid-cols-2 gap-2">
+            {TYPE_CARDS.map(({ type, icon: Icon, shortLabel }) => (
               <button
                 key={type}
                 type="button"
                 onClick={() => navigate(`/requests/new?type=${type}`)}
-                className="group flex flex-col justify-between rounded-xl border border-slate-200/90 bg-slate-50/50 p-3 text-left transition-all hover:-translate-y-0.5 hover:border-teal-400 hover:bg-white hover:shadow-sm"
+                className="group flex items-center gap-2.5 rounded-xl bg-white/[0.06] px-3 py-2.5 text-left ring-1 ring-inset ring-white/[0.08] transition-all hover:bg-white/[0.12] hover:ring-emerald-400/40"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className={`flex h-8 w-8 items-center justify-center rounded-lg border ${meta.accentBg} ${meta.accentText} ${meta.accentBorder}`}>
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <ArrowRight className="h-3.5 w-3.5 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-teal-600" />
-                </div>
-                <div className="mt-2.5">
-                  <p className="text-xs font-bold text-slate-900 group-hover:text-teal-700">{shortLabel}</p>
-                  <p className="mt-0.5 truncate text-[11px] text-slate-500">{hint}</p>
-                </div>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-400/15 text-emerald-300 group-hover:bg-emerald-400 group-hover:text-slate-950 transition-colors">
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
+                <span className="truncate text-xs font-semibold text-slate-100 group-hover:text-white">
+                  {shortLabel}
+                </span>
               </button>
-            );
-          })}
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* 3. Main 2-Column Tabbed Workspace (Work Queue + Insights) */}
+      {/* Bottom 2-Column Workspace: Work Queue (Left 8) + Insights (Right 4) */}
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Left: Unified Action Queue / Latest Requests */}
-        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs xl:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+        <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] xl:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
+            <div className="inline-flex rounded-xl bg-slate-100/90 p-1">
               <button
                 type="button"
                 onClick={() => setQueueTab('approvals')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
                   queueTab === 'approvals'
-                    ? 'bg-white text-[#081928] shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-950 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <span>Action Required</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
                     metrics.awaitingMyApproval.length > 0
                       ? 'bg-amber-500 text-white'
-                      : 'bg-slate-200 text-slate-600'
+                      : 'bg-slate-200/80 text-slate-600'
                   }`}
                 >
                   {metrics.awaitingMyApproval.length}
@@ -390,14 +379,14 @@ export default function RequestsDashboardPage() {
               <button
                 type="button"
                 onClick={() => setQueueTab('latest')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
                   queueTab === 'latest'
-                    ? 'bg-white text-[#081928] shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-950 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <span>Latest Requests</span>
-                <span className="rounded-full bg-slate-200 px-1.5 py-0.2 text-[10px] text-slate-600">
+                <span className="rounded-full bg-slate-200/80 px-1.5 py-0.2 text-[10px] font-bold text-slate-600">
                   {requests.length}
                 </span>
               </button>
@@ -405,22 +394,24 @@ export default function RequestsDashboardPage() {
             <button
               type="button"
               onClick={() => navigate(queueTab === 'approvals' ? '/requests/approvals' : '/requests/departments')}
-              className="text-xs font-bold text-teal-700 hover:underline"
+              className="text-xs font-semibold text-slate-600 hover:text-slate-950 transition-colors"
             >
-              {queueTab === 'approvals' ? 'Open full queue →' : 'All department queues →'}
+              {queueTab === 'approvals' ? 'Open full queue →' : 'Department queues →'}
             </button>
           </div>
 
           {loading ? (
-            <div className="flex items-center justify-center py-14 text-sm text-slate-400">
-              <Loader2 className="mr-2 h-5 w-5 animate-spin text-teal-600" /> Loading requests...
+            <div className="flex items-center justify-center py-16 text-sm text-slate-400">
+              <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" /> Loading requests...
             </div>
           ) : queueTab === 'approvals' ? (
             metrics.awaitingMyApproval.length === 0 ? (
-              <div className="px-6 py-14 text-center">
-                <CheckCircle2 className="mx-auto mb-2.5 h-9 w-9 text-emerald-400" />
-                <p className="text-sm font-bold text-slate-800">Your approval queue is clear</p>
-                <p className="mt-1 text-xs text-slate-500">No requests are currently waiting for your decision.</p>
+              <div className="px-6 py-16 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">
+                  <CheckCircle2 className="h-6 w-6" />
+                </div>
+                <p className="mt-3.5 text-sm font-bold text-slate-900">All caught up</p>
+                <p className="mt-1 text-xs text-slate-500">No operational requests are waiting for your approval right now.</p>
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -428,23 +419,23 @@ export default function RequestsDashboardPage() {
                   <div
                     key={req.id}
                     onClick={() => navigate(`/requests/${req.id}`)}
-                    className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-slate-50/80"
+                    className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-slate-50/80"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-xs font-bold text-[#081928]">{req.request_number}</span>
+                        <span className="font-mono text-xs font-bold text-slate-900">{req.request_number}</span>
                         <RequestTypeBadge type={req.request_type} />
                         <PriorityBadge priority={req.priority} />
                         {isRequestOverdue(req) && <OverdueBadge />}
                       </div>
                       <p className="mt-1 truncate text-sm font-semibold text-slate-800">{req.title}</p>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
+                      <p className="mt-0.5 text-[11.5px] text-slate-500">
                         {req.requester?.full_name || 'Requester'} · {req.department}
                         {req.amount > 0 && ` · ${req.currency} ${Number(req.amount).toLocaleString()}`}
                         {` · Step ${req.current_step_order}/${req.total_steps}`}
                       </p>
                     </div>
-                    <span className="rounded-lg bg-[#081928] px-3 py-1.5 text-xs font-bold text-white">
+                    <span className="rounded-xl bg-slate-950 px-3.5 py-1.5 text-xs font-semibold text-white">
                       Review
                     </span>
                   </div>
@@ -454,13 +445,13 @@ export default function RequestsDashboardPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] uppercase tracking-wide text-slate-500">
+                <thead className="border-b border-slate-100 bg-slate-50/60 text-[11px] uppercase tracking-wider text-slate-400">
                   <tr>
-                    <th className="px-4 py-2.5 font-semibold">Request</th>
-                    <th className="px-4 py-2.5 font-semibold">Dept</th>
-                    <th className="px-4 py-2.5 font-semibold">Value</th>
-                    <th className="px-4 py-2.5 font-semibold">Status</th>
-                    <th className="px-4 py-2.5 font-semibold">Sage</th>
+                    <th className="px-5 py-3 font-semibold">Request</th>
+                    <th className="px-4 py-3 font-semibold">Dept</th>
+                    <th className="px-4 py-3 font-semibold">Value</th>
+                    <th className="px-4 py-3 font-semibold">Status</th>
+                    <th className="px-4 py-3 font-semibold">Sage</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -468,31 +459,31 @@ export default function RequestsDashboardPage() {
                     <tr
                       key={r.id}
                       onClick={() => navigate(`/requests/${r.id}`)}
-                      className="cursor-pointer transition-colors hover:bg-slate-50"
+                      className="cursor-pointer transition-colors hover:bg-slate-50/80"
                     >
-                      <td className="px-4 py-2.5">
+                      <td className="px-5 py-3">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-bold text-[#081928]">{r.request_number}</span>
+                          <span className="font-mono font-bold text-slate-900">{r.request_number}</span>
                           <RequestTypeBadge type={r.request_type} />
                         </div>
-                        <p className="mt-0.5 max-w-[240px] truncate font-medium text-slate-800">{r.title}</p>
+                        <p className="mt-0.5 max-w-[260px] truncate font-medium text-slate-700">{r.title}</p>
                       </td>
-                      <td className="px-4 py-2.5 text-slate-600">{r.department}</td>
-                      <td className="px-4 py-2.5 font-mono font-semibold text-slate-800">
+                      <td className="px-4 py-3 text-slate-600">{r.department}</td>
+                      <td className="px-4 py-3 font-mono font-semibold text-slate-900">
                         {r.amount > 0 ? `${r.currency} ${Number(r.amount).toLocaleString()}` : r.quantity ? `${r.quantity} ${r.unit || ''}` : '—'}
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="px-4 py-3">
                         <RequestStatusBadge status={r.status} />
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="px-4 py-3">
                         <SagePostingBadge status={r.sage_posting_status} />
                       </td>
                     </tr>
                   ))}
                   {requests.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="px-4 py-12 text-center text-slate-400">
-                        No operational requests yet. Pick any template above to create one.
+                      <td colSpan={5} className="px-5 py-14 text-center text-slate-400">
+                        No operational requests yet. Choose a category in <strong>Start a Request</strong> above.
                       </td>
                     </tr>
                   )}
@@ -502,28 +493,28 @@ export default function RequestsDashboardPage() {
           )}
         </div>
 
-        {/* Right: Unified Insights (By Department Chart | Audit Trail) */}
-        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs xl:col-span-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+        {/* Right: Unified Insights (By Department Chart | Audit Feed) */}
+        <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] xl:col-span-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
+            <div className="inline-flex rounded-xl bg-slate-100/90 p-1">
               <button
                 type="button"
                 onClick={() => setInsightTab('departments')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
                   insightTab === 'departments'
-                    ? 'bg-white text-[#081928] shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-950 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
-                By Department
+                Departments
               </button>
               <button
                 type="button"
                 onClick={() => setInsightTab('audit')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
                   insightTab === 'audit'
-                    ? 'bg-white text-[#081928] shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-950 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 Audit Feed
@@ -532,28 +523,32 @@ export default function RequestsDashboardPage() {
             <button
               type="button"
               onClick={() => navigate(insightTab === 'departments' ? '/requests/reports' : '/requests/reports?tab=audit')}
-              className="text-xs font-bold text-teal-700 hover:underline"
+              className="text-xs font-semibold text-slate-600 hover:text-slate-950 transition-colors"
             >
-              {insightTab === 'departments' ? 'Full reports →' : 'Audit trail →'}
+              Reports →
             </button>
           </div>
 
           {insightTab === 'departments' ? (
-            <div className="p-4">
+            <div className="p-5">
               {metrics.byDepartment.length === 0 ? (
-                <div className="flex h-56 items-center justify-center text-center text-xs text-slate-400 px-6">
-                  Department activity chart will populate automatically once requests are submitted.
+                <div className="flex h-56 flex-col items-center justify-center text-center px-4">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+                    <ClipboardList className="h-5 w-5" />
+                  </div>
+                  <p className="mt-3 text-xs font-semibold text-slate-700">No department volume yet</p>
+                  <p className="mt-1 text-[11.5px] text-slate-400">Live analytics appear automatically once requests are created.</p>
                 </div>
               ) : (
                 <div className="h-60">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={metrics.byDepartment.slice(0, 8)} margin={{ top: 8, right: 8, left: -16, bottom: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="department" tick={{ fontSize: 11, fill: '#475569' }} angle={-18} textAnchor="end" interval={0} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                      <XAxis dataKey="department" tick={{ fontSize: 11, fill: '#64748b' }} angle={-18} textAnchor="end" interval={0} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748b' }} />
                       <Tooltip />
-                      <Bar dataKey="open" name="Open / Review" fill="#d97706" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="approved" name="Approved / Done" fill="#0d9488" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="open" name="Open / Review" fill="#f59e0b" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="approved" name="Approved / Done" fill="#10b981" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -562,16 +557,16 @@ export default function RequestsDashboardPage() {
           ) : (
             <div className="max-h-[340px] divide-y divide-slate-100 overflow-y-auto">
               {activity.length === 0 ? (
-                <div className="py-12 text-center text-xs text-slate-400">No audit activity logged yet.</div>
+                <div className="py-14 text-center text-xs text-slate-400">No audit activity logged yet.</div>
               ) : (
                 activity.map((log) => (
                   <div
                     key={log.id}
                     onClick={() => navigate(`/requests/${log.request_id}`)}
-                    className="cursor-pointer px-4 py-3 transition-colors hover:bg-slate-50"
+                    className="cursor-pointer px-5 py-3 transition-colors hover:bg-slate-50"
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono font-bold text-teal-700">{log.request?.request_number || 'Request'}</span>
+                      <span className="font-mono font-bold text-emerald-700">{log.request?.request_number || 'Request'}</span>
                       <span className="text-[11px] text-slate-400">
                         {format(new Date(log.created_at), 'dd MMM, HH:mm')}
                       </span>
