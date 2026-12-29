@@ -415,10 +415,15 @@ export default function RequestFormPage() {
     setSelectedSpareQty('1');
   }
 
+  const [showRoutingOptions, setShowRoutingOptions] = useState<boolean>(false);
+  const isCashFuelCategory =
+    fuelVehicleCategory === 'company_small_car' || fuelVehicleCategory === 'personal_car_benefit';
+
   function buildPayload() {
     if (!user?.id) throw new Error('You must be signed in.');
     const selectedSupplier = lookups?.suppliers.find((s) => s.id === supplierId);
     const selectedEmp = lookups?.profiles.find((p) => p.id === employeeId);
+    const selectedMachine = lookups?.machines.find((m) => m.id === machineId);
 
     const numericAmount =
       requestType === 'leave'
@@ -428,10 +433,12 @@ export default function RequestFormPage() {
     let details: Record<string, any> = {};
     let qtyVal: number | null = null;
     let unitVal: string | null = null;
+    let autoTitle = `${REQUEST_TYPE_META[requestType].label} — ${department}`;
 
     if (requestType === 'leave') {
       qtyVal = Number(leaveDays || 1);
       unitVal = 'days';
+      autoTitle = `${leaveType.replace(/_/g, ' ')} Leave — ${selectedEmp?.full_name || profile?.full_name || 'Staff'} (${qtyVal}d)`;
       details = {
         leave_type: leaveType,
         days: Number(leaveDays || 1),
@@ -439,6 +446,7 @@ export default function RequestFormPage() {
         reason: description,
       };
     } else if (requestType === 'payment') {
+      autoTitle = `Payment — ${selectedSupplier?.name || supplierName || department} (${currency} ${numericAmount.toLocaleString()})`;
       details = {
         purpose: paymentPurpose || description,
         invoice_number: invoiceNumber || null,
@@ -446,32 +454,75 @@ export default function RequestFormPage() {
         payment_method: bankOrPaymentMethod,
       };
     } else if (requestType === 'fuel') {
-      qtyVal = Number(fuelLitres || 0);
-      unitVal = 'L';
       const resolvedVehicle =
-        fuelVehicleCategory === 'personal_car_benefit' || vehicleOrEquipment === 'CUSTOM'
-          ? customVehicleReg.trim() || 'Personal / Custom Vehicle'
+        fuelVehicleCategory === 'personal_car_benefit'
+          ? customVehicleReg.trim() || `${selectedEmp?.full_name || 'Staff'} Personal Car`
+          : vehicleOrEquipment === 'CUSTOM'
+          ? customVehicleReg.trim() || 'Company Vehicle'
           : vehicleOrEquipment;
-      details = {
-        vehicle_category: fuelVehicleCategory,
-        vehicle_category_label: FUEL_VEHICLE_CATEGORIES[fuelVehicleCategory].label,
-        vehicle_or_equipment: resolvedVehicle,
-        custom_vehicle_reg: customVehicleReg.trim() || null,
-        benefit_period: fuelVehicleCategory === 'personal_car_benefit' ? benefitPeriod : null,
-        driver_or_operator:
-          fuelVehicleCategory === 'personal_car_benefit'
-            ? selectedEmp?.full_name || driverOrOperator
-            : driverOrOperator,
-        fuel_type: fuelType,
-        quantity_litres: Number(fuelLitres || 0),
-        odometer_reading: odometerReading ? Number(odometerReading) : null,
-        previous_odometer: previousOdometer ? Number(previousOdometer) : null,
-        expected_kml: expectedKml ? Number(expectedKml) : null,
-        destination:
-          fuelDestination ||
-          (fuelVehicleCategory === 'personal_car_benefit' ? `Monthly Fuel Benefit (${benefitPeriod})` : ''),
-      };
+
+      if (fuelVehicleCategory === 'personal_car_benefit') {
+        qtyVal = null;
+        unitVal = null;
+        autoTitle = `Personal Car Fuel Cash — ${selectedEmp?.full_name || 'Staff'} (${benefitPeriod}) · ${currency} ${numericAmount.toLocaleString()}`;
+        details = {
+          vehicle_category: fuelVehicleCategory,
+          vehicle_category_label: FUEL_VEHICLE_CATEGORIES[fuelVehicleCategory].label,
+          disbursement_mode: 'cash',
+          cash_amount: numericAmount,
+          vehicle_or_equipment: resolvedVehicle,
+          custom_vehicle_reg: customVehicleReg.trim() || null,
+          benefit_period: benefitPeriod,
+          driver_or_operator: selectedEmp?.full_name || profile?.full_name || '',
+          fuel_type: null,
+          quantity_litres: null,
+          odometer_reading: null,
+          previous_odometer: null,
+          expected_kml: null,
+          destination: fuelDestination || `Personal Car Fuel Cash Allowance (${benefitPeriod})`,
+        };
+      } else if (fuelVehicleCategory === 'company_small_car') {
+        qtyVal = null;
+        unitVal = null;
+        autoTitle = `Small Car Fuel Cash — ${resolvedVehicle} · ${currency} ${numericAmount.toLocaleString()}`;
+        details = {
+          vehicle_category: fuelVehicleCategory,
+          vehicle_category_label: FUEL_VEHICLE_CATEGORIES[fuelVehicleCategory].label,
+          disbursement_mode: 'cash',
+          cash_amount: numericAmount,
+          vehicle_or_equipment: resolvedVehicle,
+          custom_vehicle_reg: customVehicleReg.trim() || null,
+          benefit_period: null,
+          driver_or_operator: driverOrOperator || profile?.full_name || '',
+          fuel_type: null,
+          quantity_litres: null,
+          odometer_reading: odometerReading ? Number(odometerReading) : null,
+          previous_odometer: previousOdometer ? Number(previousOdometer) : null,
+          expected_kml: null,
+          destination: fuelDestination || 'Company Small Car Fuel Cash',
+        };
+      } else {
+        qtyVal = Number(fuelLitres || 0);
+        unitVal = 'L';
+        autoTitle = `${FUEL_VEHICLE_CATEGORIES[fuelVehicleCategory].shortLabel} Fuel — ${resolvedVehicle} (${qtyVal} L)`;
+        details = {
+          vehicle_category: fuelVehicleCategory,
+          vehicle_category_label: FUEL_VEHICLE_CATEGORIES[fuelVehicleCategory].label,
+          disbursement_mode: 'litres',
+          vehicle_or_equipment: resolvedVehicle,
+          custom_vehicle_reg: customVehicleReg.trim() || null,
+          benefit_period: null,
+          driver_or_operator: driverOrOperator,
+          fuel_type: fuelType,
+          quantity_litres: Number(fuelLitres || 0),
+          odometer_reading: odometerReading ? Number(odometerReading) : null,
+          previous_odometer: previousOdometer ? Number(previousOdometer) : null,
+          expected_kml: expectedKml ? Number(expectedKml) : null,
+          destination: fuelDestination || '',
+        };
+      }
     } else if (requestType === 'maintenance') {
+      autoTitle = `Maintenance (${workCategory}) — ${selectedMachine?.name || plantArea || department}`;
       details = {
         work_category: workCategory,
         safety_impact: safetyImpact,
@@ -483,8 +534,9 @@ export default function RequestFormPage() {
     } else if (requestType === 'procurement') {
       qtyVal = Number(procQuantity || 1);
       unitVal = procUnit || 'units';
+      autoTitle = procItemSummary.trim() || `Procurement — ${department}`;
       details = {
-        item_or_service: procItemSummary || title,
+        item_or_service: procItemSummary || title || autoTitle,
         quantity: Number(procQuantity || 1),
         unit: procUnit || 'units',
         budget_status: budgetStatus,
@@ -492,6 +544,7 @@ export default function RequestFormPage() {
         quotes,
       };
     } else if (requestType === 'expense') {
+      autoTitle = `Expense (${expenseCategory.replace(/_/g, ' ')}) — ${currency} ${numericAmount.toLocaleString()}`;
       details = {
         expense_date: expenseDate,
         category: expenseCategory,
@@ -504,7 +557,7 @@ export default function RequestFormPage() {
       id: requestId,
       request_type: requestType,
       priority,
-      title: title.trim() || `${REQUEST_TYPE_META[requestType].label} — ${department}`,
+      title: title.trim() || autoTitle,
       description,
       department,
       cost_centre: costCentre,
@@ -544,10 +597,6 @@ export default function RequestFormPage() {
   }
 
   async function handleSaveDraft(): Promise<string | null> {
-    if (!title.trim()) {
-      toast.error('Please enter a clear request title / subject.');
-      return null;
-    }
     setSaving(true);
     try {
       const saved = await saveRequestDraft(buildPayload());
@@ -565,10 +614,6 @@ export default function RequestFormPage() {
   }
 
   async function handleSubmit() {
-    if (!title.trim()) {
-      toast.error('Please enter a request title / subject.');
-      return;
-    }
     if (requestType === 'payment' && Number(amount) <= 0) {
       toast.error('Payment request amount must be greater than zero.');
       return;
@@ -577,9 +622,16 @@ export default function RequestFormPage() {
       toast.error('Expense claim amount must be greater than zero.');
       return;
     }
-    if (requestType === 'fuel' && Number(fuelLitres) <= 0) {
-      toast.error('Fuel quantity in litres must be greater than zero.');
-      return;
+    if (requestType === 'fuel') {
+      if (isCashFuelCategory) {
+        if (Number(amount) <= 0) {
+          toast.error('Please enter the cash fuel amount requested.');
+          return;
+        }
+      } else if (Number(fuelLitres) <= 0) {
+        toast.error('Fuel quantity in litres must be greater than zero.');
+        return;
+      }
     }
     if (requestType === 'leave' && leaveValidation && !leaveValidation.valid) {
       toast.error(leaveValidation.errors[0] || 'Please fix leave validation errors before submitting.');
@@ -679,141 +731,142 @@ export default function RequestFormPage() {
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Main Form Column */}
         <div className="space-y-5 xl:col-span-8">
-          {/* Core Request Metadata */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <h2 className="mb-4 text-sm font-bold uppercase tracking-wide text-[#0c1f2e]">
-              1. Request Summary & Organizational Routing
-            </h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Request Title / Subject *</label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={`e.g. ${
-                    requestType === 'payment'
-                      ? 'March Bulk Diesel Invoice — Redan Energy'
-                      : requestType === 'leave'
-                      ? 'Annual Leave Request — 5 Days'
-                      : requestType === 'maintenance'
-                      ? 'Pellet Mill #1 Main Bearing Replacement'
-                      : requestType === 'fuel'
-                      ? 'Harare → Bulawayo Superlink Trip Fuel'
-                      : requestType === 'procurement'
-                      ? '50kg Woven Polypropylene Feed Bags (20,000 units)'
-                      : 'Client Site Visit Fuel & Meals Reimbursement'
-                  }`}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                />
+          {/* Compact Collapsible Routing Bar (Replaces bloated Request Summary section) */}
+          <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-800">{department}</span>
+                {costCentre && <span className="font-mono text-[11px] text-slate-500">{costCentre}</span>}
+                <span className="text-slate-300">·</span>
+                <span className="capitalize font-medium">{priority} priority</span>
+                {title.trim() && (
+                  <>
+                    <span className="text-slate-300">·</span>
+                    <span className="max-w-[240px] truncate font-semibold text-slate-800">{title}</span>
+                  </>
+                )}
               </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Department *</label>
-                <select
-                  value={department}
-                  onChange={(e) => handleDepartmentChange(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
-                >
-                  {(lookups?.departments || []).map((d) => (
-                    <option key={d.id} value={d.name}>
-                      {d.name} ({d.cost_centre})
-                    </option>
-                  ))}
-                  {!(lookups?.departments || []).some((d) => d.name === department) && (
-                    <option value={department}>{department}</option>
-                  )}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Cost Centre</label>
-                <input
-                  type="text"
-                  value={costCentre}
-                  onChange={(e) => setCostCentre(e.target.value)}
-                  placeholder="CC-PRD-001"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Plant Area / Project</label>
-                <select
-                  value={plantArea}
-                  onChange={(e) => setPlantArea(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
-                >
-                  <option value="">— Select plant area —</option>
-                  {PLANT_AREAS.map((area) => (
-                    <option key={area} value={area}>
-                      {area}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Branch / Site</label>
-                <select
-                  value={branchId}
-                  onChange={(e) => setBranchId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
-                >
-                  <option value="">— Head Office / Plant —</option>
-                  {(lookups?.branches || []).map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name} ({b.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Priority</label>
-                <select
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value as RequestPriority)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
-                >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                  <option value="critical">Critical / Urgent</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  {requestType === 'payment' ? 'Required Payment Date' : 'Required-by Date'}
-                </label>
-                <input
-                  type="date"
-                  value={requiredByDate}
-                  onChange={(e) => setRequiredByDate(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  {requestType === 'leave' ? 'Leave Reason & Notes' : 'Business Justification / Description'}
-                </label>
-                <textarea
-                  rows={3}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Provide full operational context for reviewers and the immutable audit log..."
-                  className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                />
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowRoutingOptions((prev) => !prev)}
+                className="text-xs font-semibold text-teal-700 hover:text-teal-900"
+              >
+                {showRoutingOptions ? 'Hide routing options' : 'Optional routing & notes'}
+              </button>
             </div>
+            {showRoutingOptions && (
+              <div className="grid grid-cols-1 gap-3.5 border-t border-slate-100 bg-slate-50/50 p-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Custom Subject / Title (auto-generated if blank)</label>
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Leave blank to auto-generate from request details"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Department</label>
+                  <select
+                    value={department}
+                    onChange={(e) => handleDepartmentChange(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
+                  >
+                    {(lookups?.departments || []).map((d) => (
+                      <option key={d.id} value={d.name}>
+                        {d.name} ({d.cost_centre})
+                      </option>
+                    ))}
+                    {!(lookups?.departments || []).some((d) => d.name === department) && (
+                      <option value={department}>{department}</option>
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Cost Centre</label>
+                  <input
+                    type="text"
+                    value={costCentre}
+                    onChange={(e) => setCostCentre(e.target.value)}
+                    placeholder="CC-PRD-001"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Plant Area / Project</label>
+                  <select
+                    value={plantArea}
+                    onChange={(e) => setPlantArea(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
+                  >
+                    <option value="">— Select plant area —</option>
+                    {PLANT_AREAS.map((area) => (
+                      <option key={area} value={area}>
+                        {area}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Branch / Site</label>
+                  <select
+                    value={branchId}
+                    onChange={(e) => setBranchId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
+                  >
+                    <option value="">— Head Office / Plant —</option>
+                    {(lookups?.branches || []).map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} ({b.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Priority</label>
+                  <select
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value as RequestPriority)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="critical">Critical / Urgent</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    {requestType === 'payment' ? 'Required Payment Date' : 'Required-by Date'}
+                  </label>
+                  <input
+                    type="date"
+                    value={requiredByDate}
+                    onChange={(e) => setRequiredByDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    {requestType === 'leave' ? 'Leave Reason & Notes' : 'Additional Notes (Optional)'}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Optional notes for approvers..."
+                    className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                  />
+                </div>
+              </div>
+            )}
           </section>
 
           {/* Type-Specific Section */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
             <h2 className="mb-4 text-sm font-bold uppercase tracking-wide text-[#0c1f2e]">
-              2. {REQUEST_TYPE_META[requestType].label} Details
+              1. {REQUEST_TYPE_META[requestType].label} Details
             </h2>
 
             {/* ── LEAVE REQUEST ── */}
@@ -1119,10 +1172,18 @@ export default function RequestFormPage() {
                   </div>
                 </div>
 
-                {/* Personal Car Fuel Benefit Live Allowance Panel */}
+                {/* ── PERSONAL CAR (CASH FUEL BENEFIT — NO FUEL TYPE / NO LITRES / NO FIXED 150L CAP) ── */}
                 {fuelVehicleCategory === 'personal_car_benefit' && (
-                  <div className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/60 p-4">
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-4 rounded-xl border border-teal-200 bg-teal-50/40 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wide text-teal-900">
+                        Personal Car Cash Fuel Allowance
+                      </span>
+                      <span className="rounded-full bg-teal-100 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800">
+                        Cash Disbursement · Individual Entitlement
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700">Employee (Fuel Benefit Holder) *</label>
                         <select
@@ -1149,66 +1210,161 @@ export default function RequestFormPage() {
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                         />
                       </div>
-                    </div>
-
-                    <div
-                      className={`rounded-lg border p-3 text-xs ${
-                        fuelBenefitValidation?.exceeds_allowance
-                          ? 'border-amber-300 bg-amber-50 text-amber-900'
-                          : 'border-teal-200 bg-white text-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold uppercase tracking-wide text-teal-800">
-                          Monthly Personal Car Fuel Benefit Check ({benefitPeriod})
-                        </span>
-                        {validatingFuelBenefit && <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />}
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Cash Amount Requested ({currency}) *</label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="0.01"
+                          value={amount}
+                          onChange={(e) => setAmount(e.target.value)}
+                          placeholder="Enter individual fuel cash amount"
+                          className="w-full rounded-lg border border-teal-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                        />
                       </div>
-                      {fuelBenefitValidation && (
-                        <div className="mt-2 space-y-2">
-                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            <div className="rounded bg-slate-50 p-2">
-                              <p className="text-[10px] text-slate-500">Monthly Cap</p>
-                              <p className="font-mono text-sm font-bold">{fuelBenefitValidation.monthly_limit_litres} L</p>
-                            </div>
-                            <div className="rounded bg-slate-50 p-2">
-                              <p className="text-[10px] text-slate-500">Used This Month</p>
-                              <p className="font-mono text-sm font-bold">{fuelBenefitValidation.used_litres} L</p>
-                            </div>
-                            <div className="rounded bg-slate-50 p-2">
-                              <p className="text-[10px] text-slate-500">Pending Approval</p>
-                              <p className="font-mono text-sm font-bold text-amber-700">{fuelBenefitValidation.pending_litres} L</p>
-                            </div>
-                            <div className="rounded bg-slate-50 p-2">
-                              <p className="text-[10px] text-slate-500">Remaining</p>
-                              <p className="font-mono text-sm font-bold text-emerald-700">{fuelBenefitValidation.remaining_litres} L</p>
-                            </div>
-                          </div>
-                          {fuelBenefitValidation.warnings.map((w, idx) => (
-                            <p key={idx} className="flex items-center gap-1.5 font-semibold text-amber-800">
-                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> {w}
-                            </p>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Currency *</label>
+                        <select
+                          value={currency}
+                          onChange={(e) => setCurrency(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
+                        >
+                          {(lookups?.currencies || [{ code: 'USD', name: 'US Dollar', symbol: '$' }]).map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.code} — {c.name}
+                            </option>
                           ))}
-                          {!fuelBenefitValidation.exceeds_allowance && (
-                            <p className="flex items-center gap-1.5 font-semibold text-emerald-700">
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> Within monthly fuel benefit allowance.
-                            </p>
-                          )}
-                        </div>
-                      )}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Personal Vehicle Registration (Optional)</label>
+                        <input
+                          type="text"
+                          value={customVehicleReg}
+                          onChange={(e) => setCustomVehicleReg(e.target.value)}
+                          placeholder="e.g. AFK 4821 — Toyota Hilux"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Benefit Pack / Note (Optional)</label>
+                        <input
+                          type="text"
+                          value={fuelDestination}
+                          onChange={(e) => setFuelDestination(e.target.value)}
+                          placeholder={`Monthly personal fuel cash (${benefitPeriod})`}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {fuelVehicleCategory !== 'personal_car_benefit' ? (
+                {/* ── COMPANY SMALL CAR (CASH FUEL — DISTINCT FROM PERSONAL CAR) ── */}
+                {fuelVehicleCategory === 'company_small_car' && (
+                  <div className="space-y-4 rounded-xl border border-sky-200 bg-sky-50/40 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wide text-sky-900">
+                        Company Small Car Fuel Cash Request
+                      </span>
+                      <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-semibold text-sky-800">
+                        Cash Disbursement · Company Pool / Sales Vehicle
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Company Small Car *</label>
+                        <select
+                          value={vehicleOrEquipment}
+                          onChange={(e) => setVehicleOrEquipment(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                        >
+                          {COMPANY_SMALL_CAR_OPTIONS.map((v) => (
+                            <option key={v} value={v}>
+                              {v}
+                            </option>
+                          ))}
+                          <option value="CUSTOM">Other / Enter Registration Manually...</option>
+                        </select>
+                      </div>
+                      {vehicleOrEquipment === 'CUSTOM' && (
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">Vehicle Registration &amp; Make/Model *</label>
+                          <input
+                            type="text"
+                            value={customVehicleReg}
+                            onChange={(e) => setCustomVehicleReg(e.target.value)}
+                            placeholder="e.g. AFK 1234 — Nissan NP200"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          />
+                        </div>
+                      )}
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Driver / Staff Member *</label>
+                        <input
+                          type="text"
+                          value={driverOrOperator}
+                          onChange={(e) => setDriverOrOperator(e.target.value)}
+                          placeholder="Driver full name"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Trip / Business Purpose *</label>
+                        <input
+                          type="text"
+                          value={fuelDestination}
+                          onChange={(e) => setFuelDestination(e.target.value)}
+                          placeholder="e.g. Client visits — Harare & Marondera"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Cash Amount Requested ({currency}) *</label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="0.01"
+                          value={amount}
+                          onChange={(e) => setAmount(e.target.value)}
+                          placeholder="Enter fuel cash amount"
+                          className="w-full rounded-lg border border-sky-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Currency *</label>
+                        <select
+                          value={currency}
+                          onChange={(e) => setCurrency(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
+                        >
+                          {(lookups?.currencies || [{ code: 'USD', name: 'US Dollar', symbol: '$' }]).map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.code} — {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Current Odometer (km) (Optional)</label>
+                        <input
+                          type="number"
+                          value={odometerReading}
+                          onChange={(e) => setOdometerReading(e.target.value)}
+                          placeholder="e.g. 84200"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ── COMPANY TRUCK & PLANT EQUIPMENT (BULK LITRES DISPENSING) ── */}
+                {(fuelVehicleCategory === 'company_truck' || fuelVehicleCategory === 'plant_equipment') && (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="sm:col-span-2">
                       <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        {fuelVehicleCategory === 'company_truck'
-                          ? 'Company Truck *'
-                          : fuelVehicleCategory === 'company_small_car'
-                          ? 'Company Small Car *'
-                          : 'Plant Equipment / Generator *'}
+                        {fuelVehicleCategory === 'company_truck' ? 'Company Truck *' : 'Plant Equipment / Generator *'}
                       </label>
                       <select
                         value={vehicleOrEquipment}
@@ -1217,8 +1373,6 @@ export default function RequestFormPage() {
                       >
                         {(fuelVehicleCategory === 'company_truck'
                           ? COMPANY_TRUCK_OPTIONS
-                          : fuelVehicleCategory === 'company_small_car'
-                          ? COMPANY_SMALL_CAR_OPTIONS
                           : PLANT_EQUIPMENT_OPTIONS
                         ).map((v) => (
                           <option key={v} value={v}>
@@ -1234,130 +1388,118 @@ export default function RequestFormPage() {
                         <option value="CUSTOM">Other / Enter Registration Manually...</option>
                       </select>
                     </div>
-                  ) : null}
 
-                  {(fuelVehicleCategory === 'personal_car_benefit' || vehicleOrEquipment === 'CUSTOM') && (
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        {fuelVehicleCategory === 'personal_car_benefit'
-                          ? 'Personal Vehicle Registration & Make/Model *'
-                          : 'Vehicle Registration & Make/Model *'}
-                      </label>
+                    {vehicleOrEquipment === 'CUSTOM' && (
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Vehicle / Equipment Registration *</label>
+                        <input
+                          type="text"
+                          value={customVehicleReg}
+                          onChange={(e) => setCustomVehicleReg(e.target.value)}
+                          placeholder="e.g. AFK 4821 — Superlink Horse"
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Driver or Operator *</label>
                       <input
                         type="text"
-                        value={customVehicleReg}
-                        onChange={(e) => setCustomVehicleReg(e.target.value)}
-                        placeholder="e.g. AFK 4821 — Toyota Hilux GD-6 (Personal)"
+                        value={driverOrOperator}
+                        onChange={(e) => setDriverOrOperator(e.target.value)}
+                        placeholder="Driver / operator full name"
                         className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                       />
                     </div>
-                  )}
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Driver or Operator *</label>
-                    <input
-                      type="text"
-                      value={driverOrOperator}
-                      onChange={(e) => setDriverOrOperator(e.target.value)}
-                      placeholder="Driver / operator full name"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Fuel Type *</label>
-                    <select
-                      value={fuelType}
-                      onChange={(e) => setFuelType(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    >
-                      <option value="diesel">Diesel (D50)</option>
-                      <option value="petrol">Petrol (Blend / Unleaded)</option>
-                      <option value="lp_gas">LP Gas</option>
-                      <option value="lubricant">Hydraulic / Engine Oil</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Quantity Requested (Litres) *</label>
-                    <input
-                      type="number"
-                      min="1"
-                      step="0.5"
-                      value={fuelLitres}
-                      onChange={(e) => setFuelLitres(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-semibold"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Estimated Cost ({currency})</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      {fuelVehicleCategory === 'plant_equipment' ? 'Previous Engine Hours' : 'Previous Odometer (km)'}
-                    </label>
-                    <input
-                      type="number"
-                      value={previousOdometer}
-                      onChange={(e) => setPreviousOdometer(e.target.value)}
-                      placeholder="e.g. 142100"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      {fuelVehicleCategory === 'plant_equipment' ? 'Current Engine Hours *' : 'Current Odometer (km) *'}
-                    </label>
-                    <input
-                      type="number"
-                      value={odometerReading}
-                      onChange={(e) => setOdometerReading(e.target.value)}
-                      placeholder="e.g. 142500"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      {fuelVehicleCategory === 'personal_car_benefit' ? 'Benefit Purpose / Commute Note' : 'Destination or Job *'}
-                    </label>
-                    <input
-                      type="text"
-                      value={fuelDestination}
-                      onChange={(e) => setFuelDestination(e.target.value)}
-                      placeholder={
-                        fuelVehicleCategory === 'personal_car_benefit'
-                          ? `Monthly fuel benefit draw (${benefitPeriod})`
-                          : fuelVehicleCategory === 'company_small_car'
-                          ? 'e.g. Client visits — Harare & Marondera'
-                          : 'e.g. Bulawayo Depot Delivery'
-                      }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  {fuelVehicleCategory === 'company_truck' && (
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">Linked Dispatch Order (Optional)</label>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Fuel Type *</label>
                       <select
-                        value={linkedDispatchOrderId}
-                        onChange={(e) => setLinkedDispatchOrderId(e.target.value)}
+                        value={fuelType}
+                        onChange={(e) => setFuelType(e.target.value)}
                         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                       >
-                        <option value="">— None —</option>
-                        {(lookups?.dispatchOrders || []).map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.dispatch_number} ({d.status})
-                          </option>
-                        ))}
+                        <option value="diesel">Diesel (D50)</option>
+                        <option value="petrol">Petrol (Blend / Unleaded)</option>
+                        <option value="lp_gas">LP Gas</option>
+                        <option value="lubricant">Hydraulic / Engine Oil</option>
                       </select>
                     </div>
-                  )}
-                </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Quantity Requested (Litres) *</label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="0.5"
+                        value={fuelLitres}
+                        onChange={(e) => setFuelLitres(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Estimated Cost ({currency})</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={amount}
+                        onChange={(e) => setAmount(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        {fuelVehicleCategory === 'plant_equipment' ? 'Previous Engine Hours' : 'Previous Odometer (km)'}
+                      </label>
+                      <input
+                        type="number"
+                        value={previousOdometer}
+                        onChange={(e) => setPreviousOdometer(e.target.value)}
+                        placeholder="e.g. 142100"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        {fuelVehicleCategory === 'plant_equipment' ? 'Current Engine Hours *' : 'Current Odometer (km) *'}
+                      </label>
+                      <input
+                        type="number"
+                        value={odometerReading}
+                        onChange={(e) => setOdometerReading(e.target.value)}
+                        placeholder="e.g. 142500"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Destination or Job *</label>
+                      <input
+                        type="text"
+                        value={fuelDestination}
+                        onChange={(e) => setFuelDestination(e.target.value)}
+                        placeholder="e.g. Bulawayo Depot Delivery"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      />
+                    </div>
+                    {fuelVehicleCategory === 'company_truck' && (
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Linked Dispatch Order (Optional)</label>
+                        <select
+                          value={linkedDispatchOrderId}
+                          onChange={(e) => setLinkedDispatchOrderId(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                        >
+                          <option value="">— None —</option>
+                          {(lookups?.dispatchOrders || []).map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.dispatch_number} ({d.status})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1858,7 +2000,7 @@ export default function RequestFormPage() {
           {/* Supporting Attachments Section */}
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
             <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#0c1f2e]">
-              3. Supporting Documents & Evidence
+              2. Supporting Documents & Evidence
             </h2>
             {!requestId ? (
               <div className="rounded-lg border border-dashed border-amber-300 bg-amber-50/70 p-4 text-xs text-amber-900">
