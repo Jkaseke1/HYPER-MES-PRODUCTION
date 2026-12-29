@@ -1,5 +1,6 @@
-import { Fragment, useState, useEffect, useRef } from 'react';
-import { Plus, Search, Factory, Calendar, Eye, CheckCircle, CheckCircle2, ArrowRight, Package, Truck, Trash2, X, Loader2, Clock, AlertTriangle, RefreshCw, ChevronDown, ChevronRight, RotateCcw, Wheat, Boxes } from 'lucide-react';
+import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { Plus, Search, Factory, Calendar, Eye, Check, CheckCircle, CheckCircle2, ArrowRight, Package, Truck, Trash2, X, Loader2, Clock, AlertTriangle, RefreshCw, ChevronDown, ChevronRight, RotateCcw, Wheat, Boxes, Layers } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { transferSyncStatus } from '../lib/transferSyncStatus';
@@ -8,8 +9,7 @@ import { transferRequestIdentity } from '../lib/transferRequestIdentity';
 import { isValidTransferDocumentDate } from '../lib/transferDocumentDate';
 import { transferQuantitySummary } from '../lib/transferQuantitySummary';
 import { Dialog, DialogContent } from '../components/ui/dialog';
-import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '../components/ui/command';
+import SearchableSelect from '../components/ui/SearchableSelect';
 import StatusBadge from '../components/ui/StatusBadge';
 import ApprovalHistory from '../components/approval/ApprovalHistory';
 import StockTakeFrozenBanner from '../components/stock/StockTakeFrozenBanner';
@@ -365,180 +365,331 @@ function SageMaterialPicker({
 }) {
   const [category, setCategory] = useState<'all' | 'raw' | 'packaging' | 'macro'>('all');
   const [search, setSearch] = useState('');
-  const selected = materials.find((material) => material.id === selectedMaterialId);
-  const rawMaterials = materials
-    .filter((material) => !isPackagingMaterial(material) && !isMacroPackMaterial(material))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  const packagingMaterials = materials
-    .filter((material) => isPackagingMaterial(material) && !isMacroPackMaterial(material))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  const macroPackMaterials = materials
-    .filter(isMacroPackMaterial)
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [highlightIdx, setHighlightIdx] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const matchesSearch = (material: any) => {
-    const query = search.trim().toLocaleLowerCase();
-    if (!query) return true;
-
-    return `${material.name || ''} ${material.code || ''} ${material.sage_code || ''}`
-      .toLocaleLowerCase()
-      .includes(query);
-  };
-  const filteredRawMaterials = rawMaterials.filter(matchesSearch);
-  const filteredPackagingMaterials = packagingMaterials.filter(matchesSearch);
-  const filteredMacroPackMaterials = macroPackMaterials.filter(matchesSearch);
-  const visibleMaterialCount = category === 'raw'
-    ? filteredRawMaterials.length
-    : category === 'packaging'
-      ? filteredPackagingMaterials.length
-      : category === 'macro'
-        ? filteredMacroPackMaterials.length
-        : filteredRawMaterials.length + filteredPackagingMaterials.length + filteredMacroPackMaterials.length;
-
-  const renderGroup = (heading: string, group: any[], Icon: typeof Package) => group.length > 0 && (
-    <CommandGroup heading={heading}>
-      {group.map((material) => {
-        const hasSageRmSnapshot = Boolean(rmSyncedAt[material.id]);
-        const alreadySelected = material.id !== selectedMaterialId && selectedMaterialIds.has(material.id);
-        const available = Math.max(0, (rmBalances[material.id] || 0) - (bufferBalances[material.id] || 0));
-        const disabled = !hasSageRmSnapshot || alreadySelected;
-        const availability = !hasSageRmSnapshot
-          ? 'Sage RM unavailable'
-          : alreadySelected
-            ? 'Already selected'
-            : `${available.toLocaleString()} ${material.unit} available`;
-
-        return (
-          <CommandItem
-            key={material.id}
-            value={`${material.name} ${material.code} ${material.sage_code || ''}`}
-            disabled={disabled}
-            onSelect={() => {
-              onSelect(material.id);
-              onOpenChange(false);
-            }}
-            className="min-h-12 items-center px-3 py-2.5"
-          >
-            <Icon className="h-4 w-4 text-teal-700" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-xs font-bold text-slate-900">{material.name}</span>
-              <span className="block truncate font-mono text-[10px] text-slate-500">{material.code}</span>
-            </span>
-            <span className={`shrink-0 text-[10px] font-bold ${disabled ? 'text-slate-400' : 'text-emerald-700'}`}>
-              {availability}
-            </span>
-          </CommandItem>
-        );
-      })}
-    </CommandGroup>
+  const selected = useMemo(
+    () => materials.find((material) => material.id === selectedMaterialId) || null,
+    [materials, selectedMaterialId]
   );
 
+  const getAvailable = (materialId: string) =>
+    Math.max(0, (rmBalances[materialId] || 0) - (bufferBalances[materialId] || 0));
+
+  const categorized = useMemo(() => {
+    const sortByName = (a: any, b: any) => a.name.localeCompare(b.name, undefined, { numeric: true });
+    const raw = materials.filter((m) => !isPackagingMaterial(m) && !isMacroPackMaterial(m)).sort(sortByName);
+    const packaging = materials.filter((m) => isPackagingMaterial(m) && !isMacroPackMaterial(m)).sort(sortByName);
+    const macro = materials.filter(isMacroPackMaterial).sort(sortByName);
+    return { raw, packaging, macro };
+  }, [materials]);
+
+  const matchesFilters = (material: any) => {
+    if (inStockOnly && getAvailable(material.id) <= 0) return false;
+    const query = search.trim().toLowerCase();
+    if (!query) return true;
+    const tokens = query.split(/\s+/).filter(Boolean);
+    const haystack = `${material.name || ''} ${material.code || ''} ${material.sage_code || ''}`.toLowerCase();
+    return tokens.every((t) => haystack.includes(t));
+  };
+
+  const sections = useMemo(() => {
+    const rawFiltered = categorized.raw.filter(matchesFilters);
+    const packFiltered = categorized.packaging.filter(matchesFilters);
+    const macroFiltered = categorized.macro.filter(matchesFilters);
+
+    const list: Array<{ key: string; heading: string; Icon: typeof Package; rows: any[] }> = [];
+    if (category === 'all' || category === 'raw') {
+      if (rawFiltered.length > 0) list.push({ key: 'raw', heading: 'Raw Materials', Icon: Wheat, rows: rawFiltered });
+    }
+    if (category === 'all' || category === 'packaging') {
+      if (packFiltered.length > 0) list.push({ key: 'packaging', heading: 'Packaging', Icon: Package, rows: packFiltered });
+    }
+    if (category === 'all' || category === 'macro') {
+      if (macroFiltered.length > 0) list.push({ key: 'macro', heading: 'Macro Packs', Icon: Boxes, rows: macroFiltered });
+    }
+    return list;
+  }, [categorized, category, search, inStockOnly, rmBalances, bufferBalances]);
+
+  const flatSelectable = useMemo(
+    () =>
+      sections
+        .flatMap((sec) => sec.rows)
+        .filter((m) => Boolean(rmSyncedAt[m.id]) && !(m.id !== selectedMaterialId && selectedMaterialIds.has(m.id))),
+    [sections, rmSyncedAt, selectedMaterialId, selectedMaterialIds]
+  );
+
+  const visibleMaterialCount = useMemo(
+    () => sections.reduce((sum, sec) => sum + sec.rows.length, 0),
+    [sections]
+  );
+
+  useEffect(() => {
+    setHighlightIdx(0);
+  }, [search, category, inStockOnly, open]);
+
+  const handleChoose = (materialId: string) => {
+    onSelect(materialId);
+    onOpenChange(false);
+  };
+
   return (
-    <Popover
+    <DialogPrimitive.Root
       open={open}
       onOpenChange={(nextOpen) => {
         if (nextOpen) {
           setCategory('all');
           setSearch('');
+          setHighlightIdx(0);
         }
         onOpenChange(nextOpen);
       }}
     >
-      <PopoverTrigger asChild>
+      <DialogPrimitive.Trigger asChild>
         <button
           type="button"
-          className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left outline-none transition-colors hover:border-teal-400 focus:ring-2 focus:ring-teal-500"
+          className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-left outline-none transition hover:border-teal-500 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20"
           aria-label="Choose transfer material"
         >
           <Package className="h-4 w-4 shrink-0 text-teal-700" />
           <span className="min-w-0 flex-1">
             {selected ? (
-              <>
-                <span className="block truncate text-xs font-bold text-slate-900">{selected.name}</span>
-                <span className="block truncate font-mono text-[10px] text-slate-500">{selected.code}</span>
-              </>
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="shrink-0 rounded border border-teal-200 bg-teal-50 px-1.5 py-0.5 font-mono text-[10.5px] font-extrabold text-teal-800">
+                  {selected.code}
+                </span>
+                <span className="truncate text-xs font-bold text-slate-900">{selected.name}</span>
+              </span>
             ) : (
-              <span className="block truncate text-xs font-bold text-slate-500">Search raw material or packaging</span>
+              <span className="block truncate text-xs font-semibold text-slate-500">Search raw material or packaging...</span>
             )}
           </span>
-          <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
+          <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
         </button>
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="start"
-        sideOffset={8}
-        avoidCollisions={false}
-        className="w-[min(40rem,calc(100vw-2rem))] p-0"
-      >
-        <Command
-          shouldFilter={false}
-          className="[&_[data-slot=command-input-wrapper]]:m-2 [&_[data-slot=command-input-wrapper]]:h-11 [&_[data-slot=command-input-wrapper]]:rounded-md [&_[data-slot=command-input-wrapper]]:!border [&_[data-slot=command-input-wrapper]]:border-slate-300 [&_[data-slot=command-input-wrapper]]:bg-white [&_[data-slot=command-input-wrapper]]:px-3 [&_[data-slot=command-input-wrapper]]:shadow-sm [&_[data-slot=command-input-wrapper]:focus-within]:border-teal-600 [&_[data-slot=command-input-wrapper]:focus-within]:ring-2 [&_[data-slot=command-input-wrapper]:focus-within]:ring-teal-100"
+      </DialogPrimitive.Trigger>
+
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[120] bg-slate-950/60 backdrop-blur-[2px]" />
+        <DialogPrimitive.Content
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            window.requestAnimationFrame(() => searchInputRef.current?.focus());
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setHighlightIdx((i) => Math.min(Math.max(0, flatSelectable.length - 1), i + 1));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setHighlightIdx((i) => Math.max(0, i - 1));
+            } else if (e.key === 'Enter' && flatSelectable[highlightIdx]) {
+              e.preventDefault();
+              handleChoose(flatSelectable[highlightIdx].id);
+            }
+          }}
+          className="fixed left-1/2 top-1/2 z-[121] flex max-h-[84vh] w-[min(94vw,690px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl focus:outline-none"
         >
-          <CommandInput
-            value={search}
-            onValueChange={setSearch}
-            placeholder="Search by material name or Sage code..."
-            className="!h-9 !border-0 !bg-transparent !px-0 !py-0 !outline-none !ring-0 focus:!outline-none focus:!ring-0 focus-visible:!outline-none focus-visible:!ring-0"
-          />
-          <div className="grid grid-cols-4 gap-1 border-b bg-slate-50 p-2">
+          {/* Solid Glossy Ocean-Teal Header */}
+          <div className="flex shrink-0 items-center justify-between border-b border-teal-400/25 bg-gradient-to-r from-[#061423] via-[#0b2339] to-[#083b46] px-5 py-3.5 text-white">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-teal-400/35 bg-teal-500/20 text-teal-200">
+                <Package className="h-4 w-4" />
+              </span>
+              <div>
+                <DialogPrimitive.Title className="text-sm font-extrabold tracking-tight">
+                  Material Transfer Catalogue
+                </DialogPrimitive.Title>
+                <DialogPrimitive.Description className="text-[11px] text-slate-300">
+                  Live Sage RM (WH 18) available stock minus Buffer
+                </DialogPrimitive.Description>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="rounded-md border border-teal-400/30 bg-teal-400/15 px-2.5 py-1 font-mono text-xs font-bold text-teal-100">
+                {visibleMaterialCount} items
+              </span>
+              <DialogPrimitive.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Close material catalogue"
+                  className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </DialogPrimitive.Close>
+            </div>
+          </div>
+
+          {/* Search Input Bar */}
+          <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by material name, item code, or Sage code..."
+                className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-9 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/20"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    searchInputRef.current?.focus();
+                  }}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Category Tabs + In-Stock Only Toggle */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { key: 'all' as const, label: 'All', Icon: Layers, count: categorized.raw.length + categorized.packaging.length + categorized.macro.length },
+                { key: 'raw' as const, label: 'Raw materials', Icon: Wheat, count: categorized.raw.length },
+                { key: 'packaging' as const, label: 'Packaging', Icon: Package, count: categorized.packaging.length },
+                { key: 'macro' as const, label: 'Macro packs', Icon: Boxes, count: categorized.macro.length },
+              ].map(({ key, label, Icon, count }) => {
+                const active = category === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setCategory(key)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                      active
+                        ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-teal-400 hover:text-teal-800'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{label}</span>
+                    <span className={`rounded-full px-1.5 font-mono text-[10px] ${active ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
             <button
               type="button"
-              onClick={() => setCategory('all')}
-              aria-pressed={category === 'all'}
-              className={`inline-flex h-8 items-center justify-center gap-1 rounded px-2 text-[11px] font-bold transition-colors ${
-                category === 'all' ? 'bg-teal-700 text-white' : 'text-slate-600 hover:bg-slate-200'
+              onClick={() => setInStockOnly((v) => !v)}
+              aria-pressed={inStockOnly}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                inStockOnly
+                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-400 hover:text-emerald-700'
               }`}
             >
-              All
-            </button>
-            <button
-              type="button"
-              onClick={() => setCategory('raw')}
-              aria-pressed={category === 'raw'}
-              className={`inline-flex h-8 items-center justify-center gap-1 rounded px-2 text-[11px] font-bold transition-colors ${
-                category === 'raw' ? 'bg-teal-700 text-white' : 'text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              <Wheat className="h-3.5 w-3.5" /> Raw materials
-            </button>
-            <button
-              type="button"
-              onClick={() => setCategory('packaging')}
-              aria-pressed={category === 'packaging'}
-              className={`inline-flex h-8 items-center justify-center gap-1 rounded px-2 text-[11px] font-bold transition-colors ${
-                category === 'packaging' ? 'bg-teal-700 text-white' : 'text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              <Package className="h-3.5 w-3.5" /> Packaging
-            </button>
-            <button
-              type="button"
-              onClick={() => setCategory('macro')}
-              aria-pressed={category === 'macro'}
-              className={`inline-flex h-8 items-center justify-center gap-1 rounded px-2 text-[11px] font-bold transition-colors ${
-                category === 'macro' ? 'bg-teal-700 text-white' : 'text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              <Boxes className="h-3.5 w-3.5" /> Macro packs
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              In stock only
             </button>
           </div>
-          <CommandList className="max-h-[22rem] overscroll-contain" onWheel={(event) => event.stopPropagation()}>
+
+          {/* Solid Opaque White Scrollable Results List */}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-white p-2.5">
             {visibleMaterialCount === 0 ? (
-              <CommandEmpty>No matching Sage-linked material.</CommandEmpty>
+              <div className="py-12 text-center">
+                <p className="text-sm font-bold text-slate-700">No matching materials found</p>
+                <p className="mt-1 text-xs text-slate-400">
+                  {inStockOnly ? 'Try turning off "In stock only" or adjust your search.' : 'Try a different material name, code, or category.'}
+                </p>
+              </div>
             ) : (
-              <>
-                {category !== 'packaging' && category !== 'macro' && renderGroup('Raw materials', filteredRawMaterials, Wheat)}
-                {category === 'all' && filteredRawMaterials.length > 0 && (filteredPackagingMaterials.length > 0 || filteredMacroPackMaterials.length > 0) && <CommandSeparator />}
-                {category !== 'raw' && category !== 'macro' && renderGroup('Packaging', filteredPackagingMaterials, Package)}
-                {category === 'all' && filteredPackagingMaterials.length > 0 && filteredMacroPackMaterials.length > 0 && <CommandSeparator />}
-                {category !== 'raw' && category !== 'packaging' && renderGroup('Macro packs', filteredMacroPackMaterials, Boxes)}
-              </>
+              <div className="space-y-3">
+                {sections.map(({ key, heading, Icon, rows }) => (
+                  <div key={key}>
+                    <div className="sticky top-0 z-10 flex items-center gap-2 rounded-lg bg-slate-100/95 px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-teal-900 backdrop-blur-xs">
+                      <Icon className="h-3.5 w-3.5 text-teal-700" />
+                      <span>{heading}</span>
+                      <span className="ml-auto font-mono text-[10px] text-slate-500">{rows.length}</span>
+                    </div>
+                    <div className="mt-1 divide-y divide-slate-100">
+                      {rows.map((material) => {
+                        const hasSageRmSnapshot = Boolean(rmSyncedAt[material.id]);
+                        const alreadySelected = material.id !== selectedMaterialId && selectedMaterialIds.has(material.id);
+                        const available = getAvailable(material.id);
+                        const disabled = !hasSageRmSnapshot || alreadySelected;
+                        const isSelected = material.id === selectedMaterialId;
+                        const flatIdx = flatSelectable.findIndex((m) => m.id === material.id);
+                        const isHighlighted = !disabled && flatIdx === highlightIdx;
+
+                        return (
+                          <button
+                            key={material.id}
+                            type="button"
+                            disabled={disabled}
+                            onMouseEnter={() => { if (!disabled && flatIdx >= 0) setHighlightIdx(flatIdx); }}
+                            onClick={() => handleChoose(material.id)}
+                            className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${
+                              disabled
+                                ? 'cursor-not-allowed opacity-50 bg-white'
+                                : isSelected
+                                  ? 'bg-teal-50 ring-1 ring-teal-300'
+                                  : isHighlighted
+                                    ? 'bg-slate-50'
+                                    : 'bg-white hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${available > 0 && !disabled ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-400'}`}>
+                              <Icon className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-bold text-slate-900">{material.name}</p>
+                              <p className="font-mono text-xs text-slate-500">{material.code}</p>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold ${
+                                !hasSageRmSnapshot
+                                  ? 'bg-slate-100 text-slate-500'
+                                  : alreadySelected
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                    : available > 0
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {!hasSageRmSnapshot
+                                ? 'Sage RM unavailable'
+                                : alreadySelected
+                                  ? 'Already selected'
+                                  : `${available.toLocaleString()} ${material.unit || 'kg'} available`}
+                            </span>
+                            {isSelected && <Check className="h-4 w-4 shrink-0 text-teal-700" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+          </div>
+
+          {/* Footer */}
+          <div className="flex shrink-0 items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-[11px] text-slate-500">
+            <span>Use ↑ ↓ keys and Enter to select · Esc to close</span>
+            <DialogPrimitive.Close asChild>
+              <button
+                type="button"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-bold text-slate-700 hover:bg-slate-100"
+              >
+                Close
+              </button>
+            </DialogPrimitive.Close>
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
@@ -679,8 +830,13 @@ export default function MaterialTransferPage() {
     };
   }, []);
 
+  const linesBottomRef = useRef<HTMLDivElement>(null);
+
   const addTransferLine = () => {
-    setTransferLines([...transferLines, { id: crypto.randomUUID(), raw_material_id: '', quantity: 0, source_lot_id: '' }]);
+    setTransferLines((prev) => [...prev, { id: crypto.randomUUID(), raw_material_id: '', quantity: 0, source_lot_id: '' }]);
+    window.requestAnimationFrame(() => {
+      linesBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
   };
 
   const removeTransferLine = (id: string) => {
@@ -1334,48 +1490,137 @@ export default function MaterialTransferPage() {
     <div className="p-6 space-y-6">
       <StockTakeFrozenBanner />
 
-      <section className="overflow-hidden rounded-lg border border-[#0d2036] bg-[#0d2036] text-white shadow-lg">
-        <div className="flex flex-col gap-6 px-6 py-6 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-              <span className="border border-[#f39200] px-2 py-1 uppercase tracking-wide text-[#ffc36b]">Warehouse movement</span>
-              <span className="inline-flex items-center gap-1.5 text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />Sage transfer status live</span>
+      {/* Glossy Ocean-Teal Hero Header matching modern PlantControl standard */}
+      <section className="relative overflow-hidden rounded-3xl border border-teal-400/20 bg-gradient-to-br from-[#061423] via-[#0b2339] to-[#083b46] text-white shadow-xl">
+        <div className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-teal-400/15 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-amber-400/10 blur-3xl" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/40 to-transparent" />
+
+        <div className="relative space-y-5 px-5 py-5 lg:px-7 lg:py-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 text-[10.5px] font-extrabold uppercase tracking-widest text-amber-200">
+                  <Truck className="h-3 w-3" /> Warehouse Movement
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-200">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Sage Transfer Status Live
+                </span>
+              </div>
+              <h1 className="text-2xl sm:text-[26px] font-black tracking-tight text-white">Material Transfer</h1>
+              <p className="text-xs sm:text-[13px] text-slate-200/85">
+                Move approved raw materials and packaging from RM Warehouse (WH 18) through the Production Buffer into PD (WH 19).
+              </p>
             </div>
-            <h1 className="mt-4 text-3xl font-bold">Material Transfer</h1>
-            <p className="mt-1 text-slate-300">Move approved raw materials from RM through the production buffer.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => fetchData(true)}
-              className="inline-flex items-center gap-2 border border-white/20 px-3 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:bg-white/10"
-              title="Refresh transfer data"
-            >
-              <RefreshCw className="h-4 w-4" /> Updates automatically
-            </button>
-            {canReceiveInProduction && statusCounts.in_buffer > 0 && (
-              <Link
-                to="/incoming-materials"
-                className="inline-flex items-center gap-2 border border-cyan-300/50 bg-cyan-400/10 px-4 py-2.5 text-sm font-semibold text-cyan-200 transition-colors hover:bg-cyan-400/20"
-              >
-                <CheckCircle2 className="h-4 w-4" /> Incoming Materials ({statusCounts.in_buffer})
-              </Link>
-            )}
-            {canCreateTransfer && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                onClick={() => { setSharedForm(previous => ({ ...previous, transfer_date: '' })); setTransferError(null); setShowCreate(true); }}
-                className="inline-flex items-center gap-2 bg-[#f39200] px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#d98100]"
+                onClick={() => fetchData(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/20"
+                title="Refresh transfer data"
               >
-                <Plus className="h-4 w-4" /> New Transfer
+                <RefreshCw className="h-3.5 w-3.5" /> Refresh
               </button>
-            )}
+              {canReceiveInProduction && statusCounts.in_buffer > 0 && (
+                <Link
+                  to="/incoming-materials"
+                  className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/40 bg-cyan-400/15 px-3.5 py-2.5 text-xs font-bold text-cyan-100 backdrop-blur-md transition hover:bg-cyan-400/25"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Incoming Materials ({statusCounts.in_buffer})
+                </Link>
+              )}
+              {canCreateTransfer && (
+                <button
+                  onClick={() => { setSharedForm(previous => ({ ...previous, transfer_date: '' })); setTransferError(null); setShowCreate(true); }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f39200] to-[#ea580c] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-lg shadow-amber-950/35 transition hover:from-[#fb923c] hover:to-[#f39200]"
+                >
+                  <Plus className="h-4 w-4" /> New Transfer
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-        <div className="grid border-t border-white/10 sm:grid-cols-2 xl:grid-cols-5">
-          <div className="border-b border-white/10 px-5 py-4 sm:border-r xl:border-b-0"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Register</p><p className="mt-2 text-3xl font-bold">{statusCounts.all}</p><p className="mt-1 text-xs text-slate-400">Transfer requests</p></div>
-          <div className="border-b border-white/10 px-5 py-4 xl:border-b-0 xl:border-r"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">In buffer</p><p className="mt-2 text-3xl font-bold text-[#ffc36b]">{statusCounts.in_buffer}</p><p className="mt-1 text-xs text-slate-400">Awaiting production</p></div>
-          <div className="border-b border-white/10 px-5 py-4 sm:border-r xl:border-b-0"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Received</p><p className="mt-2 text-3xl font-bold text-emerald-300">{statusCounts.received}</p><p className="mt-1 text-xs text-slate-400">Production confirmed</p></div>
-          <div className="border-b border-white/10 px-5 py-4 xl:border-b-0 xl:border-r"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">This month</p><p className="mt-2 text-3xl font-bold text-cyan-300">{thisMonthCount}</p><p className="mt-1 text-xs text-slate-400">Materials moved</p></div>
-          <div className="px-5 py-4"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Live Sage activity</p><div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold"><span className="inline-flex items-center gap-1.5 text-[#ffc36b]"><span className="h-1.5 w-1.5 rounded-full bg-[#f39200]" />Queued {activeSagePosts.length}</span><span className="inline-flex items-center gap-1.5 text-emerald-300"><CheckCircle className="h-3.5 w-3.5" />Sage confirmed {Object.values(sageSyncLogs).filter((log) => transferSyncStatus(log, syncClock).confirmed).length}</span></div><p className="mt-2 text-xs text-slate-400">Rejected {statusCounts.rejected}</p></div>
+
+          {/* 5 Embedded Frosted-Glass Live Metric Cards */}
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setStatusFilter('all')}
+              className="rounded-2xl border border-white/15 bg-white/[0.08] p-3.5 text-left backdrop-blur-md transition hover:bg-white/[0.13]"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-200/80">Register</p>
+              <p className="mt-1 font-mono text-2xl font-black text-white">{statusCounts.all}</p>
+              <p className="mt-0.5 text-[11px] text-slate-300/80">Transfer requests</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter('in_buffer')}
+              className="rounded-2xl border border-amber-400/25 bg-amber-500/[0.10] p-3.5 text-left backdrop-blur-md transition hover:bg-amber-500/[0.18]"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-200/90">In Buffer</p>
+              <p className="mt-1 font-mono text-2xl font-black text-amber-300">{statusCounts.in_buffer}</p>
+              <p className="mt-0.5 text-[11px] text-amber-100/80">Awaiting production</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter('received')}
+              className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.09] p-3.5 text-left backdrop-blur-md transition hover:bg-emerald-500/[0.16]"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/90">Received</p>
+              <p className="mt-1 font-mono text-2xl font-black text-emerald-300">{statusCounts.received}</p>
+              <p className="mt-0.5 text-[11px] text-emerald-100/80">Production confirmed</p>
+            </button>
+
+            <div className="rounded-2xl border border-white/15 bg-white/[0.08] p-3.5 backdrop-blur-md">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-200/80">This Month</p>
+              <p className="mt-1 font-mono text-2xl font-black text-cyan-300">{thisMonthCount}</p>
+              <p className="mt-0.5 text-[11px] text-slate-300/80">Materials moved</p>
+            </div>
+
+            <div className="rounded-2xl border border-white/15 bg-white/[0.08] p-3.5 backdrop-blur-md">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-200/80">Live Sage Activity</p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-bold">
+                <span className="inline-flex items-center gap-1 text-amber-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                  Queued {activeSagePosts.length}
+                </span>
+                <span className="inline-flex items-center gap-1 text-emerald-300">
+                  <CheckCircle className="h-3 w-3" />
+                  Confirmed {Object.values(sageSyncLogs).filter((log) => transferSyncStatus(log, syncClock).confirmed).length}
+                </span>
+              </div>
+              <p className="mt-1 text-[10.5px] text-slate-300/75">Rejected: {statusCounts.rejected}</p>
+            </div>
+          </div>
+
+          {/* Integrated Frosted-Glass Status Filter Dock */}
+          <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/12 bg-slate-950/35 p-1.5 backdrop-blur-md">
+            {([
+              ['all', 'All Transfers', statusCounts.all],
+              ['in_buffer', 'In Buffer', statusCounts.in_buffer],
+              ['received', 'Received in PD', statusCounts.received],
+              ['rejected', 'Rejected', statusCounts.rejected],
+            ] as const).map(([key, label, count]) => {
+              const active = statusFilter === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatusFilter(key)}
+                  className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition-all ${
+                    active
+                      ? 'bg-white text-[#061423] shadow-md'
+                      : 'text-slate-200/90 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <span>{label}</span>
+                  <span className={`rounded-full px-1.5 font-mono text-[10px] font-bold ${active ? 'bg-teal-100 text-teal-900' : 'bg-white/15 text-white'}`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 
@@ -1447,42 +1692,48 @@ export default function MaterialTransferPage() {
         </section>
       )}
 
-      <div className="rounded-2xl border border-slate-300/70 bg-slate-50/95 shadow-sm p-4 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-          <div className="flex items-center gap-2">
-            <Truck className="w-4 h-4 text-teal-600" />
-            <h3 className="text-sm font-semibold text-slate-800">Material Transfers</h3>
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+        <div className="flex flex-col gap-3 border-b border-slate-200/80 bg-white px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <Truck className="h-4 w-4 text-teal-600" />
+              <h3 className="text-base font-extrabold tracking-tight text-slate-900">Material Transfers Register</h3>
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {transferGroups.length} IST{transferGroups.length === 1 ? '' : 's'}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">Click any IST bundle to expand material lines, RM/Buffer balances, and Sage posting references.</p>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400 w-4 h-4" />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-80">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search IST, material, code or destination..."
+                placeholder="Search IST #, material, code or Sage ref..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10 pr-4 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white w-64"
+                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs font-medium outline-none transition focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-500/20"
               />
             </div>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
-            >
-              <option value="all">All Status ({statusCounts.all})</option>
-              <option value="in_buffer">In Buffer ({statusCounts.in_buffer})</option>
-              <option value="received">Received ({statusCounts.received})</option>
-              <option value="rejected">Rejected ({statusCounts.rejected})</option>
-            </select>
+            {(searchTerm || statusFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => { setSearchTerm(''); setStatusFilter('all'); }}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-teal-700 transition hover:bg-teal-50"
+              >
+                Clear
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
+        <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-slate-100">
+            <thead className="border-b border-slate-200 bg-slate-50/90">
               <tr>
                 {['IST', 'Date', 'Transfer bundle', 'Lines', 'Total quantity', 'Initiated by', 'Status', 'Sage refs', 'Sage', 'Actions'].map((header) => (
-                  <th key={header} className={`px-3 py-2 font-semibold text-slate-600 text-xs ${['Lines', 'Total quantity'].includes(header) ? 'text-right' : 'text-left'}`}>
+                  <th key={header} className={`px-3 py-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 ${['Lines', 'Total quantity'].includes(header) ? 'text-right' : 'text-left'}`}>
                     {header}
                   </th>
                 ))}
@@ -1633,26 +1884,26 @@ export default function MaterialTransferPage() {
       {/* Create Transfer Modal */}
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
         <DialogContent className="w-[94vw] max-w-5xl p-0 max-h-[85vh] flex flex-col overflow-hidden bg-white rounded-2xl shadow-2xl border border-slate-200">
-          <div className="shrink-0 border-b bg-slate-900 text-white px-6 py-4 rounded-t-2xl flex items-center justify-between sticky top-0 z-30">
+          <div className="shrink-0 border-b border-teal-400/25 bg-gradient-to-r from-[#061423] via-[#0b2339] to-[#083b46] text-white px-6 py-4 rounded-t-2xl flex items-center justify-between sticky top-0 z-30">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-teal-500 rounded-xl flex items-center justify-center shadow-md">
-                <Truck className="w-5 h-5 text-white" />
+              <div className="w-10 h-10 bg-teal-500/25 border border-teal-400/40 rounded-xl flex items-center justify-center shadow-md">
+                <Truck className="w-5 h-5 text-teal-200" />
               </div>
               <div>
                 <h2 className="text-lg font-extrabold tracking-tight">New Material Transfer Request</h2>
-                <p className="text-slate-400 text-xs">Transfer raw materials from warehouse into production buffer</p>
+                <p className="text-slate-300 text-xs">Transfer raw materials and packaging from RM Warehouse into Production Buffer</p>
               </div>
             </div>
             <div className="flex items-center gap-3">
-              <span className="text-xs font-bold px-3 py-1 rounded-full bg-teal-500/20 text-teal-300 border border-teal-500/30">
+              <span className="text-xs font-bold px-3 py-1 rounded-full bg-teal-500/20 text-teal-200 border border-teal-400/35">
                 Draft Transfer
               </span>
               <button
                 onClick={() => setShowCreate(false)}
-                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-colors text-slate-400 hover:text-white"
+                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center transition-colors text-white"
                 aria-label="Close"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -1718,18 +1969,23 @@ export default function MaterialTransferPage() {
 
                   <div>
                     <label className="text-xs font-semibold text-slate-600 mb-1 block">Production Order (Optional)</label>
-                    <select
+                    <SearchableSelect
                       value={sharedForm.production_order_id}
-                      onChange={(e) => setSharedForm({ ...sharedForm, production_order_id: e.target.value })}
-                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-teal-500 outline-none bg-white"
-                    >
-                      <option value="">Select order (optional)</option>
-                      {productionOrders.map((order) => (
-                        <option key={order.id} value={order.id}>
-                          {order.batch_number} - {order.status}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(nextOrderId) => setSharedForm({ ...sharedForm, production_order_id: nextOrderId })}
+                      options={[
+                        { value: '', label: 'None (general RM transfer)', subtitle: 'Not tied to a specific production order' },
+                        ...productionOrders.map((order) => ({
+                          value: order.id,
+                          label: order.batch_number,
+                          subtitle: `Status: ${order.status}`,
+                        })),
+                      ]}
+                      title="Link Production Order (Optional)"
+                      placeholder="Select order (optional)"
+                      searchPlaceholder="Search batch number or status..."
+                      emptyMessage="No active production order matches."
+                      ariaLabel="Production Order"
+                    />
                   </div>
 
                   <div>
@@ -1857,7 +2113,9 @@ export default function MaterialTransferPage() {
                     })}
                   </div>
 
+                  <div ref={linesBottomRef} />
                   <button
+                    type="button"
                     onClick={addTransferLine}
                     className="flex w-full items-center justify-center gap-2 border-t border-slate-200 bg-white px-3 py-3 text-xs font-bold text-teal-700 transition-colors hover:bg-teal-50"
                   >
