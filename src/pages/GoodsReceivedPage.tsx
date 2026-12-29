@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, Trash2, Search, Eye, Package, Calendar, FileText, Hash, DollarSign, Scale, X, ChevronDown, ChevronUp, CheckCircle, AlertCircle, Loader2, RefreshCw, RotateCcw, ShieldCheck, Truck, Pencil } from 'lucide-react';
 import GRNApprovalButtons from '../components/approval/GRNApprovalButtons';
@@ -30,6 +30,7 @@ import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 import { isGrnInput } from '../lib/grnMaterials';
 import { grnLineFromWeighbridge } from '../lib/grnWeighbridgeDraft';
 import GRNMaterialPicker from '../components/grn/GRNMaterialPicker';
+import SearchableSelect, { type SearchableOption } from '../components/ui/SearchableSelect';
 import { notifyWorkflow } from '../lib/workflowNotifications';
 
 interface GRNItem {
@@ -259,9 +260,6 @@ export default function GoodsReceivedPage() {
   
   // Form state
   const [supplierId, setSupplierId] = useState('');
-  const [supplierSearch, setSupplierSearch] = useState('');
-  const [supplierPickerOpen, setSupplierPickerOpen] = useState(false);
-  const supplierPickerRef = useRef<HTMLDivElement>(null);
   const [unregisteredSupplierName, setUnregisteredSupplierName] = useState('');
   const [receivedDate, setReceivedDate] = useState(localDateInputValue);
   const [notes, setNotes] = useState('');
@@ -719,8 +717,6 @@ export default function GoodsReceivedPage() {
   const resetForm = () => {
     setCreatedGrnRecovery(null);
     setSupplierId('');
-    setSupplierSearch('');
-    setSupplierPickerOpen(false);
     setUnregisteredSupplierName('');
     setReceivedDate(localDateInputValue());
     setNotes('');
@@ -1247,28 +1243,28 @@ export default function GoodsReceivedPage() {
     return code ? `${code} - ${supplier.name}` : supplier.name;
   };
 
-  const matchingSuppliers = suppliers
-    .filter((supplier) => supplierLabel(supplier).toLowerCase().includes(supplierSearch.trim().toLowerCase()));
-
-  useEffect(() => {
-    if (!supplierPickerOpen) return;
-
-    const closeOnOutsidePointerDown = (event: PointerEvent) => {
-      if (!supplierPickerRef.current?.contains(event.target as Node)) {
-        setSupplierPickerOpen(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSupplierPickerOpen(false);
-    };
-
-    document.addEventListener('pointerdown', closeOnOutsidePointerDown);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointerDown);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [supplierPickerOpen]);
+  const supplierOptions = useMemo<SearchableOption[]>(() => {
+    const list: SearchableOption[] = [
+      {
+        value: 'other',
+        code: 'OTHER',
+        label: 'Other - supplier not in system',
+        group: 'Unregistered',
+        sublabel: 'Enter a manual supplier name for this receipt',
+      },
+    ];
+    for (const s of suppliers) {
+      const code = s.sage_code || s.code || '';
+      list.push({
+        value: s.id,
+        code: code || undefined,
+        label: s.name,
+        group: 'Sage Suppliers',
+        keywords: `${code} ${s.name}`,
+      });
+    }
+    return list;
+  }, [suppliers]);
 
   const grnSupplierLabel = (grn: any) =>
     supplierLabel(grn?.suppliers) || grn?.unregistered_supplier_name || 'N/A';
@@ -1391,157 +1387,325 @@ export default function GoodsReceivedPage() {
   }
 
   return (
-    <div className="space-y-5 p-4 sm:p-5 max-w-[1600px] mx-auto">
+    <div className="space-y-5 p-2 sm:p-4 lg:p-6 max-w-[1620px] mx-auto">
       <StockTakeFrozenBanner />
-      
-      <StickyOperationsPanel>
-        <section className="overflow-hidden rounded-lg border border-[#0d2036] bg-[#0d2036] text-white shadow-lg shadow-slate-900/20">
-          <div className="flex flex-col gap-5 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="border border-[#f39200]/70 bg-[#f39200]/10 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-[#ffc36b]">Inbound receiving</span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" /> Sage connected</span>
-              </div>
-              <h1 className="mt-3 text-2xl font-bold">Goods Received Notes</h1>
-              <p className="mt-1 text-sm text-slate-300">Live receiving control for raw-material deliveries and Sage GRV posting.</p>
-            </div>
-            <Button onClick={() => setModalOpen(true)} size="lg" className="h-auto shrink-0 rounded-none bg-[#f39200] px-5 py-3 text-sm font-bold text-white shadow-lg shadow-black/20 hover:bg-[#dc8500]">
-              <Plus className="mr-2 h-5 w-5" />
-              New GRN Delivery
-            </Button>
-          </div>
 
-          <div className="grid border-t border-white/10 sm:grid-cols-2 xl:grid-cols-6">
-            <div className="border-b border-white/10 px-5 py-4 sm:border-r xl:border-b-0"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Register</p><p className="mt-2 text-3xl font-bold">{stats.total}</p><p className="mt-1 text-xs text-slate-400">Received notes</p></div>
-            <div className="border-b border-white/10 px-5 py-4 xl:border-b-0 xl:border-r"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Awaiting Finance</p><p className="mt-2 text-3xl font-bold text-[#ffc36b]">{stats.pending}</p><p className="mt-1 text-xs text-slate-400">Ready for VAT review</p></div>
-            <div className="border-b border-white/10 px-5 py-4 sm:border-r xl:border-b-0"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Sage Posted</p><p className="mt-2 text-3xl font-bold text-emerald-300">{stats.approved}</p><p className="mt-1 text-xs text-slate-400">GRVs confirmed</p></div>
-            <div className="border-b border-white/10 px-5 py-4 xl:border-b-0 xl:border-r"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">This Month</p><p className="mt-2 text-3xl font-bold text-cyan-300">{stats.thisMonth}</p><p className="mt-1 text-xs text-slate-400">Current receipts</p></div>
-            <div className="border-b border-white/10 px-5 py-4 sm:border-r xl:border-b-0 xl:border-r"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">RTS Summary</p><div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold"><span className="inline-flex items-center gap-1.5 text-amber-300"><Loader2 className={`h-3.5 w-3.5 ${rtsSummary.inProgress > 0 ? 'animate-spin' : ''}`} />In progress {rtsSummary.inProgress}</span><span className="inline-flex items-center gap-1.5 text-rose-300"><RotateCcw className="h-3.5 w-3.5" />Completed {rtsSummary.completed}</span>{rtsSummary.failed > 0 && <span className="inline-flex items-center gap-1.5 text-rose-300"><AlertCircle className="h-3.5 w-3.5" />Failed {rtsSummary.failed}</span>}</div><p className="mt-2 text-xs text-slate-400">Supplier returns in this register</p></div>
-            <div className="px-5 py-4"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Live Sage activity</p><div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold"><span className="inline-flex items-center gap-1.5 text-[#ffc36b]"><span className="h-1.5 w-1.5 rounded-full bg-[#f39200]" />Queued {sageActivity.queued}</span><span className="inline-flex items-center gap-1.5 text-cyan-300"><Loader2 className={`h-3.5 w-3.5 ${sageActivity.processing > 0 ? 'animate-spin' : ''}`} />Processing {sageActivity.processing}</span><span className="inline-flex items-center gap-1.5 text-emerald-300"><CheckCircle className="h-3.5 w-3.5" />Posted {sageActivity.posted}</span>{sageActivity.failed > 0 && <span className="inline-flex items-center gap-1.5 text-rose-300"><AlertCircle className="h-3.5 w-3.5" />Failed {sageActivity.failed}</span>}</div><p className="mt-2 text-xs text-slate-400">Current bridge queue</p></div>
+      <StickyOperationsPanel>
+        <section className="relative overflow-hidden rounded-3xl border border-teal-400/20 bg-gradient-to-br from-[#061423] via-[#0b2339] to-[#083b46] text-white shadow-xl shadow-slate-950/20">
+          {/* Specular Top Sheen & Ambient Glows */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal-300/60 to-transparent" />
+          <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-emerald-400/15 blur-3xl" />
+          <div className="pointer-events-none absolute -left-20 bottom-0 h-56 w-56 rounded-full bg-cyan-400/10 blur-3xl" />
+
+          <div className="relative px-5 py-5 lg:px-7 lg:py-6 space-y-5">
+            {/* Hero Title + CTA */}
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 text-[10.5px] font-extrabold uppercase tracking-widest text-amber-200">
+                    <Package className="h-3 w-3" /> Inbound Receiving
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-200">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Sage Connected
+                  </span>
+                </div>
+                <h1 className="text-2xl sm:text-[26px] font-black tracking-tight text-white">
+                  Goods Received Notes
+                </h1>
+                <p className="text-xs sm:text-[13px] text-slate-200/85">
+                  Live receiving control for raw-material deliveries, weighbridge matching, VAT review, and Sage GRV posting.
+                </p>
+              </div>
+              <Button
+                onClick={() => setModalOpen(true)}
+                size="lg"
+                className="h-auto shrink-0 rounded-xl bg-gradient-to-r from-[#f39200] to-[#ea580c] px-5 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-lg shadow-amber-950/35 transition hover:from-[#fb923c] hover:to-[#f39200]"
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                New GRN Delivery
+              </Button>
             </div>
+
+            {/* 6 Embedded Frosted-Glass Live Metric Cards */}
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setStatusFilter('all')}
+                className="rounded-2xl border border-white/15 bg-white/[0.08] p-3.5 text-left backdrop-blur-md transition hover:bg-white/[0.13]"
+              >
+                <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-200/80">Register</p>
+                <p className="mt-1 font-mono text-2xl font-black text-white">{stats.total}</p>
+                <p className="mt-0.5 text-[11px] text-slate-300/80">Received notes</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStatusFilter('pending_finance')}
+                className="rounded-2xl border border-amber-400/25 bg-amber-500/[0.10] p-3.5 text-left backdrop-blur-md transition hover:bg-amber-500/[0.18]"
+              >
+                <p className="text-[10px] font-bold uppercase tracking-wider text-amber-200/90">Awaiting Finance</p>
+                <p className="mt-1 font-mono text-2xl font-black text-amber-300">{stats.pending}</p>
+                <p className="mt-0.5 text-[11px] text-amber-100/80">Ready for VAT review</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStatusFilter('approved')}
+                className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.09] p-3.5 text-left backdrop-blur-md transition hover:bg-emerald-500/[0.16]"
+              >
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/90">Sage Posted</p>
+                <p className="mt-1 font-mono text-2xl font-black text-emerald-300">{stats.approved}</p>
+                <p className="mt-0.5 text-[11px] text-emerald-100/80">GRVs confirmed</p>
+              </button>
+
+              <div className="rounded-2xl border border-white/15 bg-white/[0.08] p-3.5 backdrop-blur-md">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-200/80">This Month</p>
+                <p className="mt-1 font-mono text-2xl font-black text-cyan-300">{stats.thisMonth}</p>
+                <p className="mt-0.5 text-[11px] text-slate-300/80">Current receipts</p>
+              </div>
+
+              <div className="rounded-2xl border border-white/15 bg-white/[0.08] p-3.5 backdrop-blur-md">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-200/80">RTS Summary</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-bold">
+                  <span className="inline-flex items-center gap-1 text-amber-300">
+                    <Loader2 className={`h-3 w-3 ${rtsSummary.inProgress > 0 ? 'animate-spin' : ''}`} />
+                    {rtsSummary.inProgress} active
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-rose-300">
+                    <RotateCcw className="h-3 w-3" />
+                    {rtsSummary.completed} done
+                  </span>
+                  {rtsSummary.failed > 0 && (
+                    <span className="inline-flex items-center gap-1 text-rose-300">
+                      <AlertCircle className="h-3 w-3" />
+                      {rtsSummary.failed} failed
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-[10.5px] text-slate-300/75">Supplier returns</p>
+              </div>
+
+              <div className="rounded-2xl border border-white/15 bg-white/[0.08] p-3.5 backdrop-blur-md">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-200/80">Live Sage Queue</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-bold">
+                  <span className="inline-flex items-center gap-1 text-amber-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                    Q: {sageActivity.queued}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-cyan-300">
+                    <Loader2 className={`h-3 w-3 ${sageActivity.processing > 0 ? 'animate-spin' : ''}`} />
+                    {sageActivity.processing}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-emerald-300">
+                    <CheckCircle className="h-3 w-3" />
+                    {sageActivity.posted}
+                  </span>
+                  {sageActivity.failed > 0 && (
+                    <span className="inline-flex items-center gap-1 text-rose-300">
+                      <AlertCircle className="h-3 w-3" />
+                      {sageActivity.failed}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-[10.5px] text-slate-300/75">Current bridge queue</p>
+              </div>
+            </div>
+
+            {/* Integrated Frosted-Glass Status Filter Dock */}
+            <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/12 bg-slate-950/35 p-1.5 backdrop-blur-md">
+              {(['all', 'pending_costing', 'pending_finance', 'approved', 'rejected'] as const).map((st) => {
+                const labels = {
+                  all: 'All GRNs',
+                  pending_costing: 'Costing',
+                  pending_finance: 'Finance Review',
+                  approved: 'Approved & Posted',
+                  rejected: 'Rejected',
+                };
+                const active = statusFilter === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(st)}
+                    className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition-all ${
+                      active
+                        ? 'bg-white text-[#061423] shadow-md'
+                        : 'text-slate-200/90 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <span>{labels[st]}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold ${
+                        active ? 'bg-teal-100 text-teal-900' : 'bg-white/15 text-white'
+                      }`}
+                    >
+                      {statusCounts[st]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </section>
       </StickyOperationsPanel>
 
-      {/* Search & Filter Toolbar */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-3 border-b border-slate-100 p-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative w-full sm:max-w-md">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input
-              placeholder="Search GRN, supplier, Sage code..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-10 border-slate-200 bg-slate-50/70 pl-10 text-sm focus:bg-white"
-            />
-          </div>
-          <div className="flex items-center justify-between gap-3 text-xs text-slate-500">
-            <span>Showing <strong className="text-slate-900">{filteredGRNs.length}</strong> of {grns.length}</span>
-            {(search || statusFilter !== 'all') && (
-              <button onClick={() => { setSearch(''); setStatusFilter('all'); }} className="font-semibold text-teal-700 hover:text-teal-900">
-                Clear filters
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="flex gap-2 overflow-x-auto px-3 py-2.5">
-          {(['all', 'pending_costing', 'pending_finance', 'approved', 'rejected'] as const).map((st) => {
-            const labels = { all: 'All GRNs', pending_costing: 'Costing', pending_finance: 'Finance', approved: 'Approved', rejected: 'Rejected' };
-            return (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold transition-all ${statusFilter === st ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-50 text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-100'}`}
-              >
-                {labels[st]}
-                <span className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] ${statusFilter === st ? 'bg-white/15 text-white' : 'bg-white text-slate-500 ring-1 ring-slate-200'}`}>
-                  {statusCounts[st]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* GRNs View: Desktop Table + Mobile Card Grid */}
-      <Card className="overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
-        <CardHeader className="border-b border-slate-200 bg-white px-5 py-4">
-          <div className="flex items-center justify-between">
+      {/* Modernized Delivery Register Card (Search integrated cleanly into Header) */}
+      <Card className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+        <CardHeader className="border-b border-slate-200/80 bg-white px-5 py-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <div className="flex items-center gap-2">
-                <CardTitle className="text-lg font-extrabold tracking-tight text-slate-900">Delivery Register</CardTitle>
-                <span className="h-2 w-2 rounded-full bg-emerald-500" title="Live register" />
+                <CardTitle className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
+                  Delivery Register
+                </CardTitle>
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  {filteredGRNs.length} of {grns.length}
+                </span>
               </div>
-              <CardDescription className="mt-1 text-xs text-slate-500">Inspect receipts, follow approval progress, and confirm Sage posting.</CardDescription>
+              <CardDescription className="mt-0.5 text-xs text-slate-500">
+                Click any delivery row to inspect items, complete VAT review, or track Sage posting.
+              </CardDescription>
             </div>
-            <Badge variant="outline" className="bg-slate-50 font-mono text-xs text-slate-600">
-              {filteredGRNs.length} shown
-            </Badge>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-80">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Input
+                  placeholder="Search GRN #, HFGRV #, supplier, WB ticket..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="h-9 rounded-xl border-slate-200 bg-slate-50 pl-9 pr-3 text-xs font-medium focus:border-teal-600 focus:bg-white"
+                />
+              </div>
+              {(search || statusFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => { setSearch(''); setStatusFilter('all'); }}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-teal-700 transition hover:bg-teal-50"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
         </CardHeader>
         <CardContent className="p-0">
-          {/* Desktop Table View */}
+          {/* Desktop Table View — Clean, modern, zero repetitive subtitle noise */}
           <div className="hidden md:block overflow-x-auto">
             <Table className="table-fixed w-full">
               <TableHeader>
-                <TableRow className="bg-slate-50 hover:bg-slate-50">
-                  <TableHead className="w-[120px] px-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-500">GRN</TableHead>
-                  <TableHead className="w-[92px] px-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Manual GRV</TableHead>
-                  <TableHead className="w-[210px] px-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Supplier</TableHead>
-                  <TableHead className="w-[82px] px-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Weighbridge</TableHead>
-                  <TableHead className="w-[96px] px-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Received</TableHead>
-                  <TableHead className="w-[86px] px-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Tonnage</TableHead>
-                  <TableHead className="w-[160px] px-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-500">GRN status</TableHead>
-                  <TableHead className="w-[160px] px-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Sage posting</TableHead>
-                  <TableHead className="w-[52px] px-2 text-right text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Open</TableHead>
+                <TableRow className="border-b border-slate-200 bg-slate-50/90 hover:bg-slate-50/90">
+                  <TableHead className="w-[14%] px-3 py-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">GRN #</TableHead>
+                  <TableHead className="w-[11%] px-2.5 py-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Manual GRV</TableHead>
+                  <TableHead className="w-[21%] px-2.5 py-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Supplier</TableHead>
+                  <TableHead className="w-[8%] px-2 py-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">WB Ticket</TableHead>
+                  <TableHead className="w-[10%] px-2 py-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Received</TableHead>
+                  <TableHead className="w-[9%] px-2 py-3 text-right text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Tonnage</TableHead>
+                  <TableHead className="w-[11%] px-2 py-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">GRN Status</TableHead>
+                  <TableHead className="w-[11%] px-2 py-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Sage Posting</TableHead>
+                  <TableHead className="w-[5%] px-3 py-3 text-right text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Open</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
+              <TableBody className="divide-y divide-slate-100">
                 {filteredGRNs.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="text-center text-slate-400 py-12">
+                    <TableCell colSpan={9} className="text-center text-slate-400 py-14 text-xs">
                       No Goods Received Notes found matching criteria
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredGRNs.map((grn) => (
-                    <TableRow key={grn.id} className={`transition-colors hover:bg-slate-50/80 ${grn.status === 'approved' ? 'border-l-2 border-l-emerald-400' : grn.status === 'rejected' ? 'border-l-2 border-l-rose-400' : 'border-l-2 border-l-amber-300'}`}>
-                      <TableCell className="px-2 py-3 font-semibold">
-                        <div className="flex items-center gap-2">
-                          {grnWeighbridgeLabel(grn) && (
-                            <span title="Weigh Bridge data captured"><Scale className="w-4 h-4 text-emerald-600 shrink-0" /></span>
-                          )}
-                          <div>
-                            <span className="font-mono text-xs font-bold text-slate-900">{grn.grn_number}</span>
-                            <p className="mt-1 text-[10px] font-medium text-slate-400">Receipt register</p>
+                  filteredGRNs.map((grn) => {
+                    const kg = tonnageByGrnId[grn.id] || 0;
+                    const wbNo = grnWeighbridgeLabel(grn);
+                    const manualGrv = (grn as any).manual_grv_number || '';
+                    return (
+                      <TableRow
+                        key={grn.id}
+                        onClick={() => handleViewGRN(grn)}
+                        className={`group cursor-pointer transition-colors hover:bg-teal-50/40 ${
+                          grn.status === 'approved'
+                            ? 'border-l-[3px] border-l-emerald-400'
+                            : grn.status === 'rejected'
+                              ? 'border-l-[3px] border-l-rose-400'
+                              : 'border-l-[3px] border-l-amber-400'
+                        }`}
+                      >
+                        <TableCell className="px-3 py-3 align-middle">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {wbNo && (
+                              <span title="Weighbridge ticket linked" className="shrink-0 flex h-5 w-5 items-center justify-center rounded-md bg-emerald-50 text-emerald-600">
+                                <Scale className="w-3 h-3" />
+                              </span>
+                            )}
+                            <span className="truncate font-mono text-xs font-extrabold text-[#061423] group-hover:text-teal-700">
+                              {grn.grn_number}
+                            </span>
                           </div>
-                        </div>
-                      </TableCell>
-                      <TableCell className="w-[92px] max-w-[92px] overflow-hidden px-2 py-3" title={(grn as any).manual_grv_number || 'No manual GRV reference'}>
-                        <p className="font-mono text-xs font-bold text-slate-900">{(grn as any).manual_grv_number || '—'}</p>
-                        <p className="mt-1 truncate text-[10px] font-medium uppercase tracking-wide text-slate-400">Manual reference</p>
-                      </TableCell>
-                      <TableCell className="w-[210px] max-w-[210px] overflow-hidden px-2 py-3" title={grnSupplierLabel(grn)}>
-                        <p className="line-clamp-2 whitespace-normal break-words font-bold leading-4 text-slate-900">{grnSupplierLabel(grn)}</p>
-                        <p className="mt-1 truncate text-[10px] font-medium uppercase tracking-wide text-slate-400">Supplier receipt</p>
-                      </TableCell>
-                      <TableCell className="w-[82px] px-2 py-3 font-mono text-xs text-slate-600">{grnWeighbridgeLabel(grn) || <span className="text-slate-300">—</span>}</TableCell>
-                      <TableCell className="w-[96px] px-2 py-3 text-xs font-semibold text-slate-700">{format(new Date(grn.received_date), 'MMM d, yyyy')}</TableCell>
-                      <TableCell className="w-[86px] px-2 py-3 text-right text-xs font-bold text-slate-800">{(tonnageByGrnId[grn.id] || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} <span className="font-normal text-slate-400">kg</span></TableCell>
-                      <TableCell className="w-[160px] px-2 py-3 align-middle">{getGrnWorkflowBadge(grn)}</TableCell>
-                      <TableCell className="w-[160px] max-w-[160px] overflow-hidden px-2 py-3 align-middle">{getSageBadge(grn.id)}</TableCell>
-                      <TableCell className="w-[52px] px-2 py-3 text-right">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleViewGRN(grn)}
-                          className="h-9 w-9 border-slate-300 p-0 font-semibold hover:bg-orange-50 hover:text-orange-700"
-                        >
-                          <Eye className="h-4 w-4" />
-                          <span className="sr-only">Inspect {grn.grn_number}</span>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                        </TableCell>
+
+                        <TableCell className="px-2.5 py-3 align-middle" title={manualGrv || 'No manual GRV reference'}>
+                          {manualGrv ? (
+                            <span className="inline-block max-w-full truncate rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-800">
+                              {manualGrv}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-300">—</span>
+                          )}
+                        </TableCell>
+
+                        <TableCell className="px-2.5 py-3 align-middle" title={grnSupplierLabel(grn)}>
+                          <p className="line-clamp-2 whitespace-normal break-words text-xs font-bold leading-snug text-slate-900">
+                            {grnSupplierLabel(grn)}
+                          </p>
+                        </TableCell>
+
+                        <TableCell className="px-2 py-3 align-middle">
+                          {wbNo ? (
+                            <span className="inline-block rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                              {wbNo}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </TableCell>
+
+                        <TableCell className="px-2 py-3 align-middle text-xs font-semibold text-slate-600 whitespace-nowrap">
+                          {format(new Date(grn.received_date), 'dd MMM yyyy')}
+                        </TableCell>
+
+                        <TableCell className="px-2 py-3 align-middle text-right font-mono">
+                          <span className="block text-xs font-extrabold text-slate-900">
+                            {kg.toLocaleString(undefined, { maximumFractionDigits: 0 })} <span className="font-normal text-slate-400">kg</span>
+                          </span>
+                          {kg >= 1000 && (
+                            <span className="block text-[10px] font-semibold text-slate-400">
+                              {(kg / 1000).toFixed(2)} MT
+                            </span>
+                          )}
+                        </TableCell>
+
+                        <TableCell className="px-2 py-3 align-middle">{getGrnWorkflowBadge(grn)}</TableCell>
+
+                        <TableCell className="px-2 py-3 align-middle overflow-hidden">{getSageBadge(grn.id)}</TableCell>
+
+                        <TableCell className="px-3 py-3 align-middle text-right">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleViewGRN(grn);
+                            }}
+                            className="h-8 w-8 rounded-lg border-slate-200 bg-white p-0 text-slate-600 transition group-hover:border-teal-600 group-hover:bg-teal-600 group-hover:text-white"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span className="sr-only">Inspect {grn.grn_number}</span>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -1605,8 +1769,8 @@ export default function GoodsReceivedPage() {
 
       {/* Create GRN Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="max-w-[1440px] w-[calc(100vw-24px)] h-[94vh] max-h-[94vh] p-0 sm:!max-w-[1440px] flex flex-col overflow-hidden rounded-lg border border-slate-200 shadow-2xl [&>button.absolute]:hidden">
-          <DialogHeader className="shrink-0 bg-none bg-[#09072c] text-white px-5 py-3.5 relative border-b-4 border-orange-500">
+        <DialogContent className="max-w-[1440px] w-[calc(100vw-24px)] h-[94vh] max-h-[94vh] p-0 sm:!max-w-[1440px] flex flex-col overflow-hidden rounded-2xl border border-slate-200 shadow-2xl [&>button.absolute]:hidden">
+          <DialogHeader className="shrink-0 bg-gradient-to-r from-[#061423] via-[#0b2339] to-[#083b46] text-white px-5 py-4 relative border-b-2 border-amber-400/80">
             <div className="flex items-center justify-between pr-10">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 bg-[#f97316]/15 border border-[#f97316]/35 rounded-lg flex items-center justify-center">
@@ -1678,61 +1842,21 @@ export default function GoodsReceivedPage() {
                     <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(300px,1.2fr)_200px_minmax(240px,1fr)]">
                       <div className="space-y-1.5">
                         <Label htmlFor="supplier" className="text-xs font-bold text-slate-700 uppercase tracking-wide">Supplier *</Label>
-                        <div
-                          ref={supplierPickerRef}
-                          className="relative"
-                          onMouseLeave={() => setSupplierPickerOpen(false)}
-                        >
-                          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                          <Input
-                            id="supplier"
-                            value={supplierSearch}
-                            onFocus={() => setSupplierPickerOpen(true)}
-                            onChange={(event) => {
-                              setSupplierSearch(event.target.value);
-                              setSupplierId('');
+                        <SearchableSelect
+                          value={supplierId}
+                          onChange={(nextId) => {
+                            setSupplierId(nextId);
+                            if (nextId !== 'other') {
                               setUnregisteredSupplierName('');
-                              setSupplierPickerOpen(true);
-                            }}
-                            placeholder="Search supplier name or code..."
-                            autoComplete="off"
-                            className="h-10 border-slate-300 bg-white pl-9 pr-9 font-medium focus:border-orange-500"
-                          />
-                          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                          {supplierPickerOpen && (
-                            <div className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-slate-200 bg-white p-1 shadow-lg">
-                              <button
-                                type="button"
-                                className="flex w-full items-center rounded px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50"
-                                onClick={() => {
-                                  setSupplierId('other');
-                                  setSupplierSearch('Other - supplier not in system');
-                                  setUnregisteredSupplierName('');
-                                  setSupplierPickerOpen(false);
-                                }}
-                              >
-                                Other - supplier not in system
-                              </button>
-                              {matchingSuppliers.length > 0 ? matchingSuppliers.map((supplier) => (
-                                <button
-                                  key={supplier.id}
-                                  type="button"
-                                  className="flex w-full items-center rounded px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-orange-50 hover:text-orange-800"
-                                  onClick={() => {
-                                    setSupplierId(supplier.id);
-                                    setSupplierSearch(supplierLabel(supplier));
-                                    setUnregisteredSupplierName('');
-                                    setSupplierPickerOpen(false);
-                                  }}
-                                >
-                                  {supplierLabel(supplier)}
-                                </button>
-                              )) : (
-                                <p className="px-3 py-3 text-sm text-slate-500">No active supplier matches this search.</p>
-                              )}
-                            </div>
-                          )}
-                        </div>
+                            }
+                          }}
+                          options={supplierOptions}
+                          title="Select Supplier"
+                          placeholder="Search supplier name or Sage code..."
+                          searchPlaceholder="Type supplier name or Sage code (e.g. GRAINCO, AAZ0001)..."
+                          emptyMessage="No active supplier matches this search."
+                          ariaLabel="Supplier"
+                        />
                         {supplierId === 'other' && (
                           <Input
                             value={unregisteredSupplierName}
@@ -1870,8 +1994,6 @@ export default function GoodsReceivedPage() {
                               const matchedMaterial = materials.find((m) => m.code === ticket.product_code || (m as any).sage_code === ticket.product_code);
                               if (ticket.supplier_id) {
                                 setSupplierId(ticket.supplier_id || 'other');
-                                const ticketSupplier = suppliers.find((supplier) => supplier.id === ticket.supplier_id);
-                                setSupplierSearch(ticketSupplier ? supplierLabel(ticketSupplier) : '');
                                 setUnregisteredSupplierName(ticket.supplier_id ? '' : (ticket.unregistered_supplier_name || ''));
                               }
                               if (ticket.ticket_no && !externalReference) {
