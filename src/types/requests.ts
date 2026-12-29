@@ -34,14 +34,14 @@ export const FUEL_VEHICLE_CATEGORIES: Record<
   company_small_car: {
     label: 'Company Small Car (Cash)',
     shortLabel: 'Small Car',
-    description: 'Company pool, sales & admin small cars — cash fuel disbursement (varies per car/trip)',
+    description: 'Company pool, sales & admin small cars — weekly, daily/trip, or monthly cash fuel',
     routingSummary: 'Routes to: Department Manager → Finance Cash Release',
     badge: 'bg-sky-100 text-sky-800 border-sky-200',
   },
   personal_car_benefit: {
-    label: 'Personal Car (Fuel Cash Benefit)',
+    label: 'Personal Car (Fuel Cash)',
     shortLabel: 'Personal Car',
-    description: 'Staff personal car monthly fuel cash allowance (individual entitlement per employee)',
+    description: 'Staff personal car fuel cash — weekly, daily/trip, or monthly (varies by department & person)',
     routingSummary: 'Routes to: HR Benefit Verification → Finance Cash Payout',
     badge: 'bg-teal-100 text-teal-800 border-teal-200',
   },

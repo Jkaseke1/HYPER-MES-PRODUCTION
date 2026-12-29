@@ -138,6 +138,8 @@ export default function RequestFormPage() {
   const [fuelVehicleCategory, setFuelVehicleCategory] = useState<FuelVehicleCategory>('company_truck');
   const [vehicleOrEquipment, setVehicleOrEquipment] = useState(COMPANY_TRUCK_OPTIONS[0]);
   const [customVehicleReg, setCustomVehicleReg] = useState('');
+  const [fuelPeriodType, setFuelPeriodType] = useState<'weekly' | 'daily' | 'monthly'>('weekly');
+  const [fuelPeriodDate, setFuelPeriodDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [benefitPeriod, setBenefitPeriod] = useState(format(new Date(), 'yyyy-MM'));
   const [fuelBenefitValidation, setFuelBenefitValidation] = useState<FuelBenefitValidationResult | null>(null);
   const [validatingFuelBenefit, setValidatingFuelBenefit] = useState(false);
@@ -246,6 +248,10 @@ export default function RequestFormPage() {
             setFuelVehicleCategory(cat);
             setVehicleOrEquipment(d.vehicle_or_equipment || COMPANY_TRUCK_OPTIONS[0]);
             setCustomVehicleReg(d.custom_vehicle_reg || '');
+            setFuelPeriodType(
+              d.fuel_period_type === 'daily' || d.fuel_period_type === 'monthly' ? d.fuel_period_type : 'weekly'
+            );
+            setFuelPeriodDate(d.fuel_period_date || format(new Date(), 'yyyy-MM-dd'));
             setBenefitPeriod(d.benefit_period || format(new Date(), 'yyyy-MM'));
             setDriverOrOperator(d.driver_or_operator || '');
             setFuelType(d.fuel_type || 'diesel');
@@ -461,45 +467,56 @@ export default function RequestFormPage() {
           ? customVehicleReg.trim() || 'Company Vehicle'
           : vehicleOrEquipment;
 
+      const resolvedPeriodLabel =
+        fuelPeriodType === 'weekly'
+          ? `Week of ${fuelPeriodDate}`
+          : fuelPeriodType === 'daily'
+          ? `Day/Trip · ${fuelPeriodDate}`
+          : benefitPeriod;
+
       if (fuelVehicleCategory === 'personal_car_benefit') {
         qtyVal = null;
         unitVal = null;
-        autoTitle = `Personal Car Fuel Cash — ${selectedEmp?.full_name || 'Staff'} (${benefitPeriod}) · ${currency} ${numericAmount.toLocaleString()}`;
+        autoTitle = `Personal Car Fuel Cash (${resolvedPeriodLabel}) — ${selectedEmp?.full_name || 'Staff'} · ${currency} ${numericAmount.toLocaleString()}`;
         details = {
           vehicle_category: fuelVehicleCategory,
           vehicle_category_label: FUEL_VEHICLE_CATEGORIES[fuelVehicleCategory].label,
           disbursement_mode: 'cash',
           cash_amount: numericAmount,
+          fuel_period_type: fuelPeriodType,
+          fuel_period_date: fuelPeriodType === 'monthly' ? null : fuelPeriodDate,
           vehicle_or_equipment: resolvedVehicle,
           custom_vehicle_reg: customVehicleReg.trim() || null,
-          benefit_period: benefitPeriod,
+          benefit_period: resolvedPeriodLabel,
           driver_or_operator: selectedEmp?.full_name || profile?.full_name || '',
           fuel_type: null,
           quantity_litres: null,
           odometer_reading: null,
           previous_odometer: null,
           expected_kml: null,
-          destination: fuelDestination || `Personal Car Fuel Cash Allowance (${benefitPeriod})`,
+          destination: fuelDestination || `Personal Car Fuel Cash (${resolvedPeriodLabel})`,
         };
       } else if (fuelVehicleCategory === 'company_small_car') {
         qtyVal = null;
         unitVal = null;
-        autoTitle = `Small Car Fuel Cash — ${resolvedVehicle} · ${currency} ${numericAmount.toLocaleString()}`;
+        autoTitle = `Small Car Fuel Cash (${resolvedPeriodLabel}) — ${resolvedVehicle} · ${currency} ${numericAmount.toLocaleString()}`;
         details = {
           vehicle_category: fuelVehicleCategory,
           vehicle_category_label: FUEL_VEHICLE_CATEGORIES[fuelVehicleCategory].label,
           disbursement_mode: 'cash',
           cash_amount: numericAmount,
+          fuel_period_type: fuelPeriodType,
+          fuel_period_date: fuelPeriodType === 'monthly' ? null : fuelPeriodDate,
           vehicle_or_equipment: resolvedVehicle,
           custom_vehicle_reg: customVehicleReg.trim() || null,
-          benefit_period: null,
+          benefit_period: resolvedPeriodLabel,
           driver_or_operator: driverOrOperator || profile?.full_name || '',
           fuel_type: null,
           quantity_litres: null,
           odometer_reading: odometerReading ? Number(odometerReading) : null,
           previous_odometer: previousOdometer ? Number(previousOdometer) : null,
           expected_kml: null,
-          destination: fuelDestination || 'Company Small Car Fuel Cash',
+          destination: fuelDestination || `Company Small Car Fuel Cash (${resolvedPeriodLabel})`,
         };
       } else {
         qtyVal = Number(fuelLitres || 0);
@@ -1172,25 +1189,80 @@ export default function RequestFormPage() {
                   </div>
                 </div>
 
-                {/* ── PERSONAL CAR (CASH FUEL BENEFIT — NO FUEL TYPE / NO LITRES / NO FIXED 150L CAP) ── */}
+                {/* ── PERSONAL CAR (CASH FUEL — WEEKLY / DAILY-TRIP / MONTHLY) ── */}
                 {fuelVehicleCategory === 'personal_car_benefit' && (
                   <div className="space-y-4 rounded-xl border border-teal-200 bg-teal-50/40 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold uppercase tracking-wide text-teal-900">
-                        Personal Car Cash Fuel Allowance
+                        Personal Car Cash Fuel Request
                       </span>
                       <span className="rounded-full bg-teal-100 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800">
-                        Cash Disbursement · Individual Entitlement
+                        Cash Disbursement · By Department &amp; Person
                       </span>
                     </div>
+
+                    {/* Period Cadence Selector: Weekly (default) | Daily / Trip | Monthly */}
                     <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">Employee (Fuel Benefit Holder) *</label>
+                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">Fuel Period / Cadence *</label>
+                        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-white p-1 ring-1 ring-slate-200">
+                          {([
+                            { key: 'weekly', label: 'Weekly' },
+                            { key: 'daily', label: 'Daily / Trip' },
+                            { key: 'monthly', label: 'Monthly' },
+                          ] as const).map((opt) => (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() => setFuelPeriodType(opt.key)}
+                              className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
+                                fuelPeriodType === opt.key
+                                  ? 'bg-[#0c1f2e] text-white shadow-xs'
+                                  : 'text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                          {fuelPeriodType === 'weekly'
+                            ? 'Week Starting Date *'
+                            : fuelPeriodType === 'daily'
+                            ? 'Trip / Fuel Date *'
+                            : 'Fuel Month *'}
+                        </label>
+                        {fuelPeriodType === 'monthly' ? (
+                          <input
+                            type="month"
+                            value={benefitPeriod}
+                            onChange={(e) => setBenefitPeriod(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          />
+                        ) : (
+                          <input
+                            type="date"
+                            value={fuelPeriodDate}
+                            onChange={(e) => setFuelPeriodDate(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Employee / Recipient *</label>
                         <select
                           value={employeeId}
                           onChange={(e) => {
-                            setEmployeeId(e.target.value);
+                            const nextId = e.target.value;
+                            setEmployeeId(nextId);
                             setCustomVehicleReg('');
+                            const picked = lookups?.profiles.find((p) => p.id === nextId);
+                            if (picked?.department) handleDepartmentChange(picked.department);
                           }}
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                         >
@@ -1202,13 +1274,21 @@ export default function RequestFormPage() {
                         </select>
                       </div>
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">Benefit Month *</label>
-                        <input
-                          type="month"
-                          value={benefitPeriod}
-                          onChange={(e) => setBenefitPeriod(e.target.value)}
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Department *</label>
+                        <select
+                          value={department}
+                          onChange={(e) => handleDepartmentChange(e.target.value)}
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                        />
+                        >
+                          {(lookups?.departments || []).map((d) => (
+                            <option key={d.id} value={d.name}>
+                              {d.name} ({d.cost_centre})
+                            </option>
+                          ))}
+                          {!(lookups?.departments || []).some((d) => d.name === department) && (
+                            <option value={department}>{department}</option>
+                          )}
+                        </select>
                       </div>
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700">Cash Amount Requested ({currency}) *</label>
@@ -1218,7 +1298,7 @@ export default function RequestFormPage() {
                           step="0.01"
                           value={amount}
                           onChange={(e) => setAmount(e.target.value)}
-                          placeholder="Enter individual fuel cash amount"
+                          placeholder="Enter fuel cash amount"
                           className="w-full rounded-lg border border-teal-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
                         />
                       </div>
@@ -1247,12 +1327,18 @@ export default function RequestFormPage() {
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">Benefit Pack / Note (Optional)</label>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Purpose / Trip / Delivery Note</label>
                         <input
                           type="text"
                           value={fuelDestination}
                           onChange={(e) => setFuelDestination(e.target.value)}
-                          placeholder={`Monthly personal fuel cash (${benefitPeriod})`}
+                          placeholder={
+                            fuelPeriodType === 'daily'
+                              ? 'e.g. Client delivery / field trip to Chinhoyi'
+                              : fuelPeriodType === 'weekly'
+                              ? `e.g. Weekly fuel allocation (week of ${fuelPeriodDate})`
+                              : `e.g. Monthly fuel allocation (${benefitPeriod})`
+                          }
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                         />
                       </div>
@@ -1260,7 +1346,7 @@ export default function RequestFormPage() {
                   </div>
                 )}
 
-                {/* ── COMPANY SMALL CAR (CASH FUEL — DISTINCT FROM PERSONAL CAR) ── */}
+                {/* ── COMPANY SMALL CAR (CASH FUEL — WEEKLY / DAILY-TRIP / MONTHLY) ── */}
                 {fuelVehicleCategory === 'company_small_car' && (
                   <div className="space-y-4 rounded-xl border border-sky-200 bg-sky-50/40 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1268,11 +1354,63 @@ export default function RequestFormPage() {
                         Company Small Car Fuel Cash Request
                       </span>
                       <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-semibold text-sky-800">
-                        Cash Disbursement · Company Pool / Sales Vehicle
+                        Cash Disbursement · Pool / Sales / Delivery
                       </span>
                     </div>
+
+                    {/* Period Cadence Selector: Weekly (default) | Daily / Trip | Monthly */}
                     <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                      <div className="sm:col-span-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">Fuel Period / Cadence *</label>
+                        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-white p-1 ring-1 ring-slate-200">
+                          {([
+                            { key: 'weekly', label: 'Weekly' },
+                            { key: 'daily', label: 'Daily / Trip' },
+                            { key: 'monthly', label: 'Monthly' },
+                          ] as const).map((opt) => (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() => setFuelPeriodType(opt.key)}
+                              className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
+                                fuelPeriodType === opt.key
+                                  ? 'bg-[#0c1f2e] text-white shadow-xs'
+                                  : 'text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                          {fuelPeriodType === 'weekly'
+                            ? 'Week Starting Date *'
+                            : fuelPeriodType === 'daily'
+                            ? 'Trip / Delivery Date *'
+                            : 'Fuel Month *'}
+                        </label>
+                        {fuelPeriodType === 'monthly' ? (
+                          <input
+                            type="month"
+                            value={benefitPeriod}
+                            onChange={(e) => setBenefitPeriod(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          />
+                        ) : (
+                          <input
+                            type="date"
+                            value={fuelPeriodDate}
+                            onChange={(e) => setFuelPeriodDate(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                      <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700">Company Small Car *</label>
                         <select
                           value={vehicleOrEquipment}
@@ -1285,6 +1423,23 @@ export default function RequestFormPage() {
                             </option>
                           ))}
                           <option value="CUSTOM">Other / Enter Registration Manually...</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Department *</label>
+                        <select
+                          value={department}
+                          onChange={(e) => handleDepartmentChange(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                        >
+                          {(lookups?.departments || []).map((d) => (
+                            <option key={d.id} value={d.name}>
+                              {d.name} ({d.cost_centre})
+                            </option>
+                          ))}
+                          {!(lookups?.departments || []).some((d) => d.name === department) && (
+                            <option value={department}>{department}</option>
+                          )}
                         </select>
                       </div>
                       {vehicleOrEquipment === 'CUSTOM' && (
@@ -1310,12 +1465,12 @@ export default function RequestFormPage() {
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">Trip / Business Purpose *</label>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">Trip / Delivery / Purpose *</label>
                         <input
                           type="text"
                           value={fuelDestination}
                           onChange={(e) => setFuelDestination(e.target.value)}
-                          placeholder="e.g. Client visits — Harare & Marondera"
+                          placeholder="e.g. Client visits / delivery — Harare & Marondera"
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                         />
                       </div>
