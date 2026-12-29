@@ -422,6 +422,7 @@ export default function RequestFormPage() {
   }
 
   const [showRoutingOptions, setShowRoutingOptions] = useState<boolean>(false);
+  const [showProcAccountingRefs, setShowProcAccountingRefs] = useState<boolean>(false);
   const isCashFuelCategory =
     fuelVehicleCategory === 'company_small_car' || fuelVehicleCategory === 'personal_car_benefit';
 
@@ -745,7 +746,7 @@ export default function RequestFormPage() {
         </section>
       )}
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+      <div className="request-form-surface grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Main Form Column */}
         <div className="space-y-5 xl:col-span-8">
           {/* Compact Collapsible Routing Bar (Replaces bloated Request Summary section) */}
@@ -880,11 +881,27 @@ export default function RequestFormPage() {
             )}
           </section>
 
-          {/* Type-Specific Section */}
-          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
-            <h2 className="mb-4 text-sm font-bold uppercase tracking-wide text-[#0c1f2e]">
-              1. {REQUEST_TYPE_META[requestType].label} Details
-            </h2>
+          {/* Type-Specific Section — Glossy Executive Form Card */}
+          <section className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_32px_-16px_rgba(15,23,42,0.12)]">
+            <div className="relative overflow-hidden bg-gradient-to-r from-[#071929] via-[#0c2940] to-[#0a3c47] px-5 py-3.5 text-white">
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+              <div className="relative flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-400/20 text-[11px] font-extrabold text-emerald-300 ring-1 ring-inset ring-emerald-400/35">
+                    1
+                  </span>
+                  <h2 className="text-sm font-bold tracking-tight text-white">
+                    {REQUEST_TYPE_META[requestType].label} Details
+                  </h2>
+                </div>
+                {requestType !== 'leave' && (
+                  <span className="rounded-full bg-white/10 px-3 py-1 font-mono text-xs font-bold text-emerald-300 ring-1 ring-inset ring-white/15 backdrop-blur-sm">
+                    {currency} {Number(amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="p-5">
 
             {/* ── LEAVE REQUEST ── */}
             {requestType === 'leave' && (
@@ -1851,55 +1868,53 @@ export default function RequestFormPage() {
 
             {/* ── PROCUREMENT REQUEST ── */}
             {requestType === 'procurement' && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Item or Service Specification *</label>
+              <div className="space-y-5">
+                {/* Item Specification & Value Grid */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+                  <div className="sm:col-span-12">
+                    <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Item or Service Specification *
+                    </label>
                     <input
                       type="text"
                       value={procItemSummary}
                       onChange={(e) => setProcItemSummary(e.target.value)}
-                      placeholder="Detailed specification of goods or services required"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      placeholder="e.g. 50kg Woven Polypropylene Feed Bags — 20,000 units"
+                      className="w-full px-3.5 py-2.5 text-sm font-medium text-slate-900"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Quantity *</label>
+                  <div className="sm:col-span-3">
+                    <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Quantity *
+                    </label>
                     <input
                       type="number"
                       min="1"
                       value={procQuantity}
                       onChange={(e) => setProcQuantity(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
+                      className="w-full px-3.5 py-2.5 font-mono text-sm font-bold text-slate-900"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Unit of Measure</label>
+                  <div className="sm:col-span-3">
+                    <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Unit of Measure
+                    </label>
                     <input
                       type="text"
                       value={procUnit}
                       onChange={(e) => setProcUnit(e.target.value)}
-                      placeholder="units / kg / bags / tonnes / service"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      placeholder="units / kg / bags"
+                      className="w-full px-3.5 py-2.5 text-sm text-slate-900"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Estimated / Selected Total ({currency}) *</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-semibold"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Currency</label>
+                  <div className="sm:col-span-3">
+                    <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Currency
+                    </label>
                     <select
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                      className="w-full px-3 py-2.5 text-sm font-semibold text-slate-900"
                     >
                       {(lookups?.currencies || [{ code: 'USD', name: 'US Dollar', symbol: '$' }]).map((c) => (
                         <option key={c.code} value={c.code}>
@@ -1908,62 +1923,59 @@ export default function RequestFormPage() {
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">GL Account</label>
+                  <div className="sm:col-span-3">
+                    <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-teal-700">
+                      Selected Total ({currency}) *
+                    </label>
                     <input
-                      type="text"
-                      value={glAccount}
-                      onChange={(e) => setGlAccount(e.target.value)}
-                      placeholder="e.g. 5500-PRC-100"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      className="w-full px-3.5 py-2.5 font-mono text-sm font-extrabold text-teal-900 !bg-teal-50/60 !border-teal-300"
                     />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Budget Status</label>
-                    <select
-                      value={budgetStatus}
-                      onChange={(e) => setBudgetStatus(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    >
-                      <option value="within_budget">Within Approved Budget</option>
-                      <option value="over_budget">Over Budget (Requires Finance/MD)</option>
-                      <option value="unbudgeted">Unbudgeted / Emergency</option>
-                      <option value="capex_approved">CAPEX Approved</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Linked Sage PO Reference</label>
-                    <select
-                      value={linkedPoId}
-                      onChange={(e) => setLinkedPoId(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    >
-                      <option value="">— Pending PO Creation —</option>
-                      {(lookups?.purchaseOrders || []).map((po) => (
-                        <option key={po.id} value={po.id}>
-                          {po.po_number} · {po.supplier_name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Goods Received Status</label>
-                    <select
-                      value={goodsReceivedStatus}
-                      onChange={(e) => setGoodsReceivedStatus(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    >
-                      <option value="not_received">Not Yet Received</option>
-                      <option value="partially_received">Partially Received</option>
-                      <option value="received">Fully Received (GRN Logged)</option>
-                    </select>
                   </div>
                 </div>
 
-                {/* Supplier Quote Comparison Matrix */}
-                <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-slate-800">Supplier Options & Quote Comparison</p>
+                {/* Budget Status Segmented Pills */}
+                <div>
+                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Budget Status
+                  </label>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {[
+                      { value: 'within_budget', label: 'Within Budget', activeCls: 'bg-emerald-600 text-white ring-emerald-600 shadow-sm' },
+                      { value: 'capex_approved', label: 'CAPEX Approved', activeCls: 'bg-sky-600 text-white ring-sky-600 shadow-sm' },
+                      { value: 'over_budget', label: 'Over Budget', activeCls: 'bg-amber-500 text-white ring-amber-500 shadow-sm' },
+                      { value: 'unbudgeted', label: 'Emergency', activeCls: 'bg-rose-600 text-white ring-rose-600 shadow-sm' },
+                    ].map((opt) => {
+                      const active = budgetStatus === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setBudgetStatus(opt.value)}
+                          className={`rounded-xl px-3 py-2 text-xs font-bold ring-1 ring-inset transition-all ${
+                            active
+                              ? opt.activeCls
+                              : 'bg-slate-50 text-slate-600 ring-slate-200 hover:bg-white hover:text-slate-900'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Modern Supplier Quote Comparison Matrix with Column Headers */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-50/60">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-4 py-3">
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">Supplier Quote Comparison</p>
+                      <p className="text-[11px] text-slate-500">Compare supplier bids — selecting Preferred updates the request total automatically</p>
+                    </div>
                     <button
                       type="button"
                       onClick={() =>
@@ -1972,100 +1984,201 @@ export default function RequestFormPage() {
                           { supplier_name: '', unit_price: 0, total_price: 0, lead_time_days: 7, notes: '', selected: false },
                         ])
                       }
-                      className="inline-flex items-center gap-1 rounded-md bg-[#0c1f2e] px-2.5 py-1 text-[11px] font-semibold text-white"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-950 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-slate-800"
                     >
-                      <Plus className="h-3 w-3" /> Add Quote
+                      <Plus className="h-3.5 w-3.5 text-emerald-400" /> Add Quote
                     </button>
                   </div>
-                  <div className="space-y-2">
-                    {quotes.map((q, idx) => (
-                      <div key={idx} className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-white p-2.5 sm:grid-cols-12">
-                        <div className="sm:col-span-4">
-                          <input
-                            type="text"
-                            placeholder="Supplier name"
-                            value={q.supplier_name}
-                            onChange={(e) =>
-                              setQuotes((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, supplier_name: e.target.value } : item))
-                              )
-                            }
-                            className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
-                          />
-                        </div>
-                        <div className="sm:col-span-2">
-                          <input
-                            type="number"
-                            placeholder="Unit $"
-                            value={q.unit_price || ''}
-                            onChange={(e) => {
-                              const up = Number(e.target.value || 0);
-                              const tot = up * Math.max(1, Number(procQuantity || 1));
-                              setQuotes((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, unit_price: up, total_price: tot } : item))
-                              );
-                              if (q.selected) setAmount(String(tot));
-                            }}
-                            className="w-full rounded border border-slate-300 px-2 py-1.5 font-mono text-xs"
-                          />
-                        </div>
-                        <div className="sm:col-span-2">
-                          <input
-                            type="number"
-                            placeholder="Total $"
-                            value={q.total_price || ''}
-                            onChange={(e) => {
-                              const tot = Number(e.target.value || 0);
-                              setQuotes((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, total_price: tot } : item))
-                              );
-                              if (q.selected) setAmount(String(tot));
-                            }}
-                            className="w-full rounded border border-slate-300 px-2 py-1.5 font-mono text-xs"
-                          />
-                        </div>
-                        <div className="sm:col-span-2">
-                          <input
-                            type="number"
-                            placeholder="Lead days"
-                            value={q.lead_time_days || ''}
-                            onChange={(e) =>
-                              setQuotes((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, lead_time_days: Number(e.target.value || 0) } : item
-                                )
-                              )
-                            }
-                            className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
-                          />
-                        </div>
-                        <div className="flex items-center justify-between gap-1 sm:col-span-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setQuotes((prev) => prev.map((item, i) => ({ ...item, selected: i === idx })));
-                              if (q.supplier_name) setSupplierName(q.supplier_name);
-                              if (q.total_price > 0) setAmount(String(q.total_price));
-                            }}
-                            className={`rounded px-2 py-1 text-[10px] font-bold ${
-                              q.selected ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-600'
+
+                  {/* Column Labels */}
+                  <div className="hidden grid-cols-12 gap-2.5 border-b border-slate-200/70 bg-slate-100/70 px-4 py-2 text-[10.5px] font-bold uppercase tracking-wider text-slate-500 sm:grid">
+                    <span className="col-span-4">Supplier Name</span>
+                    <span className="col-span-2">Unit Price ({currency})</span>
+                    <span className="col-span-2">Total ({currency})</span>
+                    <span className="col-span-2">Lead Time (Days)</span>
+                    <span className="col-span-2 text-right">Choice</span>
+                  </div>
+
+                  <div className="divide-y divide-slate-200/70 p-2.5 space-y-2">
+                    {(() => {
+                      const pricedTotals = quotes.map((x) => Number(x.total_price || 0)).filter((v) => v > 0);
+                      const lowestTotal = pricedTotals.length > 1 ? Math.min(...pricedTotals) : null;
+                      return quotes.map((q, idx) => {
+                        const isLowest = lowestTotal !== null && Number(q.total_price || 0) === lowestTotal;
+                        return (
+                          <div
+                            key={idx}
+                            className={`grid grid-cols-1 items-center gap-2.5 rounded-xl p-2.5 transition-all sm:grid-cols-12 ${
+                              q.selected
+                                ? 'bg-white ring-2 ring-teal-500/40 shadow-xs'
+                                : 'bg-white ring-1 ring-slate-200/80'
                             }`}
                           >
-                            {q.selected ? 'Preferred' : 'Select'}
-                          </button>
-                          {quotes.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => setQuotes((prev) => prev.filter((_, i) => i !== idx))}
-                              className="text-slate-400 hover:text-rose-600"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                            <div className="sm:col-span-4">
+                              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400 sm:hidden">Supplier</label>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  placeholder="Supplier name..."
+                                  value={q.supplier_name}
+                                  onChange={(e) =>
+                                    setQuotes((prev) =>
+                                      prev.map((item, i) => (i === idx ? { ...item, supplier_name: e.target.value } : item))
+                                    )
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs font-medium"
+                                />
+                                {isLowest && (
+                                  <span className="shrink-0 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                                    Lowest
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400 sm:hidden">Unit Price</label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                placeholder="0.00"
+                                value={q.unit_price || ''}
+                                onChange={(e) => {
+                                  const up = Number(e.target.value || 0);
+                                  const tot = up * Math.max(1, Number(procQuantity || 1));
+                                  setQuotes((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, unit_price: up, total_price: tot } : item))
+                                  );
+                                  if (q.selected) setAmount(String(tot));
+                                }}
+                                className="w-full px-2.5 py-1.5 font-mono text-xs font-semibold"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400 sm:hidden">Total</label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                placeholder="0.00"
+                                value={q.total_price || ''}
+                                onChange={(e) => {
+                                  const tot = Number(e.target.value || 0);
+                                  setQuotes((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, total_price: tot } : item))
+                                  );
+                                  if (q.selected) setAmount(String(tot));
+                                }}
+                                className="w-full px-2.5 py-1.5 font-mono text-xs font-bold text-slate-900"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400 sm:hidden">Lead Time (Days)</label>
+                              <div className="relative">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  placeholder="7"
+                                  value={q.lead_time_days || ''}
+                                  onChange={(e) =>
+                                    setQuotes((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx ? { ...item, lead_time_days: Number(e.target.value || 0) } : item
+                                      )
+                                    )
+                                  }
+                                  className="w-full px-2.5 py-1.5 pr-11 font-mono text-xs"
+                                />
+                                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-slate-400">
+                                  days
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-end gap-1.5 sm:col-span-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQuotes((prev) => prev.map((item, i) => ({ ...item, selected: i === idx })));
+                                  if (q.supplier_name) setSupplierName(q.supplier_name);
+                                  if (q.total_price > 0) setAmount(String(q.total_price));
+                                }}
+                                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-all ${
+                                  q.selected
+                                    ? 'bg-teal-600 text-white shadow-xs'
+                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                }`}
+                              >
+                                {q.selected ? '✓ Preferred' : 'Select'}
+                              </button>
+                              {quotes.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setQuotes((prev) => prev.filter((_, i) => i !== idx))}
+                                  className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                  title="Remove quote"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
                   </div>
+                </div>
+
+                {/* Collapsible Sage PO / GL / GRN Accounting References */}
+                <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/50">
+                  <button
+                    type="button"
+                    onClick={() => setShowProcAccountingRefs((p) => !p)}
+                    className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-semibold text-slate-600 hover:bg-slate-100/60"
+                  >
+                    <span>Optional Finance &amp; Sage References (GL Account, PO Link, GRN Status)</span>
+                    <span className="text-teal-700 font-bold">{showProcAccountingRefs ? 'Hide' : 'Expand'}</span>
+                  </button>
+                  {showProcAccountingRefs && (
+                    <div className="grid grid-cols-1 gap-3.5 border-t border-slate-200/70 bg-white p-4 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">GL Account</label>
+                        <input
+                          type="text"
+                          value={glAccount}
+                          onChange={(e) => setGlAccount(e.target.value)}
+                          placeholder="e.g. 5500-PRC-100"
+                          className="w-full px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Linked Sage PO</label>
+                        <select
+                          value={linkedPoId}
+                          onChange={(e) => setLinkedPoId(e.target.value)}
+                          className="w-full px-3 py-2 text-xs"
+                        >
+                          <option value="">— Pending PO Creation —</option>
+                          {(lookups?.purchaseOrders || []).map((po) => (
+                            <option key={po.id} value={po.id}>
+                              {po.po_number} · {po.supplier_name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Goods Received</label>
+                        <select
+                          value={goodsReceivedStatus}
+                          onChange={(e) => setGoodsReceivedStatus(e.target.value)}
+                          className="w-full px-3 py-2 text-xs"
+                        >
+                          <option value="not_received">Not Yet Received</option>
+                          <option value="partially_received">Partially Received</option>
+                          <option value="received">Fully Received (GRN Logged)</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -2150,31 +2263,41 @@ export default function RequestFormPage() {
                 </div>
               </div>
             )}
+            </div>
           </section>
 
           {/* Supporting Attachments Section */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#0c1f2e]">
-              2. Supporting Documents & Evidence
-            </h2>
+          <section className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)]">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-5 py-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-extrabold text-emerald-400">
+                  2
+                </span>
+                <h2 className="text-sm font-bold text-slate-900">Supporting Documents &amp; Evidence</h2>
+              </div>
+              <span className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${needsAttachmentNow ? 'bg-amber-100 text-amber-800' : 'bg-slate-200/70 text-slate-600'}`}>
+                {needsAttachmentNow ? 'Required' : 'Optional'}
+              </span>
+            </div>
+            <div className="p-5">
             {!requestId ? (
-              <div className="rounded-lg border border-dashed border-amber-300 bg-amber-50/70 p-4 text-xs text-amber-900">
+              <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/60 p-4 text-xs text-amber-900">
                 <p className="font-bold">
                   {needsAttachmentNow
                     ? 'Supporting document required before submission'
                     : 'Optional supporting documents'}
                 </p>
-                <p className="mt-1">
+                <p className="mt-1 text-amber-800/90">
                   Save this request as a draft first to unlock encrypted private file uploads ({activeTemplate?.required_document_labels?.join(', ') || 'PDF, JPG, PNG, Excel'}).
                 </p>
                 <button
                   type="button"
                   disabled={saving}
                   onClick={handleSaveDraft}
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#0c1f2e] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#173952] disabled:opacity-60"
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-slate-950 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
                 >
                   {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                  Save Draft & Enable Uploads
+                  Save Draft &amp; Enable Uploads
                 </button>
               </div>
             ) : (
@@ -2200,73 +2323,79 @@ export default function RequestFormPage() {
                 onChanged={() => refreshAttachments(requestId)}
               />
             )}
+            </div>
           </section>
         </div>
 
-        {/* Sticky Summary & Submit Sidebar */}
+        {/* Glossy Sticky Executive Governance Sidebar */}
         <aside className="space-y-4 xl:col-span-4">
-          <div className="sticky top-20 space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">Workflow Governance</p>
-              <h3 className="mt-1 text-base font-bold text-[#0c1f2e]">
+          <div className="sticky top-20 relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#061423] via-[#0b2339] to-[#083b46] p-5 text-white ring-1 ring-inset ring-white/15 shadow-[0_20px_50px_-20px_rgba(6,20,35,0.65)] space-y-4">
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white/[0.12] via-white/[0.03] to-transparent" />
+            <div className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-emerald-400/15 blur-2xl" />
+
+            <div className="relative">
+              <span className="inline-flex items-center rounded-full bg-emerald-400/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300 ring-1 ring-inset ring-emerald-400/30">
+                Workflow Governance
+              </span>
+              <h3 className="mt-2 text-lg font-extrabold tracking-tight text-white">
                 {REQUEST_TYPE_META[requestType].label}
               </h3>
-              <p className="mt-1 text-xs text-slate-500">{activeTemplate?.description}</p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-300/85">{activeTemplate?.description}</p>
             </div>
 
-            <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Department</span>
-                <span className="font-semibold text-slate-800">{department}</span>
+            <div className="relative space-y-2.5 rounded-xl bg-white/[0.07] p-4 text-xs ring-1 ring-inset ring-white/[0.12] backdrop-blur-md">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-300/80">Department</span>
+                <span className="font-semibold text-white">{department}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Cost Centre</span>
-                <span className="font-mono font-semibold text-slate-800">{costCentre || '—'}</span>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-300/80">Cost Centre</span>
+                <span className="font-mono font-semibold text-slate-100">{costCentre || '—'}</span>
               </div>
               {requestType !== 'leave' && (
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Estimated Value</span>
-                  <span className="font-mono font-bold text-[#0c1f2e]">
+                <div className="flex justify-between gap-2 border-t border-white/10 pt-2">
+                  <span className="text-slate-300/80">Estimated Value</span>
+                  <span className="font-mono text-sm font-extrabold text-emerald-300">
                     {currency} {Number(amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                   </span>
                 </div>
               )}
               {currency !== 'USD' && Number(amount || 0) > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-slate-500">USD Authority Basis</span>
-                  <span className="font-mono font-semibold text-slate-700">USD {usdEquivalent.toLocaleString()}</span>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-300/80">USD Authority Basis</span>
+                  <span className="font-mono font-semibold text-slate-200">USD {usdEquivalent.toLocaleString()}</span>
                 </div>
               )}
-              <div className="flex justify-between">
-                <span className="text-slate-500">Target SLA</span>
-                <span className="font-semibold text-slate-800">{activeTemplate?.default_sla_hours || 48} hours</span>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-300/80">Target SLA</span>
+                <span className="font-semibold text-white">{activeTemplate?.default_sla_hours || 48} hours</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Supporting Docs</span>
-                <span className={`font-bold ${needsAttachmentNow && attachments.length === 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-300/80">Supporting Docs</span>
+                <span className={`font-bold ${needsAttachmentNow && attachments.length === 0 ? 'text-amber-300' : 'text-emerald-300'}`}>
                   {attachments.length} attached {needsAttachmentNow && attachments.length === 0 ? '(Required)' : ''}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Sage Posting</span>
-                <span className="font-semibold text-slate-700">
-                  {activeTemplate?.sage_connected ? 'Manual Review Gate (No Auto-Post)' : 'Not Applicable'}
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-300/80">Sage Posting</span>
+                <span className="font-semibold text-slate-200 text-right">
+                  {activeTemplate?.sage_connected ? 'Manual Review Gate' : 'Not Applicable'}
                 </span>
               </div>
             </div>
 
             {needsAttachmentNow && attachments.length === 0 && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+              <div className="relative rounded-xl bg-amber-400/15 p-3 text-xs text-amber-200 ring-1 ring-inset ring-amber-400/30">
                 <strong>Document gate active:</strong> Save draft and upload at least one supporting document before submitting.
               </div>
             )}
 
-            <div className="space-y-2.5 pt-1">
+            <div className="relative space-y-2.5 pt-1">
               <button
                 type="button"
                 disabled={submitting || saving || (needsAttachmentNow && attachments.length === 0)}
                 onClick={handleSubmit}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-[0_8px_24px_-6px_rgba(52,211,153,0.6)] transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 {requestStatus === 'returned_for_changes' ? 'Resubmit for Approval' : 'Submit for Approval'}
@@ -2276,15 +2405,15 @@ export default function RequestFormPage() {
                 type="button"
                 disabled={saving || submitting}
                 onClick={handleSaveDraft}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-inset ring-white/15 backdrop-blur-sm transition-all hover:bg-white/20 disabled:opacity-50"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 Save as Draft
               </button>
             </div>
 
-            <p className="text-[11px] leading-relaxed text-slate-400">
-              Duplicate submission protection, role-based routing, self-approval prevention and immutable audit logging are enforced server-side in Supabase.
+            <p className="relative text-[11px] leading-relaxed text-slate-300/70">
+              Duplicate submission protection, role-based routing, self-approval prevention and immutable audit logging are enforced server-side.
             </p>
           </div>
         </aside>

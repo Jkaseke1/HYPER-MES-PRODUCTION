@@ -48,6 +48,31 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .request-form-surface input:not([type="checkbox"]):not([type="radio"]),
+  .request-form-surface select,
+  .request-form-surface textarea {
+    border-color: #d6e0ea;
+    border-radius: 0.75rem;
+    background-color: #f8fafc;
+    transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .request-form-surface input:not([type="checkbox"]):not([type="radio"]):hover,
+  .request-form-surface select:hover,
+  .request-form-surface textarea:hover {
+    background-color: #ffffff;
+    border-color: #b7c8d9;
+  }
+
+  .request-form-surface input:not([type="checkbox"]):not([type="radio"]):focus,
+  .request-form-surface select:focus,
+  .request-form-surface textarea:focus {
+    outline: none !important;
+    background-color: #ffffff;
+    border-color: #0d9488 !important;
+    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14) !important;
+  }
+
   input[type="date"]::-webkit-calendar-picker-indicator {
     @apply cursor-pointer opacity-50 hover:opacity-100;
   }
