@@ -285,7 +285,7 @@ export default function QuotationsPage() {
         return;
       }
       const parsed = JSON.parse(raw) as SavedInProgressQuotationDraft;
-      if (parsed && Array.isArray(parsed.draftLines)) {
+      if (parsed && Array.isArray(parsed.draftLines) && parsed.summary) {
         setInProgressDraft(parsed);
       } else {
         setInProgressDraft(null);
@@ -326,7 +326,19 @@ export default function QuotationsPage() {
     setNotes(inProgressDraft.notes || '');
     setBanking({ ...DEFAULT_BANKING_DETAILS, ...(inProgressDraft.banking || {}) });
     setDraftLines(
-      inProgressDraft.draftLines.length > 0 ? inProgressDraft.draftLines : [makeEmptyDraftLine()]
+      inProgressDraft.draftLines.length > 0
+        ? inProgressDraft.draftLines.map((l) => ({
+            rowKey: String(l?.rowKey || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
+            formulation_id: l?.formulation_id ?? null,
+            item_code: String(l?.item_code || ''),
+            description: String(l?.description || ''),
+            quantity_raw: String(l?.quantity_raw ?? ''),
+            unit: String(l?.unit || ''),
+            unit_price_raw: String(l?.unit_price_raw ?? ''),
+            discount_pct_raw: String(l?.discount_pct_raw ?? '0'),
+            vat_pct_raw: String(l?.vat_pct_raw ?? '0'),
+          }))
+        : [makeEmptyDraftLine()]
     );
     setShowForm(true);
   }, [inProgressDraft]);
@@ -667,7 +679,7 @@ export default function QuotationsPage() {
       const lineTotal = grossIncl - lineDisc;
       const lineExclAfterDisc = vatPct > 0 ? lineTotal / (1 + vatPct / 100) : lineTotal;
       const lineTax = lineTotal - lineExclAfterDisc;
-      if (qty > 0 && (l.item_code.trim() || l.description.trim())) {
+      if (qty > 0 && (String(l.item_code || '').trim() || String(l.description || '').trim())) {
         subtotal += lineExclAfterDisc + lineDisc;
         discountAmount += lineDisc;
         taxTotal += lineTax;
@@ -1008,24 +1020,26 @@ export default function QuotationsPage() {
   useEffect(() => {
     if (!showForm) return;
     const meaningfulLines = draftLines.filter(
-      (l) => l.item_code.trim() || l.description.trim() || Number(l.quantity_raw || 0) > 0
+      (l) => String(l.item_code || '').trim() || String(l.description || '').trim() || Number(l.quantity_raw || 0) > 0
     );
     const hasContent = Boolean(
-      customerName.trim() ||
+      String(customerName || '').trim() ||
       selectedCustomerId ||
-      customerPhone.trim() ||
-      orderRef.trim() ||
-      invoiceRef.trim() ||
-      notes.trim() ||
+      String(customerPhone || '').trim() ||
+      String(orderRef || '').trim() ||
+      String(invoiceRef || '').trim() ||
+      String(notes || '').trim() ||
       meaningfulLines.length > 0
     );
     if (!hasContent) return;
 
     const timer = window.setTimeout(() => {
+      const matchedCust = customers.find((c) => c.id === selectedCustomerId);
       const custLabel =
-        (customerMode === 'account'
-          ? customers.find((c) => c.id === selectedCustomerId)?.name || customerName
-          : customerName
+        String(
+          customerMode === 'account'
+            ? matchedCust?.trading_name || matchedCust?.legal_name || customerName || ''
+            : customerName || ''
         ).trim() || 'Untitled Customer';
 
       const snapshot: SavedInProgressQuotationDraft = {
@@ -1581,7 +1595,10 @@ export default function QuotationsPage() {
                   Quotation In Progress
                 </span>
                 <span className="text-[11px] font-medium text-slate-500">
-                  Auto-saved {format(new Date(inProgressDraft.savedAt), 'dd MMM, HH:mm')}
+                  Auto-saved {(() => {
+                    const d = new Date(inProgressDraft.savedAt);
+                    return Number.isFinite(d.getTime()) ? format(d, 'dd MMM, HH:mm') : 'recently';
+                  })()}
                 </span>
               </div>
               <p className="mt-1 truncate text-sm font-extrabold text-slate-900">
@@ -2473,7 +2490,7 @@ export default function QuotationsPage() {
                               type="text"
                               value={line.item_code}
                               onClick={() => {
-                                if (!line.item_code.trim()) {
+                                if (!String(line.item_code || '').trim()) {
                                   setCatalogQuery('');
                                   setCatalogCategory('All');
                                   setOpenCatalogRowKey(line.rowKey);
@@ -2544,7 +2561,7 @@ export default function QuotationsPage() {
 
                         {/* Price (Incl.) — locked to live Sage price for non-Finance users */}
                         {(() => {
-                          const codeKey = line.item_code.trim().toUpperCase();
+                          const codeKey = String(line.item_code || '').trim().toUpperCase();
                           const hasLockedSagePrice =
                             !isFinanceOrAdmin &&
                             Boolean(codeKey) &&
@@ -2800,9 +2817,11 @@ export default function QuotationsPage() {
                 customerMode === 'account' &&
                 Boolean(selectedCustomer && (selectedCustomer.on_hold || (draftLim !== null && draftLim > 0 && draftBal + computedDraft.grandTotal > draftLim)));
               const draftHasUnpricedOrCustom = draftLines.some((l) => {
-                if (!l.item_code.trim() && !l.item_description.trim()) return false;
-                const locked = getLockedSagePriceForCode(l.item_code);
-                return locked === null;
+                const code = String(l.item_code || '').trim().toUpperCase();
+                const desc = String(l.description || '').trim();
+                if (!code && !desc) return false;
+                const liveSage = activeSagePriceMap.get(code);
+                return !(liveSage && liveSage.incl > 0);
               });
               const willRequireFinanceApproval =
                 !isFinanceOrAdmin && (computedDraft.maxDiscPct > 0 || draftCreditBlocked || draftHasUnpricedOrCustom);
