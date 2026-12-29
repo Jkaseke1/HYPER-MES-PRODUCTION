@@ -1148,7 +1148,7 @@ export default function QuotationsPage() {
         }
         toast.success(
           needsApproval
-            ? `Quotation ${savedRow.quote_number} saved — sent to Finance for approval`
+            ? `Quotation ${savedRow.quote_number} sent to Finance for approval. PDF & WhatsApp will unlock once Finance approves.`
             : `Quotation ${savedRow.quote_number} created!`
         );
       }
@@ -1156,7 +1156,7 @@ export default function QuotationsPage() {
       setShowForm(false);
       await loadData(true);
 
-      if (openPrintAfter && savedRow) {
+      if (openPrintAfter && savedRow && !needsApproval) {
         setPrintQuote({
           id: savedRow.id,
           quote_number: savedRow.quote_number,
@@ -1234,7 +1234,19 @@ export default function QuotationsPage() {
     }
   };
 
+  const openPrintPreview = (q: QuotationRecord) => {
+    if (q.status === 'pending_credit_approval' && !isFinanceOrAdmin) {
+      toast.error(`Quotation ${q.quote_number} is awaiting Finance approval before it can be completed or printed.`);
+      return;
+    }
+    setPrintQuote(q);
+  };
+
   const handleShareWhatsApp = (q: QuotationRecord) => {
+    if (q.status === 'pending_credit_approval' && !isFinanceOrAdmin) {
+      toast.error(`Quotation ${q.quote_number} must be approved by Finance before sharing with the customer.`);
+      return;
+    }
     void shareQuotationPdfOnWhatsApp(q);
   };
 
@@ -1515,7 +1527,7 @@ export default function QuotationsPage() {
                         <td className="px-3 py-3 align-middle whitespace-nowrap">
                           <button
                             type="button"
-                            onClick={() => setPrintQuote(q)}
+                            onClick={() => openPrintPreview(q)}
                             className="font-mono text-[12.5px] font-extrabold tracking-tight text-[#0a1829] transition hover:text-teal-700 hover:underline"
                           >
                             {q.quote_number}
@@ -1575,7 +1587,7 @@ export default function QuotationsPage() {
                         <td className="px-2.5 py-3 align-middle max-w-[140px]">
                           <button
                             type="button"
-                            onClick={() => setPrintQuote(q)}
+                            onClick={() => openPrintPreview(q)}
                             className="text-left group/items"
                           >
                             <span className="font-bold text-slate-700 group-hover/items:text-teal-700 whitespace-nowrap">
@@ -1666,24 +1678,35 @@ export default function QuotationsPage() {
                               </button>
                             )}
 
-                            <button
-                              type="button"
-                              onClick={() => setPrintQuote(q)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#0a1829] px-2 py-1 text-[10.5px] font-bold text-white transition hover:bg-[#162d47]"
-                              title="Preview & Print Official Hyperfeeds Quotation"
-                            >
-                              <Printer className="h-3 w-3 text-amber-400" /> PDF
-                            </button>
-
-                            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 overflow-hidden">
+                            {q.status === 'pending_credit_approval' && !isFinanceOrAdmin ? (
+                              <span
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[10.5px] font-bold text-amber-800"
+                                title="Awaiting Finance approval before PDF & WhatsApp release"
+                              >
+                                <Lock className="h-3 w-3" /> Pending Finance
+                              </span>
+                            ) : (
                               <button
                                 type="button"
-                                onClick={() => handleShareWhatsApp(q)}
-                                className="p-1.5 text-emerald-600 transition hover:bg-emerald-50"
-                                title="Send PDF on WhatsApp"
+                                onClick={() => openPrintPreview(q)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#0a1829] px-2 py-1 text-[10.5px] font-bold text-white transition hover:bg-[#162d47]"
+                                title="Preview & Print Official Hyperfeeds Quotation"
                               >
-                                <MessageSquare className="h-3.5 w-3.5" />
+                                <Printer className="h-3 w-3 text-amber-400" /> PDF
                               </button>
+                            )}
+
+                            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 overflow-hidden">
+                              {!(q.status === 'pending_credit_approval' && !isFinanceOrAdmin) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleShareWhatsApp(q)}
+                                  className="p-1.5 text-emerald-600 transition hover:bg-emerald-50"
+                                  title="Send PDF on WhatsApp"
+                                >
+                                  <MessageSquare className="h-3.5 w-3.5" />
+                                </button>
+                              )}
 
                               {canEdit && (
                                 <button
@@ -1751,7 +1774,7 @@ export default function QuotationsPage() {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setPrintQuote(q)}
+                        onClick={() => openPrintPreview(q)}
                         className="font-mono text-sm font-extrabold text-[#0a1829] hover:text-teal-700"
                       >
                         {q.quote_number}
@@ -1777,20 +1800,37 @@ export default function QuotationsPage() {
                     {safeDateDisplay(q.quote_date || q.created_at)} · {q.rep_name}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setPrintQuote(q)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#0a1829] px-2.5 py-1.5 text-[11px] font-bold text-white"
-                    >
-                      <Eye className="h-3.5 w-3.5 text-amber-400" /> View / PDF
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleShareWhatsApp(q)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700"
-                    >
-                      <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
-                    </button>
+                    {q.status === 'pending_credit_approval' && !isFinanceOrAdmin ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-800">
+                        <Lock className="h-3.5 w-3.5" /> Awaiting Finance
+                      </span>
+                    ) : (
+                      <>
+                        {q.status === 'pending_credit_approval' && isFinanceOrAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => void handleFinanceApprove(q)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-bold text-white"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openPrintPreview(q)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#0a1829] px-2.5 py-1.5 text-[11px] font-bold text-white"
+                        >
+                          <Eye className="h-3.5 w-3.5 text-amber-400" /> View / PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleShareWhatsApp(q)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
+                        </button>
+                      </>
+                    )}
                     {canEditMobile && (
                       <button
                         type="button"
@@ -2499,30 +2539,65 @@ export default function QuotationsPage() {
             </form>
 
             {/* Sticky Footer */}
-            <div className="shrink-0 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3">
-              <p className="hidden sm:block text-xs text-slate-500">
-                Saves to live Quotations register and opens the official Hyperfeeds print/PDF sheet.
-              </p>
-              <div className="flex items-center gap-2 ml-auto">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => setShowForm(false)}
-                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  form="merchandiser-quotation-form"
-                  disabled={saving}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#f39200] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#d98100] disabled:opacity-60"
-                >
-                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
-                  {saving ? 'Saving...' : editingId ? 'Update & Preview Quote' : 'Save & Preview Quote'}
-                </button>
-              </div>
-            </div>
+            {(() => {
+              const draftBal = Number(selectedCustomer?.account_balance || 0);
+              const draftLim = selectedCustomer?.credit_limit != null ? Number(selectedCustomer.credit_limit) : null;
+              const draftCreditBlocked =
+                customerMode === 'account' &&
+                Boolean(selectedCustomer && (selectedCustomer.on_hold || (draftLim !== null && draftLim > 0 && draftBal + computedDraft.grandTotal > draftLim)));
+              const draftHasUnpricedOrCustom = draftLines.some((l) => {
+                if (!l.item_code.trim() && !l.item_description.trim()) return false;
+                const locked = getLockedSagePriceForCode(l.item_code);
+                return locked === null;
+              });
+              const willRequireFinanceApproval =
+                !isFinanceOrAdmin && (computedDraft.maxDiscPct > 0 || draftCreditBlocked || draftHasUnpricedOrCustom);
+
+              return (
+                <div className="shrink-0 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3">
+                  <p className={`hidden sm:block text-xs ${willRequireFinanceApproval ? 'font-semibold text-amber-800' : 'text-slate-500'}`}>
+                    {willRequireFinanceApproval
+                      ? 'Discount / Finance review required — sends to Finance first; PDF & WhatsApp unlock after Finance approves.'
+                      : 'Saves to live Quotations register and opens the official Hyperfeeds print/PDF sheet.'}
+                  </p>
+                  <div className="flex items-center gap-2 ml-auto">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setShowForm(false)}
+                      className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      form="merchandiser-quotation-form"
+                      disabled={saving}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold text-white shadow-sm disabled:opacity-60 ${
+                        willRequireFinanceApproval
+                          ? 'bg-sky-700 hover:bg-sky-800'
+                          : 'bg-[#f39200] hover:bg-[#d98100]'
+                      }`}
+                    >
+                      {saving ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : willRequireFinanceApproval ? (
+                        <Lock className="h-3.5 w-3.5" />
+                      ) : (
+                        <Printer className="h-3.5 w-3.5" />
+                      )}
+                      {saving
+                        ? 'Submitting...'
+                        : willRequireFinanceApproval
+                          ? 'Send to Finance for Approval'
+                          : editingId
+                            ? 'Update & Preview Quote'
+                            : 'Save & Preview Quote'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
