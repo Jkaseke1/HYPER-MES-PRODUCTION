@@ -81,6 +81,7 @@ interface DraftLine {
   quantity_raw: string;
   unit: string;
   unit_price_raw: string;
+  discount_amount_raw: string;
   discount_pct_raw: string;
   vat_pct_raw: string;
 }
@@ -177,6 +178,7 @@ function makeEmptyDraftLine(): DraftLine {
     quantity_raw: '',
     unit: '',
     unit_price_raw: '',
+    discount_amount_raw: '',
     discount_pct_raw: '0',
     vat_pct_raw: '0',
   };
@@ -335,6 +337,7 @@ export default function QuotationsPage() {
             quantity_raw: String(l?.quantity_raw ?? ''),
             unit: String(l?.unit || ''),
             unit_price_raw: String(l?.unit_price_raw ?? ''),
+            discount_amount_raw: String(l?.discount_amount_raw ?? ''),
             discount_pct_raw: String(l?.discount_pct_raw ?? '0'),
             vat_pct_raw: String(l?.vat_pct_raw ?? '0'),
           }))
@@ -672,11 +675,24 @@ export default function QuotationsPage() {
     const evaluated = draftLines.map((l) => {
       const qty = Math.max(0, Number(l.quantity_raw || 0));
       const price = Math.max(0, Number(l.unit_price_raw || 0));
-      const discPct = Math.max(0, Math.min(100, Number(l.discount_pct_raw || 0)));
+      const rawDiscAmt = Number(l.discount_amount_raw || 0);
+      const hasDiscAmt =
+        String(l.discount_amount_raw || '').trim() !== '' &&
+        Number.isFinite(rawDiscAmt) &&
+        rawDiscAmt > 0;
+      let discPerUnit = 0;
+      let discPct = 0;
+      if (hasDiscAmt && price > 0) {
+        discPerUnit = Math.max(0, Math.min(price, rawDiscAmt));
+        discPct = Math.round((discPerUnit / price) * 10000) / 100;
+      } else {
+        discPct = Math.max(0, Math.min(100, Number(l.discount_pct_raw || 0)));
+        discPerUnit = price > 0 ? price * (discPct / 100) : 0;
+      }
       const vatPct = Math.max(0, Math.min(100, Number(l.vat_pct_raw || 0)));
       const grossIncl = qty * price;
-      const lineDisc = grossIncl * (discPct / 100);
-      const lineTotal = grossIncl - lineDisc;
+      const lineDisc = hasDiscAmt ? qty * discPerUnit : grossIncl * (discPct / 100);
+      const lineTotal = Math.max(0, grossIncl - lineDisc);
       const lineExclAfterDisc = vatPct > 0 ? lineTotal / (1 + vatPct / 100) : lineTotal;
       const lineTax = lineTotal - lineExclAfterDisc;
       if (qty > 0 && (String(l.item_code || '').trim() || String(l.description || '').trim())) {
@@ -685,7 +701,7 @@ export default function QuotationsPage() {
         taxTotal += lineTax;
         if (discPct > maxDiscPct) maxDiscPct = discPct;
       }
-      return { ...l, qty, price, discPct, vatPct, lineTotal };
+      return { ...l, qty, price, discPerUnit, discPct, lineDisc, vatPct, lineTotal };
     });
 
     const grandTotal = Math.max(0, subtotal + taxTotal - discountAmount);
@@ -759,17 +775,26 @@ export default function QuotationsPage() {
     setBanking({ ...DEFAULT_BANKING_DETAILS, ...(q.banking_details || {}) });
     setDraftLines(
       (q.lines || []).length > 0
-        ? q.lines.map((l) => ({
-            rowKey: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            formulation_id: l.formulation_id || null,
-            item_code: l.item_code || '',
-            description: l.description || '',
-            quantity_raw: String(l.quantity ?? ''),
-            unit: l.unit || '',
-            unit_price_raw: String(l.unit_price ?? ''),
-            discount_pct_raw: String(l.discount_pct ?? 0),
-            vat_pct_raw: String(l.vat_pct ?? 0),
-          }))
+        ? q.lines.map((l) => {
+            const uPrice = Number(l.unit_price || 0);
+            const dPct = Number(l.discount_pct || 0);
+            const derivedDiscAmt =
+              uPrice > 0 && dPct > 0
+                ? String(Math.round(uPrice * (dPct / 100) * 100) / 100)
+                : '';
+            return {
+              rowKey: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              formulation_id: l.formulation_id || null,
+              item_code: l.item_code || '',
+              description: l.description || '',
+              quantity_raw: String(l.quantity ?? ''),
+              unit: l.unit || '',
+              unit_price_raw: String(l.unit_price ?? ''),
+              discount_amount_raw: derivedDiscAmt,
+              discount_pct_raw: String(l.discount_pct ?? 0),
+              vat_pct_raw: String(l.vat_pct ?? 0),
+            };
+          })
         : [makeEmptyDraftLine()]
     );
     setShowForm(true);
@@ -870,24 +895,37 @@ export default function QuotationsPage() {
       nextMap.set(p.item_code, { incl, excl, vatPct });
     }
     const rate = usdToZwgRate > 0 ? usdToZwgRate : 35;
+    const fxFactor = nextCur === prevCur ? 1 : nextCur === 'ZWG' ? rate : 1 / rate;
     setDraftLines((prev) =>
       prev.map((row) => {
-        const hit = nextMap.get(row.item_code.trim().toUpperCase());
+        const hit = nextMap.get(String(row.item_code || '').trim().toUpperCase());
+        const oldDiscAmt = parseFloat(row.discount_amount_raw);
+        const scaledDiscAmt =
+          Number.isFinite(oldDiscAmt) && oldDiscAmt > 0
+            ? Math.round(oldDiscAmt * fxFactor * 100) / 100
+            : 0;
         if (hit) {
+          const nextDiscPct =
+            scaledDiscAmt > 0 && hit.incl > 0
+              ? Math.min(100, Math.round((scaledDiscAmt / hit.incl) * 10000) / 100)
+              : Number(row.discount_pct_raw || 0);
           return {
             ...row,
             unit_price_raw: String(hit.incl),
             vat_pct_raw: String(hit.vatPct),
+            discount_amount_raw: scaledDiscAmt > 0 ? String(scaledDiscAmt) : row.discount_amount_raw,
+            discount_pct_raw: String(nextDiscPct),
           };
         }
         // Convert custom/non-Sage items smoothly when crossing between USD and ZWG
         if (nextCur !== prevCur) {
           const currentPrice = parseFloat(row.unit_price_raw);
           if (Number.isFinite(currentPrice) && currentPrice > 0) {
-            const factor = nextCur === 'ZWG' ? rate : 1 / rate;
+            const nextPrice = Math.round(currentPrice * fxFactor * 100) / 100;
             return {
               ...row,
-              unit_price_raw: String(Math.round(currentPrice * factor * 100) / 100),
+              unit_price_raw: String(nextPrice),
+              discount_amount_raw: scaledDiscAmt > 0 ? String(scaledDiscAmt) : row.discount_amount_raw,
             };
           }
         }
@@ -1166,14 +1204,26 @@ export default function QuotationsPage() {
       }
 
       const grossIncl = l.qty * effectivePrice;
-      const lineDisc = grossIncl * (l.discPct / 100);
-      const lineTotal = grossIncl - lineDisc;
+      const rawDiscAmt = Number(l.discount_amount_raw || 0);
+      const hasDiscAmt =
+        String(l.discount_amount_raw || '').trim() !== '' &&
+        Number.isFinite(rawDiscAmt) &&
+        rawDiscAmt > 0;
+      const effectiveDiscPerUnit = hasDiscAmt
+        ? Math.max(0, Math.min(effectivePrice, rawDiscAmt))
+        : effectivePrice * (l.discPct / 100);
+      const effectiveDiscPct =
+        hasDiscAmt && effectivePrice > 0
+          ? Math.round((effectiveDiscPerUnit / effectivePrice) * 10000) / 100
+          : l.discPct;
+      const lineDisc = hasDiscAmt ? l.qty * effectiveDiscPerUnit : grossIncl * (effectiveDiscPct / 100);
+      const lineTotal = Math.max(0, grossIncl - lineDisc);
       const lineExclAfterDisc = effectiveVatPct > 0 ? lineTotal / (1 + effectiveVatPct / 100) : lineTotal;
       const lineTax = lineTotal - lineExclAfterDisc;
       finalSubtotal += lineExclAfterDisc + lineDisc;
       finalDiscountAmount += lineDisc;
       finalTaxTotal += lineTax;
-      if (l.discPct > finalMaxDiscPct) finalMaxDiscPct = l.discPct;
+      if (effectiveDiscPct > finalMaxDiscPct) finalMaxDiscPct = effectiveDiscPct;
 
       const normalizedDescription = ensurePackSizeInDescription(
         l.description.trim() || normalizedCode,
@@ -1187,7 +1237,7 @@ export default function QuotationsPage() {
         quantity: Math.round(l.qty * 100) / 100,
         unit: l.unit.trim(),
         unit_price: Math.round(effectivePrice * 100) / 100,
-        discount_pct: l.discPct,
+        discount_pct: effectiveDiscPct,
         vat_pct: effectiveVatPct,
         line_total: Math.round(lineTotal * 100) / 100,
       });
@@ -1768,256 +1818,253 @@ export default function QuotationsPage() {
         </div>
       ) : (
         <>
-          {/* Desktop Executive Table — compact columns so every line fits without horizontal scrolling */}
+          {/* Desktop Executive Table — 6 compact fixed columns so every row fits 100% with zero horizontal scroll */}
           <div className="hidden lg:block overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/90 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-                    <th className="px-3 py-3">Quote #</th>
-                    <th className="px-2.5 py-3">Reference No.</th>
-                    <th className="px-2.5 py-3">Customer &amp; Account</th>
-                    <th className="px-2.5 py-3">Items</th>
-                    <th className="px-2.5 py-3 text-right">Total</th>
-                    <th className="px-2.5 py-3">Prepared By</th>
-                    <th className="px-2.5 py-3">Status</th>
-                    <th className="px-3 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {filteredQuotes.map((q) => {
-                    const canEdit = isFinanceOrAdmin || q.rep_id === user?.id;
-                    const repInitials = (q.rep_name || 'M')
-                      .split(/\s+/)
-                      .map((p) => p[0])
-                      .join('')
-                      .slice(0, 2)
-                      .toUpperCase();
-                    return (
-                      <tr key={q.id} className="group transition-colors hover:bg-slate-50/80">
-                        <td className="px-3 py-3 align-middle whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => openPrintPreview(q)}
-                            className="font-mono text-[12.5px] font-extrabold tracking-tight text-[#0a1829] transition hover:text-teal-700 hover:underline"
-                          >
-                            {q.quote_number}
-                          </button>
-                          <p className="mt-0.5 text-[10.5px] font-medium text-slate-400">
-                            {safeDateDisplay(q.quote_date || q.created_at)}
-                            {q.revision > 1 && (
-                              <span className="ml-1 rounded bg-slate-100 px-1 py-0.2 text-[9.5px] font-bold text-slate-500">
-                                R{q.revision}
+            <table className="w-full table-fixed text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/90 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                  <th className="w-[16%] px-3 py-2.5">Quote # &amp; Ref</th>
+                  <th className="w-[22%] px-2.5 py-2.5">Customer</th>
+                  <th className="w-[13%] px-2 py-2.5">Items</th>
+                  <th className="w-[14%] px-2 py-2.5 text-right">Total</th>
+                  <th className="w-[14%] px-2.5 py-2.5">Status &amp; Rep</th>
+                  <th className="w-[21%] px-3 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {filteredQuotes.map((q) => {
+                  const canEdit = isFinanceOrAdmin || q.rep_id === user?.id;
+                  const repInitials = (q.rep_name || 'M')
+                    .split(/\s+/)
+                    .map((p) => p[0])
+                    .join('')
+                    .slice(0, 2)
+                    .toUpperCase();
+                  return (
+                    <tr key={q.id} className="group transition-colors hover:bg-slate-50/80">
+                      <td className="px-3 py-2.5 align-middle">
+                        <button
+                          type="button"
+                          onClick={() => openPrintPreview(q)}
+                          className="block max-w-full truncate font-mono text-[12px] font-extrabold tracking-tight text-[#0a1829] transition hover:text-teal-700 hover:underline"
+                          title={q.quote_number}
+                        >
+                          {q.quote_number}
+                        </button>
+                        <p className="mt-0.5 text-[10px] font-medium text-slate-400">
+                          {safeDateDisplay(q.quote_date || q.created_at)}
+                          {q.revision > 1 && (
+                            <span className="ml-1 rounded bg-slate-100 px-1 text-[9px] font-bold text-slate-500">
+                              R{q.revision}
+                            </span>
+                          )}
+                        </p>
+                        {(q.invoice_ref || q.order_reference) && (
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                            {q.invoice_ref && (
+                              <span
+                                title={`Ref: ${q.invoice_ref}`}
+                                className="inline-block max-w-full truncate rounded border border-teal-200 bg-teal-50 px-1 py-0.2 font-mono text-[9.5px] font-bold text-teal-800"
+                              >
+                                {q.invoice_ref}
                               </span>
                             )}
-                          </p>
-                        </td>
-
-                        <td className="px-2.5 py-3 align-middle max-w-[125px]">
-                          {q.invoice_ref ? (
-                            <span
-                              title={q.invoice_ref}
-                              className="inline-block max-w-full truncate rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-teal-800"
-                            >
-                              {q.invoice_ref}
-                            </span>
-                          ) : (
-                            <span className="font-mono text-[11px] text-slate-400">—</span>
-                          )}
-                          {q.order_reference && (
-                            <p
-                              title={`Order: ${q.order_reference}`}
-                              className="mt-0.5 truncate font-mono text-[10px] text-slate-500"
-                            >
-                              Ord: {q.order_reference}
-                            </p>
-                          )}
-                        </td>
-
-                        <td className="px-2.5 py-3 align-middle max-w-[185px]">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span
-                              title={q.customer_name}
-                              className="font-bold text-slate-900 truncate"
-                            >
-                              {q.customer_name}
-                            </span>
-                            <span className="shrink-0 rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[9.5px] font-bold text-slate-600">
-                              {q.account_code || 'GRA0001'}
-                            </span>
-                          </div>
-                          {q.customer_phone ? (
-                            <p className="mt-0.5 inline-flex items-center gap-1 font-mono text-[10.5px] text-slate-500">
-                              <Phone className="h-2.5 w-2.5 text-slate-400" /> {q.customer_phone}
-                            </p>
-                          ) : (
-                            <p className="mt-0.5 text-[10.5px] text-slate-400">No phone</p>
-                          )}
-                        </td>
-
-                        <td className="px-2.5 py-3 align-middle max-w-[140px]">
-                          <button
-                            type="button"
-                            onClick={() => openPrintPreview(q)}
-                            className="text-left group/items"
-                          >
-                            <span className="font-bold text-slate-700 group-hover/items:text-teal-700 whitespace-nowrap">
-                              {q.lines.length} {q.lines.length === 1 ? 'item' : 'items'}
-                            </span>
-                            {q.lines.length > 0 && (
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                                {q.lines.slice(0, 2).map((l, idx) => (
-                                  <span
-                                    key={`${q.id}-sku-${idx}`}
-                                    className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[9.5px] font-semibold text-slate-600"
-                                  >
-                                    {l.item_code}
-                                  </span>
-                                ))}
-                                {q.lines.length > 2 && (
-                                  <span className="text-[9.5px] font-bold text-slate-400">
-                                    +{q.lines.length - 2}
-                                  </span>
-                                )}
-                              </div>
+                            {q.order_reference && (
+                              <span
+                                title={`Order: ${q.order_reference}`}
+                                className="inline-block max-w-full truncate font-mono text-[9.5px] text-slate-500"
+                              >
+                                Ord: {q.order_reference}
+                              </span>
                             )}
-                          </button>
-                        </td>
-
-                        <td className="px-2.5 py-3 align-middle text-right whitespace-nowrap">
-                          <span className="font-mono text-[13px] font-black tabular-nums text-slate-900">
-                            {fmtCurrency(q.total_amount, q.currency || 'USD')}
-                          </span>
-                          {q.discount_pct > 0 && (
-                            <span className="block font-mono text-[9.5px] font-semibold text-amber-600">
-                              -{q.discount_pct}% disc
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="px-2.5 py-3 align-middle max-w-[130px]">
-                          <div className="inline-flex items-center gap-1.5 max-w-full" title={q.rep_name || 'Merchandiser'}>
-                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[9.5px] font-extrabold text-slate-600">
-                              {repInitials}
-                            </span>
-                            <span className="truncate font-semibold text-slate-700 text-[11.5px]">
-                              {q.rep_name || 'Merchandiser'}
-                            </span>
                           </div>
-                        </td>
+                        )}
+                      </td>
 
-                        <td className="px-2.5 py-3 align-middle whitespace-nowrap">
+                      <td className="px-2.5 py-2.5 align-middle">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span
+                            title={q.customer_name}
+                            className="font-bold text-slate-900 truncate text-[12px]"
+                          >
+                            {q.customer_name}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 min-w-0">
+                          <span className="shrink-0 rounded border border-slate-200 bg-slate-50 px-1 py-0.2 font-mono text-[9px] font-bold text-slate-600">
+                            {q.account_code || 'GRA0001'}
+                          </span>
+                          {q.customer_phone ? (
+                            <span className="inline-flex items-center gap-0.5 truncate font-mono text-[10px] text-slate-500">
+                              <Phone className="h-2.5 w-2.5 shrink-0 text-slate-400" /> {q.customer_phone}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 truncate">No phone</span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="px-2 py-2.5 align-middle">
+                        <button
+                          type="button"
+                          onClick={() => openPrintPreview(q)}
+                          className="text-left group/items max-w-full"
+                        >
+                          <span className="font-bold text-slate-700 group-hover/items:text-teal-700 text-[11.5px]">
+                            {q.lines.length} {q.lines.length === 1 ? 'item' : 'items'}
+                          </span>
+                          {q.lines.length > 0 && (
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                              {q.lines.slice(0, 2).map((l, idx) => (
+                                <span
+                                  key={`${q.id}-sku-${idx}`}
+                                  className="rounded bg-slate-100 px-1 py-0.2 font-mono text-[9px] font-semibold text-slate-600"
+                                >
+                                  {l.item_code}
+                                </span>
+                              ))}
+                              {q.lines.length > 2 && (
+                                <span className="text-[9px] font-bold text-slate-400">
+                                  +{q.lines.length - 2}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </button>
+                      </td>
+
+                      <td className="px-2 py-2.5 align-middle text-right">
+                        <span className="block font-mono text-[12px] font-black tabular-nums text-slate-900">
+                          {fmtCurrency(q.total_amount, q.currency || 'USD')}
+                        </span>
+                        {q.discount_pct > 0 && (
+                          <span className="block font-mono text-[9.5px] font-semibold text-amber-600">
+                            -{q.discount_pct}% disc
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-2.5 py-2.5 align-middle">
+                        <div>
                           {q.status === 'pending_credit_approval' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                               Review
                             </span>
                           ) : q.status === 'converted' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10.5px] font-bold text-indigo-700">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
                               <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
                               Dispatched
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
                               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                               Approved
                             </span>
                           )}
-                        </td>
+                        </div>
+                        <div className="mt-1 inline-flex items-center gap-1 max-w-full" title={q.rep_name || 'Merchandiser'}>
+                          <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[8.5px] font-extrabold text-slate-600">
+                            {repInitials}
+                          </span>
+                          <span className="truncate font-medium text-slate-500 text-[10.5px]">
+                            {q.rep_name || 'Merchandiser'}
+                          </span>
+                        </div>
+                      </td>
 
-                        <td className="px-3 py-3 align-middle text-right whitespace-nowrap">
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            {q.status === 'pending_credit_approval' && isFinanceOrAdmin && (
+                      <td className="px-3 py-2.5 align-middle text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-1">
+                          {q.status === 'pending_credit_approval' && isFinanceOrAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => void handleFinanceApprove(q)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2 py-1 text-[10px] font-bold text-white transition hover:bg-sky-700"
+                            >
+                              <CheckCircle2 className="h-3 w-3" /> Approve
+                            </button>
+                          )}
+
+                          {q.status === 'approved' && (
+                            <button
+                              type="button"
+                              disabled={convertingQuoteId === q.id}
+                              onClick={() => setDispatchTarget(q)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 text-[10px] font-bold text-teal-800 transition hover:bg-teal-600 hover:text-white hover:border-teal-600 disabled:opacity-60"
+                              title="Convert Approved Quotation to Dispatch Order"
+                            >
+                              <Truck className="h-3 w-3" /> {convertingQuoteId === q.id ? '...' : 'Dispatch'}
+                            </button>
+                          )}
+
+                          {q.status === 'pending_credit_approval' && !isFinanceOrAdmin ? (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-1.5 py-1 text-[10px] font-bold text-amber-800"
+                              title="Awaiting Finance approval before PDF & WhatsApp release"
+                            >
+                              <Lock className="h-2.5 w-2.5" /> Finance
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openPrintPreview(q)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#0a1829] px-2 py-1 text-[10px] font-bold text-white transition hover:bg-[#162d47]"
+                              title="Preview & Print Official Hyperfeeds Quotation"
+                            >
+                              <Printer className="h-3 w-3 text-amber-400" /> PDF
+                            </button>
+                          )}
+
+                          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 overflow-hidden">
+                            {!(q.status === 'pending_credit_approval' && !isFinanceOrAdmin) && (
                               <button
                                 type="button"
-                                onClick={() => void handleFinanceApprove(q)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2 py-1 text-[10.5px] font-bold text-white transition hover:bg-sky-700"
+                                onClick={() => handleShareWhatsApp(q)}
+                                className="p-1 text-emerald-600 transition hover:bg-emerald-50"
+                                title="Send PDF on WhatsApp"
                               >
-                                <CheckCircle2 className="h-3 w-3" /> Approve
+                                <MessageSquare className="h-3.5 w-3.5" />
                               </button>
                             )}
 
-                            {q.status === 'approved' && (
+                            {canEdit && (
                               <button
                                 type="button"
-                                disabled={convertingQuoteId === q.id}
-                                onClick={() => setDispatchTarget(q)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 text-[10.5px] font-bold text-teal-800 transition hover:bg-teal-600 hover:text-white hover:border-teal-600 disabled:opacity-60"
-                                title="Convert Approved Quotation to Dispatch Order"
+                                onClick={() => openEditOrDuplicate(q, false)}
+                                className="p-1 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                                title="Edit quotation"
                               >
-                                <Truck className="h-3 w-3" /> {convertingQuoteId === q.id ? '...' : 'Dispatch'}
+                                <Pencil className="h-3.5 w-3.5" />
                               </button>
                             )}
 
-                            {q.status === 'pending_credit_approval' && !isFinanceOrAdmin ? (
-                              <span
-                                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[10.5px] font-bold text-amber-800"
-                                title="Awaiting Finance approval before PDF & WhatsApp release"
-                              >
-                                <Lock className="h-3 w-3" /> Pending Finance
-                              </span>
-                            ) : (
+                            <button
+                              type="button"
+                              onClick={() => openEditOrDuplicate(q, true)}
+                              className="p-1 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                              title="Duplicate quotation"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+
+                            {canDeleteQuotation(q) && (
                               <button
                                 type="button"
-                                onClick={() => openPrintPreview(q)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#0a1829] px-2 py-1 text-[10.5px] font-bold text-white transition hover:bg-[#162d47]"
-                                title="Preview & Print Official Hyperfeeds Quotation"
+                                onClick={() => setDeleteTarget(q)}
+                                className="p-1 text-rose-500 transition hover:bg-rose-50 hover:text-rose-700"
+                                title="Delete quotation"
                               >
-                                <Printer className="h-3 w-3 text-amber-400" /> PDF
+                                <Trash2 className="h-3.5 w-3.5" />
                               </button>
                             )}
-
-                            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 overflow-hidden">
-                              {!(q.status === 'pending_credit_approval' && !isFinanceOrAdmin) && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleShareWhatsApp(q)}
-                                  className="p-1.5 text-emerald-600 transition hover:bg-emerald-50"
-                                  title="Send PDF on WhatsApp"
-                                >
-                                  <MessageSquare className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-
-                              {canEdit && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditOrDuplicate(q, false)}
-                                  className="p-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                                  title="Edit quotation"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => openEditOrDuplicate(q, true)}
-                                className="p-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                                title="Duplicate quotation"
-                              >
-                                <Copy className="h-3.5 w-3.5" />
-                              </button>
-
-                              {canDeleteQuotation(q) && (
-                                <button
-                                  type="button"
-                                  onClick={() => setDeleteTarget(q)}
-                                  className="p-1.5 text-rose-500 transition hover:bg-rose-50 hover:text-rose-700"
-                                  title="Delete quotation"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
                           </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
 
             {/* Table Summary Footer */}
             <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/70 px-5 py-2.5 text-[11px] font-semibold text-slate-500">
@@ -2522,7 +2569,7 @@ export default function QuotationsPage() {
                         </div>
 
                         {/* Item Description */}
-                        <div className="col-span-12 sm:col-span-4">
+                        <div className="col-span-12 sm:col-span-3">
                           <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
                             Item Description *
                           </label>
@@ -2610,23 +2657,43 @@ export default function QuotationsPage() {
                           );
                         })()}
 
-                        {/* Disc % */}
-                        <div className="col-span-3 sm:col-span-1">
-                          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                            Disc %
+                        {/* Discount Figure (per unit) — system auto-calculates Disc % */}
+                        <div className="col-span-7 sm:col-span-2">
+                          <label className="mb-1 flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            <span>Disc ({currency}/unit)</span>
+                            {line.discPct > 0 && (
+                              <span className="rounded bg-amber-100 px-1 py-0.2 font-mono text-[9.5px] font-extrabold text-amber-800">
+                                {line.discPct.toFixed(2)}%
+                              </span>
+                            )}
                           </label>
                           <input
                             type="number"
                             min="0"
-                            max="100"
                             step="any"
-                            value={line.discount_pct_raw}
-                            onChange={(e) =>
+                            value={line.discount_amount_raw}
+                            onChange={(e) => {
+                              const rawVal = e.target.value;
+                              const amt = Math.max(0, Number(rawVal || 0));
+                              const unitPrice = Math.max(0, Number(line.unit_price_raw || 0));
+                              const autoPct =
+                                unitPrice > 0 && amt > 0
+                                  ? Math.min(100, Math.round((amt / unitPrice) * 10000) / 100)
+                                  : 0;
                               setDraftLines((prev) =>
-                                prev.map((r) => (r.rowKey === line.rowKey ? { ...r, discount_pct_raw: e.target.value } : r))
-                              )
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-1.5 py-1.5 text-right font-mono text-xs text-slate-700"
+                                prev.map((r) =>
+                                  r.rowKey === line.rowKey
+                                    ? {
+                                        ...r,
+                                        discount_amount_raw: rawVal,
+                                        discount_pct_raw: String(autoPct),
+                                      }
+                                    : r
+                                )
+                              );
+                            }}
+                            placeholder="0.00"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right font-mono text-xs font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
                           />
                         </div>
 
@@ -2647,7 +2714,13 @@ export default function QuotationsPage() {
                         </div>
 
                         {line.qty > 0 && line.price > 0 && (
-                          <div className="col-span-12 flex items-center justify-end gap-3 text-[11px] font-mono text-slate-600 pt-0.5">
+                          <div className="col-span-12 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] font-mono text-slate-600 pt-0.5">
+                            {line.discPerUnit > 0 && (
+                              <span className="text-amber-700 font-semibold">
+                                Net: {fmtCurrency(Math.max(0, line.price - line.discPerUnit), currency)}/unit · Auto Disc:{' '}
+                                <strong>{line.discPct.toFixed(2)}%</strong> (-{fmtCurrency(line.lineDisc, currency)})
+                              </span>
+                            )}
                             <span>
                               Line Total:{' '}
                               <strong className="text-teal-800">{fmtCurrency(line.lineTotal, currency)}</strong>
