@@ -18,6 +18,7 @@ const pageTitles: Record<string, string> = {
   '/quality-inspection': 'Quality Inspection',
   '/material-transfer': 'Material Transfer',
   '/rm-prices': 'Raw Material Prices',
+  '/production-costs': 'Production Costs & Product Costing',
   '/production-orders': 'Production Orders',
   '/production-notices': 'Formulas',
   '/incoming-materials': 'Incoming Materials (RM → PD)',

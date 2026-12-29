@@ -28,6 +28,7 @@ const DispatchPlanningPage = lazy(() => import('./pages/DispatchPlanningPage'));
 const DailyProductionReportPage = lazy(() => import('./pages/DailyProductionReportPage'));
 const MaterialTransferPage = lazy(() => import('./pages/MaterialTransferPage'));
 const RMCostRegisterPage = lazy(() => import('./pages/RMCostRegisterPage'));
+const ProductCostingPage = lazy(() => import('./pages/ProductCostingPage'));
 const MonthlyRMReconciliationPage = lazy(() => import('./pages/MonthlyRMReconciliationPage'));
 const GrossMarginReportPage = lazy(() => import('./pages/GrossMarginReportPage'));
 const MacropackManufacturingPage = lazy(() => import('./pages/MacropackManufacturingPage'));
@@ -161,6 +162,7 @@ export default function App() {
               <Route path="quality-inspection" element={<QualityInspectionPage />} />
               <Route path="material-transfer" element={<MaterialTransferPage />} />
               <Route path="rm-prices" element={<RMCostRegisterPage />} />
+              <Route path="production-costs" element={<ProductCostingPage />} />
               <Route path="production-orders" element={<ProductionOrdersPage />} />
               <Route path="production-notices" element={<ProductionNoticesPage />} />
               <Route path="production-control" element={<ProductionControlCentrePage />} />

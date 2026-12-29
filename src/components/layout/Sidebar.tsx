@@ -41,6 +41,7 @@ import {
   Inbox,
   PlusCircle,
   CheckSquare,
+  Calculator,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { canAccessPath, canAccessProductionNotices } from '../../lib/roleAccess';
@@ -101,6 +102,7 @@ const navGroups: NavGroup[] = [
       { to: '/production-warehouse', icon: Boxes, label: 'Production Warehouse (PD)' },
       { to: '/finished-goods', icon: Boxes, label: 'Finished Goods' },
       // Reporting
+      { to: '/production-costs', icon: Calculator, label: 'Production Costs & Margins' },
       { to: '/production-efficiency', icon: Gauge, label: 'Efficiency Dashboard' },
     ],
   },
@@ -142,6 +144,7 @@ const navGroups: NavGroup[] = [
     icon: BarChart3Icon,
     items: [
       // Financial
+      { to: '/production-costs', icon: Calculator, label: 'Product Costing & Margins' },
       { to: '/reports/gross-margin', icon: TrendingUp, label: 'Gross Margin' },
       { to: '/reports/labour', icon: DollarSign, label: 'Labour Cost' },
       // Operational
