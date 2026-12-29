@@ -205,12 +205,20 @@ export default function RequestsReportsPage() {
     toast.success('Exported CSV report.');
   }
 
+  const totalReportUsd = requests.reduce((sum, r) => sum + Number(r.amount_usd || 0), 0);
+
   return (
     <RequestsNavShell
       title="Reports, Sage Exceptions & Audit Trail"
       subtitle="Live operational metrics backed by PlantControl Supabase views (Power BI compatible), Sage exception triage, and immutable audit history."
       onRefresh={loadReports}
       refreshing={loading}
+      summaryMetrics={[
+        { label: 'Total Requests', value: requests.length, sublabel: 'In reporting window', tone: 'emerald' },
+        { label: 'Total Value (USD)', value: `USD ${totalReportUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, sublabel: 'Across all departments', tone: 'sky' },
+        { label: 'Sage Exceptions', value: sageExceptions.length, sublabel: sageExceptions.length > 0 ? 'Requires Finance review' : 'Zero Sage errors', tone: sageExceptions.length > 0 ? 'rose' : 'emerald' },
+        { label: 'Audit Events', value: auditLogs.length, sublabel: 'Immutable governance log', tone: 'violet' },
+      ]}
       actions={
         <div className="flex items-center gap-2">
           <button

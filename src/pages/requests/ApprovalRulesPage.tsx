@@ -181,12 +181,23 @@ export default function ApprovalRulesPage() {
 
   const visibleRules = filterType === 'all' ? rules : rules.filter((r) => r.request_type === filterType);
 
+  const activeRulesCount = rules.filter((r) => r.is_active).length;
+  const multiStepCount = rules.filter((r) => Array.isArray(r.steps) && r.steps.length >= 2).length;
+  const fuelRulesCount = rules.filter((r) => r.request_type === 'fuel').length;
+  const strictSeparationCount = rules.filter((r) => !r.allow_self_approval).length;
+
   return (
     <RequestsNavShell
       title="Approval Rules Engine"
       subtitle="Configurable multi-step routing matrix matching Department, Amount, Cost Centre, Request Type, Employee Role, Plant Area, and Supplier."
       onRefresh={loadData}
       refreshing={loading}
+      summaryMetrics={[
+        { label: 'Active Rules', value: `${activeRulesCount} / ${rules.length}`, sublabel: 'Routing policies live', tone: 'emerald' },
+        { label: 'Multi-Step Chains', value: multiStepCount, sublabel: '2+ approval gates', tone: 'sky' },
+        { label: 'Fuel Category Rules', value: fuelRulesCount, sublabel: 'Fleet, plant & benefit', tone: 'amber' },
+        { label: 'Self-Approval Blocked', value: strictSeparationCount, sublabel: 'Segregation of duties', tone: 'violet' },
+      ]}
       actions={
         isAdmin ? (
           <button

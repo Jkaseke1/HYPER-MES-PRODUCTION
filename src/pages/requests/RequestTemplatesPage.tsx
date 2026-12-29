@@ -57,12 +57,25 @@ export default function RequestTemplatesPage() {
     }
   }
 
+  const activeTemplatesCount = templates.filter((t) => (drafts[t.id]?.is_active ?? t.is_active)).length;
+  const attachmentGatedCount = templates.filter((t) => (drafts[t.id]?.requires_attachment ?? t.requires_attachment)).length;
+  const sageConnectedCount = templates.filter((t) => (drafts[t.id]?.sage_connected ?? t.sage_connected)).length;
+  const avgSlaHours = templates.length
+    ? Math.round(templates.reduce((s, t) => s + Number(drafts[t.id]?.default_sla_hours ?? t.default_sla_hours ?? 24), 0) / templates.length)
+    : 0;
+
   return (
     <RequestsNavShell
       title="Request Templates"
       subtitle="Configure SLA windows, mandatory supporting document gates, and Sage connectivity across all six Hyperfeeds operational request types."
       onRefresh={loadData}
       refreshing={loading}
+      summaryMetrics={[
+        { label: 'Active Templates', value: `${activeTemplatesCount} / ${templates.length}`, sublabel: 'Live request types', tone: 'emerald' },
+        { label: 'Document Gated', value: attachmentGatedCount, sublabel: 'Require attachment proof', tone: 'amber' },
+        { label: 'Sage Connected', value: sageConnectedCount, sublabel: 'Finance review enabled', tone: 'sky' },
+        { label: 'Avg SLA Window', value: `${avgSlaHours} hrs`, sublabel: 'Target approval turnaround', tone: 'violet' },
+      ]}
     >
       {loading ? (
         <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-white py-20 text-slate-400">

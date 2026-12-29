@@ -162,191 +162,75 @@ export default function RequestsDashboardPage() {
   return (
     <RequestsNavShell
       title="Requests & Approvals"
-      subtitle="Manage payments, leave, maintenance, fuel, and procurement approvals in one place."
+      subtitle="Unified operational approvals, workflow routing, audit trail and Sage payment tracking."
       onRefresh={loadData}
       refreshing={loading}
+      summaryMetrics={[
+        {
+          label: 'Awaiting My Approval',
+          value: metrics.awaitingMyApproval.length,
+          sublabel: metrics.awaitingMyApproval.length > 0 ? 'Click to review queue' : 'All caught up',
+          tone: metrics.awaitingMyApproval.length > 0 ? 'amber' : 'emerald',
+          to: '/requests/approvals',
+        },
+        {
+          label: 'Pending Payments',
+          value: `USD ${metrics.pendingPaymentsUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+          sublabel: `${metrics.pendingPayments.length} open · ${metrics.approvedThisMonth.length} approved this month`,
+          tone: 'sky',
+          to: '/requests/departments?type=payment',
+        },
+        {
+          label: 'Pending Fuel',
+          value: `${metrics.pendingFuelLitres.toLocaleString()} L`,
+          sublabel: `${metrics.pendingFuel.length} requisition${metrics.pendingFuel.length === 1 ? '' : 's'} · ${metrics.openMaintenance.length} maint. open`,
+          tone: 'violet',
+          to: '/requests/departments?type=fuel',
+        },
+        {
+          label: 'Overdue SLA',
+          value: metrics.overdue.length,
+          sublabel: `${metrics.mySubmitted.length} submitted · ${unreadNotifications.length} unread alert${unreadNotifications.length === 1 ? '' : 's'}`,
+          tone: metrics.overdue.length > 0 ? 'rose' : 'emerald',
+          to: '/requests/departments?status=overdue',
+        },
+      ]}
     >
-      {/* Top Asymmetric Bento Row: Editorial KPIs (Left 8) + Signature Dark Quick-Launch Card (Right 4) */}
-      <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left 8 Cols: Crisp Elevated Operational Overview Bento */}
-        <div className="flex flex-col justify-between overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] lg:col-span-8">
-          <div className="grid grid-cols-2 divide-y divide-slate-100 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-            <button
-              type="button"
-              onClick={() => navigate('/requests/approvals')}
-              className="group p-5 text-left transition-colors hover:bg-slate-50/70"
-            >
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-                <span className="h-2 w-2 rounded-full bg-amber-500" />
-                <span>Awaiting You</span>
-              </div>
-              <p className="mt-3 text-3xl font-bold tracking-tight text-slate-950 tabular-nums">
-                {metrics.awaitingMyApproval.length}
-              </p>
-              <p className="mt-1.5 text-[11.5px] font-semibold text-amber-600 group-hover:text-amber-700">
-                Review queue →
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('/requests/my-requests')}
-              className="group p-5 text-left transition-colors hover:bg-slate-50/70"
-            >
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-                <span className="h-2 w-2 rounded-full bg-teal-500" />
-                <span>Submitted</span>
-              </div>
-              <p className="mt-3 text-3xl font-bold tracking-tight text-slate-950 tabular-nums">
-                {metrics.mySubmitted.length}
-              </p>
-              <p className="mt-1.5 text-[11.5px] text-slate-400">
-                {metrics.mySubmitted.filter((r) => r.status === 'draft').length} draft ·{' '}
-                {metrics.mySubmitted.filter((r) => r.status === 'returned_for_changes').length} returned
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('/requests/departments?status=overdue')}
-              className="group p-5 text-left transition-colors hover:bg-slate-50/70"
-            >
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-                <span className={`h-2 w-2 rounded-full ${metrics.overdue.length > 0 ? 'bg-rose-500 animate-pulse' : 'bg-slate-300'}`} />
-                <span>Overdue SLA</span>
-              </div>
-              <p
-                className={`mt-3 text-3xl font-bold tracking-tight tabular-nums ${
-                  metrics.overdue.length > 0 ? 'text-rose-600' : 'text-slate-950'
-                }`}
-              >
-                {metrics.overdue.length}
-              </p>
-              <p className="mt-1.5 text-[11.5px] text-slate-400">
-                {unreadNotifications.length} unread alert{unreadNotifications.length === 1 ? '' : 's'}
-              </p>
-            </button>
-
-            <div className="p-5">
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span>{format(new Date(), 'MMM yyyy')}</span>
-              </div>
-              <div className="mt-3 flex items-baseline gap-3 tabular-nums">
-                <span className="text-3xl font-bold tracking-tight text-emerald-600">
-                  {metrics.approvedThisMonth.length}
-                </span>
-                <span className="text-xs font-medium text-slate-400">
-                  ok · <strong className="text-rose-500">{metrics.rejectedThisMonth.length}</strong> rej
-                </span>
-              </div>
-              <p className="mt-1.5 text-[11.5px] text-slate-400">{requests.length} total records</p>
-            </div>
+      {/* Sleek 6-Tile Quick Start Strip (Summary Metrics Live Inside Glossy Header Above) */}
+      <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)]">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-950">Start a New Request</h2>
+            <p className="text-xs text-slate-500">Pick a template — routing rules, authority limits, and SLA timers apply automatically.</p>
           </div>
-
-          {/* Sleek Live Exposure Footer Strip */}
-          <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 bg-slate-50/60 p-4 sm:grid-cols-3">
-            <button
-              type="button"
-              onClick={() => navigate('/requests/departments?type=payment')}
-              className="group flex items-center justify-between rounded-xl bg-white px-3.5 py-2.5 text-left ring-1 ring-slate-200/80 transition-all hover:ring-teal-400 hover:shadow-xs"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-600">
-                  <CreditCard className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-medium text-slate-500">Pending Payments</p>
-                  <p className="truncate font-mono text-sm font-bold text-slate-900">
-                    ${metrics.pendingPaymentsUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </p>
-                </div>
-              </div>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600 group-hover:bg-teal-50 group-hover:text-teal-700">
-                {metrics.pendingPayments.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('/requests/departments?type=fuel')}
-              className="group flex items-center justify-between rounded-xl bg-white px-3.5 py-2.5 text-left ring-1 ring-slate-200/80 transition-all hover:ring-orange-400 hover:shadow-xs"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-600">
-                  <Fuel className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-medium text-slate-500">Pending Fuel</p>
-                  <p className="truncate font-mono text-sm font-bold text-slate-900">
-                    {metrics.pendingFuelLitres.toLocaleString()} L
-                  </p>
-                </div>
-              </div>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600 group-hover:bg-orange-50 group-hover:text-orange-700">
-                {metrics.pendingFuel.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('/requests/departments?type=maintenance')}
-              className="group flex items-center justify-between rounded-xl bg-white px-3.5 py-2.5 text-left ring-1 ring-slate-200/80 transition-all hover:ring-amber-400 hover:shadow-xs"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                  <Wrench className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-medium text-slate-500">Maintenance</p>
-                  <p className="truncate text-sm font-bold text-slate-900">
-                    {metrics.openMaintenance.length} open
-                    {metrics.criticalMaintenance.length > 0 && (
-                      <span className="ml-1 text-xs font-semibold text-rose-600">
-                        ({metrics.criticalMaintenance.length} crit)
-                      </span>
-                    )}
-                  </p>
-                </div>
-              </div>
-              <ArrowRight className="h-3.5 w-3.5 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-amber-600" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/requests/templates')}
+            className="text-xs font-semibold text-teal-700 hover:text-teal-900"
+          >
+            Templates →
+          </button>
         </div>
-
-        {/* Right 4 Cols: Signature Obsidian Quick-Create Command Card */}
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0b1220] via-[#101c2e] to-[#0c2a36] p-4 sm:p-5 text-white shadow-[0_8px_30px_-10px_rgba(11,18,32,0.45)] lg:col-span-4">
-          <div className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-emerald-400/15 blur-2xl" />
-          <div className="relative flex items-center justify-between mb-3.5">
-            <div>
-              <h2 className="text-sm font-bold tracking-tight text-white">Start a Request</h2>
-              <p className="text-[11.5px] text-slate-400">Auto-routed with SLA &amp; rules</p>
-            </div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          {TYPE_CARDS.map(({ type, icon: Icon, shortLabel, hint }) => (
             <button
+              key={type}
               type="button"
-              onClick={() => navigate('/requests/templates')}
-              className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300"
+              onClick={() => navigate(`/requests/new?type=${type}`)}
+              className="group flex flex-col justify-between rounded-xl bg-gradient-to-b from-slate-50/90 to-white p-3.5 text-left ring-1 ring-slate-200/80 transition-all hover:-translate-y-0.5 hover:ring-teal-400 hover:shadow-md"
             >
-              Templates
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0a2338] to-[#0d4f58] text-emerald-300 shadow-sm group-hover:from-emerald-500 group-hover:to-teal-600 group-hover:text-white transition-all">
+                  <Icon className="h-4 w-4" />
+                </span>
+                <ArrowRight className="h-3.5 w-3.5 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-teal-600" />
+              </div>
+              <div className="mt-3">
+                <p className="text-xs font-bold text-slate-900 group-hover:text-teal-700">{shortLabel}</p>
+                <p className="mt-0.5 truncate text-[11px] text-slate-500">{hint}</p>
+              </div>
             </button>
-          </div>
-          <div className="relative grid grid-cols-2 gap-2">
-            {TYPE_CARDS.map(({ type, icon: Icon, shortLabel }) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => navigate(`/requests/new?type=${type}`)}
-                className="group flex items-center gap-2.5 rounded-xl bg-white/[0.06] px-3 py-2.5 text-left ring-1 ring-inset ring-white/[0.08] transition-all hover:bg-white/[0.12] hover:ring-emerald-400/40"
-              >
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-400/15 text-emerald-300 group-hover:bg-emerald-400 group-hover:text-slate-950 transition-colors">
-                  <Icon className="h-3.5 w-3.5" />
-                </span>
-                <span className="truncate text-xs font-semibold text-slate-100 group-hover:text-white">
-                  {shortLabel}
-                </span>
-              </button>
-            ))}
-          </div>
+          ))}
         </div>
       </section>
 

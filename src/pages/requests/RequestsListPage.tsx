@@ -203,8 +203,53 @@ export default function RequestsListPage({ mode }: RequestsListPageProps) {
           subtitle: 'Department-scoped operational request ledger with cross-functional visibility for Finance, HR, Maintenance, Logistics and Management.',
         };
 
+  const listTotalUsd = useMemo(
+    () => filtered.reduce((sum, r) => sum + Number(r.amount_usd || 0), 0),
+    [filtered]
+  );
+  const listUnderReviewCount = useMemo(
+    () => baseList.filter((r) => ['submitted', 'under_review'].includes(r.status)).length,
+    [baseList]
+  );
+  const listApprovedCount = useMemo(
+    () => baseList.filter((r) => ['approved', 'processing', 'completed'].includes(r.status)).length,
+    [baseList]
+  );
+  const listOverdueCount = useMemo(() => baseList.filter(isRequestOverdue).length, [baseList]);
+
   return (
-    <RequestsNavShell title={pageMeta.title} subtitle={pageMeta.subtitle} onRefresh={loadData} refreshing={loading}>
+    <RequestsNavShell
+      title={pageMeta.title}
+      subtitle={pageMeta.subtitle}
+      onRefresh={loadData}
+      refreshing={loading}
+      summaryMetrics={[
+        {
+          label: mode === 'approvals' ? 'Awaiting Your Decision' : 'Matching Requests',
+          value: filtered.length,
+          sublabel: `${baseList.length} total in queue`,
+          tone: 'emerald',
+        },
+        {
+          label: 'Under Review',
+          value: listUnderReviewCount,
+          sublabel: 'Active workflow steps',
+          tone: 'amber',
+        },
+        {
+          label: 'Approved / Done',
+          value: listApprovedCount,
+          sublabel: 'Cleared & processing',
+          tone: 'sky',
+        },
+        {
+          label: 'Visible Value (USD)',
+          value: `USD ${listTotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+          sublabel: listOverdueCount > 0 ? `${listOverdueCount} overdue SLA` : 'All within SLA',
+          tone: listOverdueCount > 0 ? 'rose' : 'violet',
+        },
+      ]}
+    >
       {/* Status Tabs */}
       {mode !== 'approvals' && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
