@@ -287,31 +287,38 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
         </div>
       )}
 
-      <nav className="flex-1 px-2.5 py-2 overflow-y-auto scrollbar-thin">
+      <nav className="flex-1 px-2.5 py-2.5 overflow-y-auto sidebar-scroll space-y-1">
         {canAccessPath(profile?.role, '/', profile) && (
           <NavLink
             to="/"
             end
             onClick={onMobileMenuClose}
             className={({ isActive }) =>
-              `relative flex items-center gap-2.5 px-3 py-2 mb-1 rounded-lg text-[13px] outline-none focus:outline-none transition-all ${
+              `relative flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[14px] font-bold tracking-[-0.01em] outline-none focus:outline-none transition-all ${
                 isActive
-                  ? 'bg-white/[0.09] text-white font-semibold'
-                  : 'text-slate-300 hover:text-white hover:bg-white/[0.05]'
+                  ? 'bg-gradient-to-r from-emerald-500/20 to-teal-500/10 text-white ring-1 ring-inset ring-emerald-400/30 shadow-xs'
+                  : 'text-slate-100 hover:text-white hover:bg-white/[0.06]'
               }`
             }
           >
             {({ isActive }) => (
               <>
-                {isActive && <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r-full bg-emerald-400" />}
-                <LayoutDashboard className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-emerald-400' : 'text-slate-400'}`} />
+                <span
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    isActive
+                      ? 'bg-emerald-400/20 text-emerald-300 ring-1 ring-inset ring-emerald-400/35'
+                      : 'bg-white/[0.06] text-slate-300'
+                  }`}
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                </span>
                 {!collapsed && <span className="truncate">Dashboard</span>}
               </>
             )}
           </NavLink>
         )}
 
-        {/* Grouped Navigation */}
+        {/* Grouped Navigation — Bold Parent Modules + Indented Tree Submodules */}
         {visibleGroups.map((group) => {
           const GroupIcon = group.icon;
           const containsActive = group.items.some((item) =>
@@ -321,27 +328,41 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
           );
           const isExpanded = normalizedQuery ? true : expandedGroup === group.label || containsActive;
           return (
-            <div key={group.label} className="mt-2">
+            <div key={group.label} className="pt-0.5">
               {!collapsed && (
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.label)}
-                  className={`flex items-center justify-between w-full px-2.5 py-1.5 mb-0.5 rounded-md text-[10.5px] uppercase tracking-[0.09em] font-semibold outline-none focus:outline-none transition-colors ${
+                  className={`group/mod flex items-center justify-between w-full px-2.5 py-2 rounded-xl text-[14px] font-bold tracking-[-0.01em] outline-none focus:outline-none transition-all ${
                     containsActive
-                      ? 'text-emerald-400'
-                      : 'text-slate-500 hover:text-slate-300'
+                      ? 'bg-white/[0.07] text-white ring-1 ring-inset ring-white/[0.10]'
+                      : isExpanded
+                        ? 'bg-white/[0.04] text-white'
+                        : 'text-slate-100/90 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <GroupIcon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                        containsActive
+                          ? 'bg-emerald-400/20 text-emerald-300 ring-1 ring-inset ring-emerald-400/35'
+                          : 'bg-white/[0.06] text-slate-300 group-hover/mod:bg-white/[0.10] group-hover/mod:text-white'
+                      }`}
+                    >
+                      <GroupIcon className="w-4 h-4" />
+                    </span>
                     <span className="truncate">{group.label}</span>
                   </span>
-                  <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                      containsActive ? 'text-emerald-400' : 'text-slate-500 group-hover/mod:text-slate-300'
+                    } ${isExpanded ? 'rotate-180' : ''}`}
+                  />
                 </button>
               )}
               {collapsed && <div className="h-px bg-white/[0.07] my-2" />}
               {isExpanded && !collapsed && (
-                <div className="space-y-0.5">
+                <div className="mt-1 ml-[21px] pl-3 border-l border-white/[0.12] space-y-0.5 pb-1">
                   {group.items.map((item) => {
                     const ItemIcon = item.icon;
                     return (
@@ -351,17 +372,19 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
                         end={item.to === '/requests' || item.to === '/'}
                         onClick={onMobileMenuClose}
                         className={({ isActive }) =>
-                          `relative flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[13px] outline-none focus:outline-none transition-all ${
+                          `relative flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] outline-none focus:outline-none transition-all ${
                             isActive
-                              ? 'bg-white/[0.09] text-white font-semibold'
-                              : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                              ? 'bg-emerald-400/15 text-emerald-200 font-semibold ring-1 ring-inset ring-emerald-400/25'
+                              : 'text-slate-400 font-medium hover:text-slate-100 hover:bg-white/[0.04]'
                           }`
                         }
                       >
                         {({ isActive }) => (
                           <>
-                            {isActive && <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r-full bg-emerald-400" />}
-                            <ItemIcon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-emerald-400' : 'text-slate-500'}`} />
+                            {isActive && (
+                              <span className="absolute -left-[15px] top-1/2 -translate-y-1/2 h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+                            )}
+                            <ItemIcon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-emerald-300' : 'text-slate-500'}`} />
                             <span className="truncate">{item.label}</span>
                           </>
                         )}
@@ -381,7 +404,7 @@ export default function Sidebar({ collapsed, onToggle, mobileMenuOpen, onMobileM
                       title={item.label}
                       className={({ isActive }) =>
                         `flex items-center justify-center px-2 py-2 rounded-lg outline-none focus:outline-none transition-colors ${
-                          isActive ? 'bg-white/[0.09] text-emerald-400' : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
+                          isActive ? 'bg-emerald-400/15 text-emerald-300' : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
                         }`
                       }
                     >
