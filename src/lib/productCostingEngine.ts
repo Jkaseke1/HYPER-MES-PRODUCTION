@@ -1,8 +1,16 @@
 // Hyperfeeds Production Costs & Product Costing Engine
-// Mirrors PRODUCT_COSTING_SHEET_1.xlsm formulas powered by live GRN costs,
-// RM Cost Register, active Formulations (with version history), Packaging & Sage Selling Prices.
+// 100% Live PlantControl + Sage Data ONLY (zero hardcoded Excel prices):
+//   - Raw material & packaging costs: Approved GRNs (grn_items) + RM Cost Register (rm_cost_register)
+//   - Production formulas & changes: Active Formulations (formulations + formulation_ingredients + formula_production_notices)
+//   - Selling prices: Live Sage Selling Prices (sage_selling_prices, Price List 30 USD)
+// Follows the exact costing methodology from PRODUCT_COSTING_SHEET_1.xlsm:
+//   1. Cost/kg = Cost/Tonne / 1,000
+//   2. Ingredient kg per bag = (Formula kg / Total Formula kg) * Pack kg
+//   3. Total Unit Cost = SUM(Ingredient kg/bag * Cost/kg) + Packaging Bag Cost
+//   4. Gross Profit = Selling Price - Total Unit Cost
+//   5. GP Margin % = (Selling Price - Total Unit Cost) / Selling Price * 100
 
-export type CostSourceKind = 'GRN' | 'COST_REGISTER' | 'EXCEL_REF' | 'UNPRICED';
+export type CostSourceKind = 'GRN' | 'COST_REGISTER' | 'UNPRICED';
 
 export interface RawMaterialRow {
   id: string;
@@ -58,14 +66,6 @@ export interface FormulationIngredientRow {
   sort_order?: number | null;
 }
 
-export interface BomPackagingRow {
-  id: string;
-  formulation_id: string;
-  item_code?: string | null;
-  description?: string | null;
-  expected_qty_per_tonne?: number | null;
-}
-
 export interface SageSellingPriceRow {
   price_list_id: number;
   price_list_name: string;
@@ -99,19 +99,12 @@ export interface IngredientWorkingLine {
   grn_number: string | null;
   cost_per_tonne_usd: number;
   cost_per_kg_usd: number;
-  /** Raw quantity entered in the formulation */
   formula_raw_qty: number;
-  /** Normalized kg per 1,000 kg (1 tonne) of finished feed */
   kg_per_tonne: number;
-  /** Inclusion percentage (0-100) */
   inclusion_pct: number;
-  /** Cost per 1 tonne (USD) */
   cost_per_tonne_contribution: number;
-  /** Cost per default pack size (USD) */
   cost_per_pack: number;
-  /** Share of total RM cost (%) */
   cost_share_pct: number;
-  /** Per-pack breakdown (kg and USD) for standard pack sizes */
   byPack: Record<number, { kg: number; cost: number }>;
 }
 
@@ -125,33 +118,24 @@ export interface ProductCostingResult {
   total_formula_feed_kg: number;
   ingredients: IngredientWorkingLine[];
   unpriced_ingredients: string[];
-  /** Raw material cost per 1,000 kg (1 tonne) */
   rm_cost_per_tonne: number;
-  /** Raw material cost for this SKU's pack size */
   rm_cost_per_unit: number;
-  /** Packaging bag cost per unit */
   packaging_cost_per_unit: number;
   packaging_label: string;
   packaging_source: CostSourceKind;
-  /** Total unit cost = RM cost + Packaging cost */
   total_cost_per_unit: number;
-  /** Total cost per tonne including bags = RM/tonne + (1000/packKg)*bagCost */
   total_cost_per_tonne: number;
-  /** Selling price from Sage List 30 (USD) */
   selling_price_usd: number | null;
-  selling_price_source: 'SAGE_LIVE' | 'EXCEL_REF' | 'NONE';
-  /** Gross profit per unit = SP - Total Cost */
+  selling_price_source: 'SAGE_LIVE' | 'NONE';
   gross_profit_per_unit: number | null;
-  /** GP Margin % = (SP - Total Cost) / SP * 100 */
   gp_margin_pct: number | null;
-  /** Gross profit per tonne */
   gross_profit_per_tonne: number | null;
-  /** Pack matrix for 50kg, 25kg, 10kg, 5kg */
   packMatrix: Array<{
     pack_kg: number;
     sku_hint: string;
     rm_cost: number;
     packaging_cost: number;
+    packaging_source: CostSourceKind;
     total_cost: number;
     selling_price_usd: number | null;
     gross_profit: number | null;
@@ -173,122 +157,9 @@ export interface FormulaDiffItem {
   delta_cost_per_pack: number;
 }
 
-// Reference costs extracted directly from PRODUCT_COSTING_SHEET_1.xlsm ("RAW MATERIALS" sheet)
-// Used ONLY as a clearly labeled fallback ("Sheet Ref") when a material has no approved GRN or RM Cost Register entry yet.
-export const EXCEL_REF_RM_COST_PER_TONNE: Record<string, number> = {
-  'maize yellow': 400,
-  'maize white': 400,
-  'cotton seed': 220,
-  'maize germ': 270,
-  'maize grit': 190,
-  'mealie meal': 270,
-  'wheat bran': 250,
-  'clean sweepings': 200,
-  'wheat straw': 170,
-  'barley straw': 170,
-  'rice bran': 200,
-  'maize bran': 250,
-  'full fat soya meal': 800,
-  'low fat soya meal': 750,
-  'solvent soya': 680,
-  'broiler starter premix': 4000,
-  'broiler grower premix': 4000,
-  'broiler gower premix': 4000,
-  'broiler finisher premix': 4000,
-  'layer premix': 2800,
-  'dairy premix': 4000,
-  'sheep premix': 990,
-  'bovo': 1520,
-  'beef premix': 400,
-  'feed grade sulphur': 300,
-  'zeatin': 16000,
-  'mono calcium phosphate': 1700,
-  'chicken carcass meal': 800,
-  'beef carcass meal': 800,
-  'limestone flour': 100,
-  'limestone grit': 100,
-  'sugar': 1100,
-  'salt fine': 230,
-  'coarse salt': 190,
-  'ammonium chloride': 1080,
-  'methionine': 7480,
-  'magnesium oxide': 470,
-  'mangesium oxide': 470,
-  'calcium oxide': 170,
-  'choline chloride': 1200,
-  'lysine': 2920,
-  'cycostat': 5510,
-  'sodium salinomycin': 4640,
-  'congluten': 1170,
-  'sorghum stover': 230,
-  'soghurm stover': 230,
-  'sorghum': 310,
-  'cotton seed meal': 224,
-  'barley': 330,
-  'hipro cotton cake': 450,
-  'cotton hulls': 230,
-  'sunflower meal': 300,
-  'maputi': 150,
-  'carophyll': 6000,
-  'molasses': 170,
-  'mollases': 170,
-  'roast chicken flavourant': 800,
-  'lucerne pellets': 650,
-  'kalorie 3000': 720,
-  'urea': 820,
-  'thincorn': 110,
-  'broiler feed recycle': 500,
-  'winter block recycle': 200,
-  'dog feed recycle': 500,
-  'rabbit recycle': 400,
-  'sheep recycle': 200,
-  'beef survival recycle': 300,
-  'pig recycle': 400,
-  'soya beans': 600,
-  'millet': 300,
-  'hay bales': 164.7,
-  'malt culms': 60,
-};
-
-// Reference bag/packaging costs from PRODUCT_COSTING_SHEET_1.xlsm ("RAW MATERIALS" rows 71-91)
-export const EXCEL_REF_PACKAGING_BY_SIZE: Record<string, number> = {
-  '50': 0.36,
-  '40': 0.36,
-  '25': 0.25,
-  '20': 0.68,
-  '15': 0.68,
-  '10': 0.15,
-  '8': 0.25,
-  '5': 0.10,
-  'pig_50': 0.45,
-  'assorted_50': 0.45,
-  'dog_25': 0.36,
-  'dog_10': 0.33,
-  'winter_block': 0.80,
-  'game_block': 0.68,
-};
-
-// Reference selling prices from PRODUCT_COSTING_SHEET_1.xlsm ("FINISHED PRODUCTS" sheet)
-// Only used as fallback if SKU is absent from live Sage Price List 30.
-export const EXCEL_REF_SELLING_PRICES: Record<string, number> = {
-  BCON50: 45, BGCON50: 43,
-  BFP50: 34, BFP25: 18, BFP10: 8, BFP05: 5,
-  BGP50: 35, BGP25: 18, BGP10: 8, BGP5: 5, BGP05: 5,
-  BSC50: 36, BSC25: 19, BSC10: 8, BSC5: 5, BSC05: 5,
-  BSG50: 30, BSG25: 17, BGF50: 29, BGF25: 17,
-  BSUM50: 17, BFAM50: 19,
-  LDM50: 30, LDC50: 37, LSM50: 31, LPCON50: 38, LPM50: 29, LPM25: 15,
-  HDM50: 50, HDC25: 26, HDC10: 11, HDC8: 9,
-  RRL05: 4, RRL10: 7, RRL25: 15, RRL50: 29,
-  RRS05: 4, RRS10: 7, RRS25: 17, RRS50: 32,
-  RRG05: 4, RRG10: 7, RRG25: 17, RRG50: 31,
-  RBP05: 3.5, RBP10: 6, RBP25: 14, RBP50: 26,
-  PCWM50: 34, PDBSM50: 29, PBSC50KG: 30, PGM50: 29, PGFM50: 29, PGFC50: 35, PBLSC50: 35,
-  PHB15: 35, WIB15: 11, GB20: 11, WIB20: 11,
-  CALGRO: 25, CALSTAT: 26, BHM50: 21, 'DCM-F': 21, 'DCM-C': 25, DAI50: 23,
-};
-
-export function isPackagingMaterial(rm?: { code?: string | null; name?: string | null; unit?: string | null; category?: string | null } | null): boolean {
+export function isPackagingMaterial(
+  rm?: { code?: string | null; name?: string | null; unit?: string | null; category?: string | null } | null
+): boolean {
   if (!rm) return false;
   const code = String(rm.code || '').trim().toUpperCase();
   const name = String(rm.name || '').trim().toLowerCase();
@@ -307,14 +178,12 @@ export function detectPackSizeKg(code?: string | null, name?: string | null, bat
   const upperCode = String(code || '').trim().toUpperCase();
   const text = `${upperCode} ${String(name || '')}`;
 
-  // Explicit kg pattern in name or code (e.g. "50kg", "25KG", "10kg", "5kg", "8kg", "20kg", "40kg")
   const explicitMatch = text.match(/\b(50|40|25|20|15|10|8|0?5)\s*kg\b/i);
   if (explicitMatch) {
     const n = Number(explicitMatch[1]);
     if (n > 0) return n;
   }
 
-  // Trailing digits on SKU code (e.g. BSC50, BGP25, RRS05, HDC8, GB20, BSUM40)
   const codeMatch = upperCode.match(/^[A-Z-]+?(50|40|25|20|15|10|8|05|5)(?:KG)?$/);
   if (codeMatch) {
     const n = Number(codeMatch[1]);
@@ -336,7 +205,19 @@ export function detectProductFamily(code?: string | null, name?: string | null):
   if (t.includes('dog') || /^hd[mc]/i.test(String(code || ''))) return 'Dog Food';
   if (t.includes('rabbit') || /^rbp/i.test(String(code || ''))) return 'Rabbit';
   if (t.includes('block') || /^(?:wib|gb|phb)/i.test(String(code || ''))) return 'Blocks';
-  if (t.includes('dairy') || t.includes('cow') || t.includes('calf') || t.includes('bull') || t.includes('beef') || t.includes('goat') || t.includes('sheep') || t.includes('lamb') || /^(?:dai|dcm|cal|bhm|bsum|bfam)/i.test(String(code || ''))) return 'Ruminant / Beef & Dairy';
+  if (
+    t.includes('dairy') ||
+    t.includes('cow') ||
+    t.includes('calf') ||
+    t.includes('bull') ||
+    t.includes('beef') ||
+    t.includes('goat') ||
+    t.includes('sheep') ||
+    t.includes('lamb') ||
+    /^(?:dai|dcm|cal|bhm|bsum|bfam)/i.test(String(code || ''))
+  ) {
+    return 'Beef & Dairy';
+  }
   return 'Other Feeds';
 }
 
@@ -350,15 +231,14 @@ export function isFinishedFeedFormulation(f: FormulationRow): boolean {
   return true;
 }
 
-/** Match the best live packaging bag cost for a given product family & pack size */
-export function resolvePackagingCost(
+/** Match ONLY live PlantControl GRN / Cost Register packaging bag costs (zero hardcoded fallback) */
+export function resolveLivePackagingCost(
   packKg: number,
   family: string,
   sku: string,
   formulaPackagingLine: { cost_per_unit_usd: number; name: string; source: CostSourceKind } | null,
   allMaterialCosts: ResolvedMaterialCost[]
 ): { cost: number; label: string; source: CostSourceKind } {
-  // 1. If the formula itself explicitly lists a packaging bag line with a real cost, use it
   if (formulaPackagingLine && formulaPackagingLine.cost_per_unit_usd > 0) {
     return {
       cost: formulaPackagingLine.cost_per_unit_usd,
@@ -367,8 +247,9 @@ export function resolvePackagingCost(
     };
   }
 
-  // 2. Match against live GRN / Cost Register packaging items by family + bag size
-  const pkgItems = allMaterialCosts.filter((m) => m.is_packaging && m.cost_per_unit_usd > 0);
+  const pkgItems = allMaterialCosts.filter(
+    (m) => m.is_packaging && m.source !== 'UNPRICED' && m.cost_per_unit_usd > 0
+  );
   const sizeRe = new RegExp(`(?:^|\\D)0?${packKg}(?:\\s*kg|\\b)`, 'i');
   const famLower = family.toLowerCase();
   const skuUpper = sku.toUpperCase();
@@ -396,12 +277,9 @@ export function resolvePackagingCost(
                   : ['block', 'game']
                 : ['assorted'];
 
-  // Prefer GRN > COST_REGISTER > EXCEL_REF matching both keyword & bag size
   for (const kw of familyKeywords) {
     const exactHit = pkgItems.find(
-      (p) =>
-        p.name.toLowerCase().includes(kw) &&
-        (sizeRe.test(p.name) || sizeRe.test(p.code))
+      (p) => p.name.toLowerCase().includes(kw) && (sizeRe.test(p.name) || sizeRe.test(p.code))
     );
     if (exactHit) {
       return {
@@ -412,7 +290,6 @@ export function resolvePackagingCost(
     }
   }
 
-  // Any packaging bag matching the exact kg size
   const sizeHit = pkgItems.find((p) => sizeRe.test(p.name) || sizeRe.test(p.code));
   if (sizeHit) {
     return {
@@ -422,40 +299,20 @@ export function resolvePackagingCost(
     };
   }
 
-  // 3. Fallback to official Excel workbook bag cost
-  if (famLower === 'pig' && packKg === 50) {
-    return { cost: EXCEL_REF_PACKAGING_BY_SIZE.pig_50, label: 'Packaging Pig 50kg (Sheet Ref)', source: 'EXCEL_REF' };
-  }
-  if (famLower === 'dog food' && packKg === 25) {
-    return { cost: EXCEL_REF_PACKAGING_BY_SIZE.dog_25, label: 'Packaging Dog 25kg (Sheet Ref)', source: 'EXCEL_REF' };
-  }
-  if (famLower === 'dog food' && packKg === 10) {
-    return { cost: EXCEL_REF_PACKAGING_BY_SIZE.dog_10, label: 'Packaging Dog 10kg (Sheet Ref)', source: 'EXCEL_REF' };
-  }
-  if (famLower === 'blocks') {
-    const isWinter = skuUpper.startsWith('WIB');
-    return {
-      cost: isWinter ? EXCEL_REF_PACKAGING_BY_SIZE.winter_block : EXCEL_REF_PACKAGING_BY_SIZE.game_block,
-      label: isWinter ? 'Packaging Winter Block (Sheet Ref)' : 'Packaging Block (Sheet Ref)',
-      source: 'EXCEL_REF',
-    };
-  }
-  const refCost = EXCEL_REF_PACKAGING_BY_SIZE[String(packKg)] ?? 0.36;
   return {
-    cost: refCost,
-    label: `Packaging ${family} ${packKg}kg (Sheet Ref)`,
-    source: 'EXCEL_REF',
+    cost: 0,
+    label: `No GRN packaging cost (${packKg}kg)`,
+    source: 'UNPRICED',
   };
 }
 
-/** Resolve selling price for a SKU (or sibling pack size SKU like BSC50 -> BSC25) */
-export function lookupSellingPrice(
+/** Live Sage Selling Price lookup ONLY (List 30 USD) */
+export function lookupLiveSageSellingPrice(
   sku: string,
   sagePriceMap: Map<string, number>
-): { price: number | null; source: 'SAGE_LIVE' | 'EXCEL_REF' | 'NONE' } {
+): { price: number | null; source: 'SAGE_LIVE' | 'NONE' } {
   const clean = sku.trim().toUpperCase();
   const candidates = [clean];
-  // Handle zero-padded 5kg variants: BSC5 <-> BSC05, BFP05 <-> BFP5
   if (/05$/.test(clean)) candidates.push(clean.replace(/05$/, '5'));
   else if (/[^0-9]5$/.test(clean)) candidates.push(clean.replace(/5$/, '05'));
 
@@ -463,12 +320,6 @@ export function lookupSellingPrice(
     const live = sagePriceMap.get(c);
     if (live !== undefined && live > 0) {
       return { price: live, source: 'SAGE_LIVE' };
-    }
-  }
-  for (const c of candidates) {
-    const ref = EXCEL_REF_SELLING_PRICES[c];
-    if (ref !== undefined && ref > 0) {
-      return { price: ref, source: 'EXCEL_REF' };
     }
   }
   return { price: null, source: 'NONE' };
@@ -484,7 +335,6 @@ export function buildSkuForPackSize(baseSku: string, targetPackKg: number): stri
   return `${stripped}${targetPackKg}`;
 }
 
-/** Calculate full Excel-equivalent product costing & GP margin workings for a single formulation */
 export function calculateFormulationCosting(params: {
   formulation: FormulationRow;
   ingredients: FormulationIngredientRow[];
@@ -492,10 +342,7 @@ export function calculateFormulationCosting(params: {
   allMaterialCosts: ResolvedMaterialCost[];
   sagePriceMap: Map<string, number>;
   versionCount: number;
-  /** Optional what-if overrides: raw_material_id -> { kgPerTonne?, costPerTonne? } */
   whatIfOverrides?: Record<string, { kgPerTonne?: number; costPerTonne?: number }>;
-  /** Optional selling price override for this SKU */
-  sellingPriceOverride?: number | null;
 }): ProductCostingResult {
   const {
     formulation,
@@ -505,7 +352,6 @@ export function calculateFormulationCosting(params: {
     sagePriceMap,
     versionCount,
     whatIfOverrides,
-    sellingPriceOverride,
   } = params;
 
   const sku = String(formulation.sage_code || formulation.code || '').trim().toUpperCase();
@@ -518,7 +364,6 @@ export function calculateFormulationCosting(params: {
         ? [50, 25, 10, 8]
         : [50, 25, 10, 5];
 
-  // Separate feed ingredients from any embedded packaging rows
   let formulaPkgLine: { cost_per_unit_usd: number; name: string; source: CostSourceKind } | null = null;
   const feedRows: Array<{ row: FormulationIngredientRow; mat: ResolvedMaterialCost | undefined }> = [];
 
@@ -542,7 +387,6 @@ export function calculateFormulationCosting(params: {
   const rawTotalFeedKg = feedRows.reduce((s, r) => s + Number(r.row.quantity || 0), 0);
   const unpricedSet = new Set<string>();
 
-  // First pass: normalize to 1,000 kg (1 tonne) and apply any what-if overrides
   const normalizedPre = feedRows.map(({ row, mat }) => {
     const rawQty = Number(row.quantity || 0);
     const baseKgPerTonne = rawTotalFeedKg > 0 ? (rawQty / rawTotalFeedKg) * 1000 : 0;
@@ -577,7 +421,7 @@ export function calculateFormulationCosting(params: {
         code: item.mat?.code || 'RM',
         name: item.mat?.name || 'Unknown Material',
         cost_source: item.mat?.source || 'UNPRICED',
-        source_label: item.mat?.source_label || 'Unpriced',
+        source_label: item.mat?.source_label || 'Pending GRN',
         grn_number: item.mat?.grn_number || null,
         cost_per_tonne_usd: item.costPerTonne,
         cost_per_kg_usd: item.costPerKg,
@@ -593,16 +437,13 @@ export function calculateFormulationCosting(params: {
     .sort((a, b) => b.cost_per_tonne_contribution - a.cost_per_tonne_contribution);
 
   const rmCostPerUnit = workingLines.reduce((s, l) => s + l.cost_per_pack, 0);
-  const pkgInfo = resolvePackagingCost(packSizeKg, family, sku, formulaPkgLine, allMaterialCosts);
+  const pkgInfo = resolveLivePackagingCost(packSizeKg, family, sku, formulaPkgLine, allMaterialCosts);
   const totalCostPerUnit = rmCostPerUnit + pkgInfo.cost;
   const bagsPerTonne = packSizeKg > 0 ? 1000 / packSizeKg : 20;
   const totalCostPerTonne = rmCostPerTonne + bagsPerTonne * pkgInfo.cost;
 
-  const spLookup = lookupSellingPrice(sku, sagePriceMap);
-  const sellingPrice =
-    sellingPriceOverride !== undefined && sellingPriceOverride !== null && sellingPriceOverride > 0
-      ? sellingPriceOverride
-      : spLookup.price;
+  const spLookup = lookupLiveSageSellingPrice(sku, sagePriceMap);
+  const sellingPrice = spLookup.price;
   const grossProfitPerUnit = sellingPrice !== null ? sellingPrice - totalCostPerUnit : null;
   const gpMarginPct =
     sellingPrice !== null && sellingPrice > 0
@@ -611,11 +452,10 @@ export function calculateFormulationCosting(params: {
   const grossProfitPerTonne =
     grossProfitPerUnit !== null ? grossProfitPerUnit * bagsPerTonne : null;
 
-  // Multi-pack matrix (50kg, 25kg, 10kg, 5kg) exactly like BROILER STARTER columns O, P, Q, R
   const packMatrix = standardPackSizes.map((pKg) => {
     const pSku = pKg === packSizeKg ? sku : buildSkuForPackSize(sku, pKg);
     const pRmCost = workingLines.reduce((s, l) => s + (l.byPack[pKg]?.cost ?? 0), 0);
-    const pPkg = resolvePackagingCost(
+    const pPkg = resolveLivePackagingCost(
       pKg,
       family,
       pSku,
@@ -623,7 +463,7 @@ export function calculateFormulationCosting(params: {
       allMaterialCosts
     );
     const pTotal = pRmCost + pPkg.cost;
-    const pSp = lookupSellingPrice(pSku, sagePriceMap).price;
+    const pSp = lookupLiveSageSellingPrice(pSku, sagePriceMap).price;
     const pGp = pSp !== null ? pSp - pTotal : null;
     const pMargin = pSp !== null && pSp > 0 ? ((pSp - pTotal) / pSp) * 100 : null;
     return {
@@ -631,6 +471,7 @@ export function calculateFormulationCosting(params: {
       sku_hint: pSku,
       rm_cost: pRmCost,
       packaging_cost: pPkg.cost,
+      packaging_source: pPkg.source,
       total_cost: pTotal,
       selling_price_usd: pSp,
       gross_profit: pGp,
@@ -669,7 +510,6 @@ export function calculateFormulationCosting(params: {
   };
 }
 
-/** Compare two formulation versions using the same current GRN/material prices */
 export function compareFormulationVersions(
   older: ProductCostingResult,
   newer: ProductCostingResult
