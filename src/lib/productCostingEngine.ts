@@ -480,7 +480,7 @@ export function calculateFormulationCosting(params: {
   });
 
   const cleanName = String(formulation.name || sku).trim();
-  const hasPackInName = /\b\d+\s*kg\b/i.test(cleanName);
+  const hasPackInName = /\d+\s*kg\b/i.test(cleanName);
   const displayName = hasPackInName ? cleanName : `${cleanName} ${packSizeKg}kg`;
 
   return {

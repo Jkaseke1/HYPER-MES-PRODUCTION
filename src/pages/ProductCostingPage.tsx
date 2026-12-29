@@ -535,7 +535,7 @@ export default function ProductCostingPage() {
         unit: `${p.pack_size_kg}kg`,
         sublabel: [
           `Cost ${fmtUsd(p.total_cost_per_unit)}`,
-          p.selling_price_usd !== null ? `SP ${fmtUsd(p.selling_price_usd)}` : 'No Sage SP',
+          p.selling_price_usd !== null ? `Selling Price ${fmtUsd(p.selling_price_usd)}` : 'No Price',
           p.gp_margin_pct !== null ? `${p.gp_margin_pct.toFixed(1)}% GP` : null,
           `v${p.formulation.version}`,
         ]
@@ -596,7 +596,7 @@ export default function ProductCostingPage() {
       'RM Cost ($)',
       'Bag Cost ($)',
       'Total Cost ($)',
-      'Sage Selling Price ($)',
+      'Selling Price ($)',
       'Gross Profit ($)',
       'GP Margin (%)',
       'Cost / Tonne ($)',
@@ -689,7 +689,7 @@ export default function ProductCostingPage() {
               </div>
               <p className="mt-1.5 font-mono text-2xl font-black text-white">{kpis.totalProducts}</p>
               <p className="mt-0.5 text-[11px] text-slate-300/85">
-                {kpis.pricedProducts} with live Sage selling price
+                {kpis.pricedProducts} with live selling price
               </p>
             </div>
 
@@ -832,7 +832,7 @@ export default function ProductCostingPage() {
                     <tr className="border-b border-slate-200 bg-slate-50/90 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
                       <th className="w-[36%] px-4 py-3">Finished Product &amp; Formula</th>
                       <th className="w-[14%] px-3 py-3 text-right">Total Cost / Unit</th>
-                      <th className="w-[13%] px-3 py-3 text-right">Sage SP ($)</th>
+                      <th className="w-[13%] px-3 py-3 text-right">Selling Price ($)</th>
                       <th className="w-[13%] px-3 py-3 text-right">Gross Profit ($)</th>
                       <th className="w-[14%] px-3 py-3">GP Margin %</th>
                       <th className="w-[10%] px-4 py-3 text-right">Workings</th>
@@ -887,7 +887,7 @@ export default function ProductCostingPage() {
                                 {fmtUsd(p.selling_price_usd)}
                               </span>
                             ) : (
-                              <span className="text-[11px] font-sans text-slate-400">No Sage SP</span>
+                              <span className="text-[11px] font-sans text-slate-400">No Price</span>
                             )}
                           </td>
 
@@ -945,7 +945,7 @@ export default function ProductCostingPage() {
                     Showing <strong className="text-slate-800">{filteredSummary.length}</strong> finished product(s)
                   </span>
                   <span>
-                    Formula: <strong>GP Margin % = (Sage SP − Unit Cost) ÷ Sage SP × 100</strong>
+                    Formula: <strong>GP Margin % = (Selling Price − Unit Cost) ÷ Selling Price × 100</strong>
                   </span>
                 </div>
               </div>
@@ -1033,105 +1033,6 @@ export default function ProductCostingPage() {
                 </div>
               </div>
 
-              {/* Unit Cost Breakdown Strip on Workings (RM/Unit, Bag/Unit, Total Unit Cost, Cost/MT) */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    RM / Unit ({liveWorkings.pack_size_kg}kg)
-                  </span>
-                  <p className="mt-1 font-mono text-xl font-black text-slate-900">
-                    {fmtUsd(liveWorkings.rm_cost_per_unit)}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    {liveWorkings.ingredients.length} active ingredients
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Bag / Unit ({liveWorkings.pack_size_kg}kg)
-                  </span>
-                  <p className="mt-1 font-mono text-xl font-black text-amber-800">
-                    {liveWorkings.packaging_cost_per_unit > 0 ? fmtUsd(liveWorkings.packaging_cost_per_unit) : '—'}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500 truncate" title={liveWorkings.packaging_label}>
-                    {liveWorkings.packaging_source === 'UNPRICED' ? 'Pending GRN bag price' : liveWorkings.packaging_label}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-teal-300 bg-gradient-to-br from-[#061423] via-[#0b2339] to-[#083b46] p-3.5 text-white shadow-sm">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-200/85">
-                    Total Cost / Unit
-                  </span>
-                  <p className="mt-1 font-mono text-xl font-black text-emerald-300">
-                    {fmtUsd(liveWorkings.total_cost_per_unit)}
-                  </p>
-                  <p className="mt-0.5 font-mono text-[11px] text-slate-200">
-                    Sage SP {fmtUsd(liveWorkings.selling_price_usd)} ·{' '}
-                    <strong className="text-amber-300">
-                      {liveWorkings.gp_margin_pct !== null ? `${liveWorkings.gp_margin_pct.toFixed(1)}% GP` : 'No SP'}
-                    </strong>
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Cost / MT (1,000 kg)
-                  </span>
-                  <p className="mt-1 font-mono text-xl font-black text-slate-900">
-                    {fmtUsd(liveWorkings.total_cost_per_tonne, 2)}
-                  </p>
-                  <p className="mt-0.5 font-mono text-[11px] text-emerald-700 font-semibold">
-                    {liveWorkings.gross_profit_per_tonne !== null
-                      ? `GP ${fmtUsd(liveWorkings.gross_profit_per_tonne, 0)} / MT`
-                      : `RM ${fmtUsd(liveWorkings.rm_cost_per_tonne, 0)} / MT`}
-                  </p>
-                </div>
-              </div>
-
-              {/* Pack Size Cards (50kg | 25kg | 10kg | 5kg) */}
-              {liveWorkings.packMatrix.length > 1 && (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  {liveWorkings.packMatrix.map((pm) => {
-                    const tone = marginTone(pm.gp_margin_pct);
-                    const isPrimary = pm.pack_kg === liveWorkings.pack_size_kg;
-                    return (
-                      <div
-                        key={pm.pack_kg}
-                        className={`rounded-2xl border p-3.5 shadow-2xs ${
-                          isPrimary ? 'border-teal-400 bg-teal-50/40' : 'border-slate-200 bg-white'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="rounded-lg bg-[#061423] px-2 py-0.5 font-mono text-[11px] font-black text-emerald-300">
-                            {pm.pack_kg}kg · {pm.sku_hint}
-                          </span>
-                          <span className={`rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-extrabold ${tone.pill}`}>
-                            {pm.gp_margin_pct !== null ? `${pm.gp_margin_pct.toFixed(1)}% GP` : 'No SP'}
-                          </span>
-                        </div>
-                        <div className="mt-2.5 flex items-end justify-between gap-2">
-                          <div>
-                            <span className="text-[10px] font-bold uppercase block text-slate-400">Unit Cost</span>
-                            <span className="font-mono text-lg font-black text-slate-900">{fmtUsd(pm.total_cost)}</span>
-                            <span className="block font-mono text-[10px] text-slate-500">
-                              RM {fmtUsd(pm.rm_cost)} + Bag {pm.packaging_cost > 0 ? fmtUsd(pm.packaging_cost) : '—'}
-                            </span>
-                          </div>
-                          <div className="text-right">
-                            <span className="text-[10px] font-bold uppercase block text-slate-400">Sage SP</span>
-                            <span className="font-mono text-lg font-black text-slate-900">{fmtUsd(pm.selling_price_usd)}</span>
-                            <span className="block font-mono text-[10px] font-bold text-emerald-700">
-                              GP {fmtUsd(pm.gross_profit)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
               {whatIfEnabled && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-amber-300 bg-amber-50/70 px-4 py-3 text-xs">
                   <div className="flex items-center gap-2">
@@ -1154,7 +1055,7 @@ export default function ProductCostingPage() {
                 </div>
               )}
 
-              {/* Clean BOM Unit Cost Workings Table: Formula FIRST, no % mix, no $/kg, no cost share */}
+              {/* Clean BOM Unit Cost Workings Table: Formula FIRST, single selected product unit column */}
               <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-[#061423] px-4 py-3 text-white">
                   <div className="flex items-center gap-2">
@@ -1163,115 +1064,117 @@ export default function ProductCostingPage() {
                       {liveWorkings.display_name} — Formula v{liveWorkings.formulation.version} Unit Cost Workings
                     </h3>
                   </div>
-                  <span className="font-mono text-xs font-bold text-emerald-300">
-                    RM / MT: {fmtUsd(liveWorkings.rm_cost_per_tonne)} · Total Cost / MT: {fmtUsd(liveWorkings.total_cost_per_tonne)}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-xs font-bold">
+                    <span className="text-slate-300">
+                      RM / MT: <strong className="text-white">{fmtUsd(liveWorkings.rm_cost_per_tonne)}</strong>
+                    </span>
+                    <span className="text-emerald-300">
+                      Cost / MT: <strong>{fmtUsd(liveWorkings.total_cost_per_tonne)}</strong>
+                    </span>
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-                        <th className="px-4 py-2.5 text-right w-[130px] bg-slate-100/70 text-slate-700">Formula (kg/t)</th>
+                        <th className="px-4 py-2.5 text-right w-[140px] bg-slate-100/70 text-slate-700">Formula (kg/t)</th>
                         <th className="px-4 py-2.5">Material &amp; GRN Source</th>
-                        <th className="px-3 py-2.5 text-right">$/Tonne</th>
-                        {liveWorkings.standard_pack_sizes.map((pKg) => (
-                          <th key={pKg} className="px-3 py-2.5 text-right bg-teal-50/50 text-teal-900">
-                            {pKg}kg Pack
-                          </th>
-                        ))}
+                        <th className="px-4 py-2.5 text-right w-[150px]">$/Tonne</th>
+                        <th className="px-4 py-2.5 text-right w-[190px] bg-teal-50/60 text-teal-900">
+                          Unit Cost ({liveWorkings.pack_size_kg}kg)
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
-                      {liveWorkings.ingredients.map((ing) => (
-                        <tr key={ing.raw_material_id} className="hover:bg-slate-50/80">
-                          {/* Formula FIRST */}
-                          <td className="px-4 py-2.5 align-middle text-right font-mono bg-slate-50/50">
-                            {whatIfEnabled ? (
-                              <input
-                                type="number"
-                                step="0.5"
-                                min="0"
-                                value={whatIfOverrides[ing.raw_material_id]?.kgPerTonne ?? Number(ing.kg_per_tonne.toFixed(2))}
-                                onChange={(e) =>
-                                  setWhatIfOverrides((prev) => ({
-                                    ...prev,
-                                    [ing.raw_material_id]: {
-                                      ...prev[ing.raw_material_id],
-                                      kgPerTonne: Number(e.target.value) || 0,
-                                    },
-                                  }))
-                                }
-                                className="w-24 rounded border border-amber-400 bg-amber-50 px-1.5 py-0.5 text-right font-mono text-xs font-bold"
-                              />
-                            ) : (
-                              <span className="font-extrabold text-slate-900">{fmtNum(ing.kg_per_tonne, 2)}</span>
-                            )}
-                          </td>
+                      {liveWorkings.ingredients.map((ing) => {
+                        const unitCell = ing.byPack[liveWorkings.pack_size_kg] || {
+                          kg: (ing.kg_per_tonne / 1000) * liveWorkings.pack_size_kg,
+                          cost: ing.cost_per_pack,
+                        };
+                        return (
+                          <tr key={ing.raw_material_id} className="hover:bg-slate-50/80">
+                            {/* Formula FIRST */}
+                            <td className="px-4 py-2.5 align-middle text-right font-mono bg-slate-50/50">
+                              {whatIfEnabled ? (
+                                <input
+                                  type="number"
+                                  step="0.5"
+                                  min="0"
+                                  value={whatIfOverrides[ing.raw_material_id]?.kgPerTonne ?? Number(ing.kg_per_tonne.toFixed(2))}
+                                  onChange={(e) =>
+                                    setWhatIfOverrides((prev) => ({
+                                      ...prev,
+                                      [ing.raw_material_id]: {
+                                        ...prev[ing.raw_material_id],
+                                        kgPerTonne: Number(e.target.value) || 0,
+                                      },
+                                    }))
+                                  }
+                                  className="w-24 rounded border border-amber-400 bg-amber-50 px-1.5 py-0.5 text-right font-mono text-xs font-bold"
+                                />
+                              ) : (
+                                <span className="font-extrabold text-slate-900">{fmtNum(ing.kg_per_tonne, 2)}</span>
+                              )}
+                            </td>
 
-                          <td className="px-4 py-2.5 align-middle">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-[10.5px] font-bold text-slate-400">{ing.code}</span>
-                              <span className="font-bold text-slate-900">{ing.name}</span>
-                              <span className={`rounded-md border px-1.5 py-0.2 text-[9.5px] font-bold ${sourceBadge(ing.cost_source)}`}>
-                                {ing.source_label}
-                              </span>
-                            </div>
-                          </td>
-
-                          <td className="px-3 py-2.5 align-middle text-right font-mono">
-                            {whatIfEnabled ? (
-                              <input
-                                type="number"
-                                step="5"
-                                min="0"
-                                value={whatIfOverrides[ing.raw_material_id]?.costPerTonne ?? Number(ing.cost_per_tonne_usd.toFixed(2))}
-                                onChange={(e) =>
-                                  setWhatIfOverrides((prev) => ({
-                                    ...prev,
-                                    [ing.raw_material_id]: {
-                                      ...prev[ing.raw_material_id],
-                                      costPerTonne: Number(e.target.value) || 0,
-                                    },
-                                  }))
-                                }
-                                className="w-24 rounded border border-amber-400 bg-amber-50 px-1.5 py-0.5 text-right font-mono text-xs font-bold"
-                              />
-                            ) : (
-                              <span className="font-semibold text-slate-800">
-                                {ing.cost_per_tonne_usd > 0 ? fmtUsd(ing.cost_per_tonne_usd) : '—'}
-                              </span>
-                            )}
-                          </td>
-
-                          {liveWorkings.standard_pack_sizes.map((pKg) => {
-                            const cell = ing.byPack[pKg] || { kg: 0, cost: 0 };
-                            return (
-                              <td key={pKg} className="px-3 py-2.5 align-middle text-right font-mono bg-teal-50/20">
-                                <span className="block font-bold text-slate-900">
-                                  {ing.cost_per_kg_usd > 0 ? fmtUsd(cell.cost, 2) : '—'}
+                            <td className="px-4 py-2.5 align-middle">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-[10.5px] font-bold text-slate-400">{ing.code}</span>
+                                <span className="font-bold text-slate-900">{ing.name}</span>
+                                <span className={`rounded-md border px-1.5 py-0.2 text-[9.5px] font-bold ${sourceBadge(ing.cost_source)}`}>
+                                  {ing.source_label}
                                 </span>
-                                <span className="block text-[10px] text-slate-400">{fmtNum(cell.kg, 2)} kg</span>
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-2.5 align-middle text-right font-mono">
+                              {whatIfEnabled ? (
+                                <input
+                                  type="number"
+                                  step="5"
+                                  min="0"
+                                  value={whatIfOverrides[ing.raw_material_id]?.costPerTonne ?? Number(ing.cost_per_tonne_usd.toFixed(2))}
+                                  onChange={(e) =>
+                                    setWhatIfOverrides((prev) => ({
+                                      ...prev,
+                                      [ing.raw_material_id]: {
+                                        ...prev[ing.raw_material_id],
+                                        costPerTonne: Number(e.target.value) || 0,
+                                      },
+                                    }))
+                                  }
+                                  className="w-24 rounded border border-amber-400 bg-amber-50 px-1.5 py-0.5 text-right font-mono text-xs font-bold"
+                                />
+                              ) : (
+                                <span className="font-semibold text-slate-800">
+                                  {ing.cost_per_tonne_usd > 0 ? fmtUsd(ing.cost_per_tonne_usd) : '—'}
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="px-4 py-2.5 align-middle text-right font-mono bg-teal-50/20">
+                              <span className="block font-bold text-slate-900">
+                                {ing.cost_per_kg_usd > 0 ? fmtUsd(unitCell.cost, 2) : '—'}
+                              </span>
+                              <span className="block text-[10px] text-slate-400">{fmtNum(unitCell.kg, 2)} kg</span>
+                            </td>
+                          </tr>
+                        );
+                      })}
 
                       {/* RM Subtotal Row */}
                       <tr className="bg-slate-50 font-semibold border-t border-slate-200">
-                        <td className="px-4 py-2 text-right font-mono font-extrabold text-slate-900">
+                        <td className="px-4 py-2.5 text-right font-mono font-extrabold text-slate-900">
                           {fmtNum(liveWorkings.ingredients.reduce((s, i) => s + i.kg_per_tonne, 0), 1)} kg
                         </td>
-                        <td className="px-4 py-2 font-bold text-slate-800">Raw Materials Subtotal (RM / Unit)</td>
-                        <td className="px-3 py-2 text-right font-mono font-bold text-slate-700">
-                          {fmtUsd(liveWorkings.rm_cost_per_tonne)}/t
+                        <td className="px-4 py-2.5 font-bold text-slate-800">Raw Materials Subtotal (RM / Unit)</td>
+                        <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-700">
+                          {fmtUsd(liveWorkings.rm_cost_per_tonne)} / MT
                         </td>
-                        {liveWorkings.packMatrix.map((pm) => (
-                          <td key={pm.pack_kg} className="px-3 py-2 text-right font-mono font-bold text-slate-900 bg-teal-50/30">
-                            {fmtUsd(pm.rm_cost, 2)}
-                          </td>
-                        ))}
+                        <td className="px-4 py-2.5 text-right font-mono text-[13px] font-black text-slate-900 bg-teal-50/35">
+                          {fmtUsd(liveWorkings.rm_cost_per_unit, 2)}
+                        </td>
                       </tr>
 
                       {/* Packaging Bag Line */}
@@ -1280,41 +1183,57 @@ export default function ProductCostingPage() {
                         <td className="px-4 py-2.5 align-middle">
                           <div className="flex items-center gap-2">
                             <span className="font-mono text-[10.5px] font-bold text-amber-700">BAG</span>
-                            <span className="font-bold text-slate-900">Packaging Bag (Bag / Unit)</span>
+                            <span className="font-bold text-slate-900">
+                              Packaging Bag (Bag / Unit)
+                              {liveWorkings.packaging_source !== 'UNPRICED' ? ` · ${liveWorkings.packaging_label}` : ''}
+                            </span>
                             <span className={`rounded-md border px-1.5 py-0.2 text-[9.5px] font-bold ${sourceBadge(liveWorkings.packaging_source)}`}>
                               {liveWorkings.packaging_source === 'UNPRICED' ? 'Pending GRN' : 'GRN Bag'}
                             </span>
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-slate-400">per bag</td>
-                        {liveWorkings.packMatrix.map((pm) => (
-                          <td key={pm.pack_kg} className="px-3 py-2.5 text-right font-mono font-bold text-amber-900 bg-amber-50/60">
-                            {pm.packaging_cost > 0 ? fmtUsd(pm.packaging_cost, 2) : '—'}
-                          </td>
-                        ))}
+                        <td className="px-4 py-2.5 text-right font-mono text-slate-500">
+                          {liveWorkings.packaging_cost_per_unit > 0
+                            ? `${fmtUsd((1000 / liveWorkings.pack_size_kg) * liveWorkings.packaging_cost_per_unit)} / MT`
+                            : '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-[13px] font-black text-amber-900 bg-amber-50/60">
+                          {liveWorkings.packaging_cost_per_unit > 0 ? fmtUsd(liveWorkings.packaging_cost_per_unit, 2) : '—'}
+                        </td>
                       </tr>
                     </tbody>
 
                     <tfoot>
                       <tr className="border-t-2 border-slate-300 bg-[#061423] text-white font-mono">
-                        <td className="px-4 py-3 text-right font-bold text-cyan-200">
+                        <td className="px-4 py-3.5 text-right font-bold text-cyan-200">
                           {fmtNum(liveWorkings.ingredients.reduce((s, i) => s + i.kg_per_tonne, 0), 1)} kg
                         </td>
-                        <td className="px-4 py-3 font-sans text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-                          Total Cost per Unit (RM + Bag)
+                        <td className="px-4 py-3.5 font-sans text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                          Total Cost per Unit ({liveWorkings.pack_size_kg}kg) &amp; Margin
                         </td>
-                        <td className="px-3 py-3 text-right text-xs font-extrabold text-cyan-200">
-                          {fmtUsd(liveWorkings.total_cost_per_tonne, 2)}/MT
-                        </td>
-                        {liveWorkings.packMatrix.map((pm) => (
-                          <td key={pm.pack_kg} className="px-3 py-3 text-right">
-                            <span className="block text-sm font-black text-emerald-300">{fmtUsd(pm.total_cost, 2)}</span>
-                            <span className="block text-[10px] text-slate-300">SP {fmtUsd(pm.selling_price_usd, 2)}</span>
-                            <span className="block text-[10px] font-bold text-amber-300">
-                              {pm.gp_margin_pct !== null ? `${pm.gp_margin_pct.toFixed(1)}% GP` : '—'}
+                        <td className="px-4 py-3.5 text-right">
+                          <span className="block text-sm font-black text-cyan-200">
+                            {fmtUsd(liveWorkings.total_cost_per_tonne, 2)} / MT
+                          </span>
+                          {liveWorkings.gross_profit_per_tonne !== null && (
+                            <span className="block text-[10.5px] font-bold text-emerald-300">
+                              GP {fmtUsd(liveWorkings.gross_profit_per_tonne, 0)} / MT
                             </span>
-                          </td>
-                        ))}
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <span className="block text-base font-black text-emerald-300">
+                            {fmtUsd(liveWorkings.total_cost_per_unit, 2)}
+                          </span>
+                          <span className="block text-[10.5px] text-slate-200">
+                            Selling Price: {fmtUsd(liveWorkings.selling_price_usd, 2)}
+                          </span>
+                          <span className="block text-[10.5px] font-extrabold text-amber-300">
+                            {liveWorkings.gp_margin_pct !== null
+                              ? `GP ${fmtUsd(liveWorkings.gross_profit_per_unit, 2)} (${liveWorkings.gp_margin_pct.toFixed(1)}%)`
+                              : 'No Selling Price'}
+                          </span>
+                        </td>
                       </tr>
                     </tfoot>
                   </table>
