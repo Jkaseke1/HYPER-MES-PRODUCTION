@@ -64,27 +64,15 @@ function marginTone(pct: number | null) {
       bar: 'bg-slate-300',
     };
   }
-  if (pct >= 25) {
+  if (pct <= 25) {
     return {
-      pill: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-      bar: 'bg-emerald-500',
-    };
-  }
-  if (pct >= 18) {
-    return {
-      pill: 'border-teal-200 bg-teal-50 text-teal-700',
-      bar: 'bg-teal-500',
-    };
-  }
-  if (pct >= 12) {
-    return {
-      pill: 'border-amber-200 bg-amber-50 text-amber-800',
-      bar: 'bg-amber-500',
+      pill: 'border-red-300 bg-red-50 text-red-700',
+      bar: 'bg-red-600',
     };
   }
   return {
-    pill: 'border-rose-200 bg-rose-50 text-rose-700',
-    bar: 'bg-rose-500',
+    pill: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    bar: 'bg-emerald-500',
   };
 }
 
@@ -455,7 +443,7 @@ export default function ProductCostingPage() {
       pricedProducts.length > 0
         ? pricedProducts.reduce((s, p) => s + Number(p.gp_margin_pct || 0), 0) / pricedProducts.length
         : 0;
-    const lowMarginCount = pricedProducts.filter((p) => Number(p.gp_margin_pct || 0) < 20).length;
+    const lowMarginCount = pricedProducts.filter((p) => Number(p.gp_margin_pct || 0) <= 25).length;
     const usedIds = new Set(formulasUsingMaterial.keys());
     const liveGrnMaterials = materialCosts.filter(
       (m) => m.source !== 'UNPRICED' && (usedIds.has(m.raw_material_id) || m.is_packaging)
@@ -482,7 +470,7 @@ export default function ProductCostingPage() {
     const q = summarySearch.trim().toLowerCase();
     return finishedProducts.filter((p) => {
       if (familyFilter !== 'All' && p.product_family !== familyFilter) return false;
-      if (onlyLowMargin && (p.gp_margin_pct === null || p.gp_margin_pct >= 20)) return false;
+      if (onlyLowMargin && (p.gp_margin_pct === null || p.gp_margin_pct > 25)) return false;
       if (!q) return true;
       return (
         p.sku.toLowerCase().includes(q) ||
@@ -705,9 +693,9 @@ export default function ProductCostingPage() {
               </p>
               <p className="mt-0.5 text-[11px] text-slate-300/85">
                 {kpis.lowMarginCount > 0 ? (
-                  <span className="text-amber-300 font-semibold">{kpis.lowMarginCount} SKU(s) below 20%</span>
+                  <span className="text-red-300 font-semibold">{kpis.lowMarginCount} SKU(s) ≤ 25%</span>
                 ) : (
-                  'All priced products ≥ 20%'
+                  'All priced products > 25%'
                 )}
               </p>
             </div>
@@ -807,11 +795,11 @@ export default function ProductCostingPage() {
                     onClick={() => setOnlyLowMargin((v) => !v)}
                     className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
                       onlyLowMargin
-                        ? 'border-rose-300 bg-rose-50 text-rose-700'
+                        ? 'border-red-300 bg-red-50 text-red-700'
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    <AlertTriangle className="h-3.5 w-3.5" /> Below 20% GP
+                    <AlertTriangle className="h-3.5 w-3.5" /> ≤ 25% GP
                   </button>
                   <div className="relative w-60">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -1228,7 +1216,13 @@ export default function ProductCostingPage() {
                           <span className="block text-[10.5px] text-slate-200">
                             Selling Price: {fmtUsd(liveWorkings.selling_price_usd, 2)}
                           </span>
-                          <span className="block text-[10.5px] font-extrabold text-amber-300">
+                          <span
+                            className={`block text-[10.5px] font-extrabold ${
+                              liveWorkings.gp_margin_pct !== null && liveWorkings.gp_margin_pct <= 25
+                                ? 'text-red-400'
+                                : 'text-emerald-300'
+                            }`}
+                          >
                             {liveWorkings.gp_margin_pct !== null
                               ? `GP ${fmtUsd(liveWorkings.gross_profit_per_unit, 2)} (${liveWorkings.gp_margin_pct.toFixed(1)}%)`
                               : 'No Selling Price'}
