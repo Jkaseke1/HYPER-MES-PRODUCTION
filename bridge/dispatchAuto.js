@@ -5,6 +5,7 @@ const http = require('http');
 const https = require('https');
 const { supabase, DRY_RUN } = require('./lib/db');
 const { getSageProductUnitSettings, toSageUnits } = require('./lib/sageProductUnits');
+const { formatFinishedGoodDescription } = require('./lib/finishedGoodDescription');
 
 const SDK_BASE_URL = (process.env.SAGE_SDK_API_BASE_URL || 'http://127.0.0.1:5088').replace(/\/+$/, '');
 const SDK_API_KEY = process.env.SAGE_SDK_API_KEY || process.env.HYPER_SAGE_API_KEY;
@@ -70,7 +71,7 @@ async function handleDispatchIbtToTransit(syncEvent) {
       itemCode,
       quantity: sageUnits,
       reference: reference1,
-      description: String(item.formulations?.name || itemCode).trim().substring(0, 40),
+      description: formatFinishedGoodDescription(item.formulations?.name || itemCode, itemCode, kgPerSageUnit, 40),
     });
     summaryItems.push({ itemCode, quantityKg, kgPerSageUnit, sageUnits });
   }

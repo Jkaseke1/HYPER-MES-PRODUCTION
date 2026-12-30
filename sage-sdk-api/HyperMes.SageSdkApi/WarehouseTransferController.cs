@@ -566,10 +566,7 @@ namespace SDK_Test
                 var lineRef = string.IsNullOrWhiteSpace(reqLine.Reference) ? ref1 : reqLine.Reference.Trim();
                 if (lineRef.Length > 50) lineRef = lineRef.Substring(0, 50);
 
-                var lineDesc = string.IsNullOrWhiteSpace(reqLine.Description)
-                    ? (invItem.Description ?? reqLine.ItemCode.Trim())
-                    : reqLine.Description.Trim();
-                if (lineDesc.Length > 40) lineDesc = lineDesc.Substring(0, 40);
+                var lineDesc = FinishedGoodDescriptionHelper.Resolve(reqLine.Description, invItem.Code, invItem.Description, 40);
 
                 var ibtLine = new WarehouseIBTLine
                 {
