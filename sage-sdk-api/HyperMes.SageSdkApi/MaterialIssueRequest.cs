@@ -19,4 +19,15 @@ namespace SDK_Test
         public string Description { get; set; }
         public decimal Quantity { get; set; }
     }
+
+    public class MaterialIssueWipReversalRequest
+    {
+        public string OriginalReference { get; set; }
+        public string ProcessReference { get; set; }
+        public string ReversalReference { get; set; }
+        public string Warehouse { get; set; }
+        public DateTime? ReversalDate { get; set; }
+        public string Description { get; set; }
+        public bool ConfirmPost { get; set; }
+    }
 }
