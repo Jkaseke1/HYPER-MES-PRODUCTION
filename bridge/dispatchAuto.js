@@ -24,29 +24,41 @@ function postJson(urlString, body) {
   });
 }
 
-// Stage 1 IBT: Finance raises IBT from D-Note -> moves stock from DEB (17) to GIT (Goods In Transit, 14)
+// Stage 1 IBT: Finance raises an Unprocessed Native Sage Warehouse IBT in DEB (DEB -> Branch, GIT/VG/DG)
+// Saved as iIBTStatus=0 (UnprocessedIssue / Saved) so Finance opens & processes it in Sage Warehouse IBT Issue.
 async function handleDispatchIbtToTransit(syncEvent) {
-  console.log('\n  -> Dispatch IBT to Goods In Transit (DEB -> GIT) (SDK)');
+  console.log('\n  -> Dispatch Native Sage Unprocessed IBT (DEB -> Branch) (SDK)');
   if (!SDK_API_KEY) throw new Error('Missing SAGE_SDK_API_KEY or HYPER_SAGE_API_KEY for protected Sage SDK API');
   const { data: dispatch, error } = await supabase.from('dispatch_orders')
-    .select('id, dispatch_number, physical_dnote_number, dispatch_type, status, branch_id, extra_items, ibt_transit_status, ibt_transit_reference, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
+    .select('id, dispatch_number, physical_dnote_number, hfdn_reference, driver_name, vehicle_number, dispatch_type, status, branch_id, extra_items, ibt_transit_status, ibt_transit_reference, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
     .eq('id', syncEvent.reference_id).single();
   if (error || !dispatch) throw new Error(`Dispatch not found: ${syncEvent.reference_id}`);
   if (dispatch.dispatch_type !== 'branch_transfer') throw new Error(`Dispatch ${dispatch.dispatch_number} is not a branch transfer.`);
   if (dispatch.ibt_transit_status === 'posted') {
-    return { message: `IBT to ${TRANSIT_WAREHOUSE_CODE} already posted for ${dispatch.dispatch_number}.`, details: { alreadyPosted: true } };
+    return { message: `Sage IBT already saved for ${dispatch.dispatch_number} (${dispatch.ibt_transit_reference || ''}).`, details: { alreadyPosted: true } };
   }
   if (dispatch.ibt_transit_status !== 'queued') {
-    throw new Error(`Dispatch ${dispatch.dispatch_number} is not queued for IBT to ${TRANSIT_WAREHOUSE_CODE} (status: ${dispatch.ibt_transit_status}).`);
+    throw new Error(`Dispatch ${dispatch.dispatch_number} is not queued for Sage IBT (status: ${dispatch.ibt_transit_status}).`);
   }
 
   const sourceWarehouse = String(dispatch.warehouses?.code || 'DEB').trim().toUpperCase();
+  const destinationWarehouse = String(dispatch.branches?.sage_warehouse_code || '').trim().toUpperCase();
+  if (!destinationWarehouse) {
+    throw new Error(`Destination branch ${dispatch.branches?.name || 'Unknown'} has no Sage warehouse code configured (e.g. MUT, MAZ, SOU).`);
+  }
+
   const { data: items, error: itemsError } = await supabase.from('dispatch_items')
     .select('id, quantity, unit, formulations(id, name, sage_code)').eq('dispatch_order_id', dispatch.id);
   if (itemsError || !items?.length) throw new Error(`No items found for dispatch ${dispatch.dispatch_number}`);
 
-  const ibtRef = (dispatch.ibt_transit_reference || `IBT-${dispatch.dispatch_number}`).substring(0, 50);
-  const posted = [];
+  const rawRef = String(dispatch.ibt_transit_reference || dispatch.hfdn_reference || dispatch.physical_dnote_number || dispatch.dispatch_number).trim();
+  const reference1 = (/^\d+$/.test(rawRef) ? `HFDN${rawRef}` : rawRef).substring(0, 50);
+  const reference2 = String(dispatch.driver_name || dispatch.vehicle_number || dispatch.dispatch_number || '').trim().toUpperCase().substring(0, 50);
+  const description = `${sourceWarehouse} TO ${destinationWarehouse}`.substring(0, 40);
+
+  const lines = [];
+  const summaryItems = [];
+
   for (const item of items) {
     const itemCode = String(item.formulations?.sage_code || '').trim().toUpperCase();
     const quantityKg = Number(item.quantity || 0);
@@ -54,81 +66,121 @@ async function handleDispatchIbtToTransit(syncEvent) {
     if (!Number.isFinite(quantityKg) || quantityKg <= 0) throw new Error(`Invalid quantity for ${itemCode}: ${item.quantity}`);
     const { kgPerSageUnit } = await getSageProductUnitSettings(supabase, item.formulations?.id, itemCode);
     const sageUnits = toSageUnits(quantityKg, kgPerSageUnit, itemCode);
-    const dnoteRef = dispatch.physical_dnote_number || dispatch.dispatch_number;
-    const body = {
+    lines.push({
       itemCode,
-      fromWarehouse: sourceWarehouse,
-      toWarehouse: TRANSIT_WAREHOUSE_CODE,
       quantity: sageUnits,
-      reference: ibtRef,
-      reference2: `DN ${dnoteRef} | ${dispatch.dispatch_number} -> ${dispatch.branches?.name || ''}`.substring(0, 50),
-      confirmPost: true,
-    };
-    console.log(`  ${itemCode}: ${quantityKg}kg (${sageUnits} Sage unit(s) x ${kgPerSageUnit}kg) ${sourceWarehouse} -> ${TRANSIT_WAREHOUSE_CODE}`);
-    const res = DRY_RUN ? { dryRun: true } : await postJson(`${SDK_BASE_URL}/api/v1/warehouse-transfers/post`, body);
-    posted.push({ itemCode, quantityKg, kgPerSageUnit, sageUnits, body, response: res });
+      reference: reference1,
+      description: String(item.formulations?.name || itemCode).trim().substring(0, 40),
+    });
+    summaryItems.push({ itemCode, quantityKg, kgPerSageUnit, sageUnits });
   }
 
-  // Also post Sage-tracked non-feed equipment/vet items (e.g. WF3, TF6, ASHO100, LH) in units; skip non-stock stationery/supplies
+  // Include Sage-tracked non-feed equipment/vet items (e.g. WF3, TF6, ASHO100, LH) in units
   const sageExtraItems = Array.isArray(dispatch.extra_items)
     ? dispatch.extra_items.filter((ex) => ex && ex.post_to_sage && ex.sage_code && Number(ex.quantity) > 0)
     : [];
   for (const ex of sageExtraItems) {
     const itemCode = String(ex.sage_code).trim().toUpperCase();
     const qtyUnits = Math.round(Number(ex.quantity));
-    const dnoteRef = dispatch.physical_dnote_number || dispatch.dispatch_number;
-    const body = {
+    lines.push({
       itemCode,
-      fromWarehouse: sourceWarehouse,
-      toWarehouse: TRANSIT_WAREHOUSE_CODE,
       quantity: qtyUnits,
-      reference: ibtRef,
-      reference2: `DN ${dnoteRef} | ${dispatch.dispatch_number} -> ${dispatch.branches?.name || ''}`.substring(0, 50),
-      confirmPost: true,
-    };
-    console.log(`  [Non-Feed] ${itemCode}: ${qtyUnits} unit(s) ${sourceWarehouse} -> ${TRANSIT_WAREHOUSE_CODE}`);
-    const res = DRY_RUN ? { dryRun: true } : await postJson(`${SDK_BASE_URL}/api/v1/warehouse-transfers/post`, body);
-    posted.push({ itemCode, quantityKg: 0, kgPerSageUnit: 1, sageUnits: qtyUnits, body, response: res });
+      reference: reference1,
+      description: String(ex.name || itemCode).trim().substring(0, 40),
+    });
+    summaryItems.push({ itemCode, quantityKg: 0, kgPerSageUnit: 1, sageUnits: qtyUnits });
   }
+
+  const body = {
+    fromWarehouse: sourceWarehouse,
+    toWarehouse: destinationWarehouse,
+    inTransitWarehouse: TRANSIT_WAREHOUSE_CODE,
+    varianceWarehouse: (process.env.SAGE_VARIANCE_WAREHOUSE_CODE || 'VG').trim().toUpperCase(),
+    damagedWarehouse: (process.env.SAGE_DAMAGED_WAREHOUSE_CODE || 'DG').trim().toUpperCase(),
+    description,
+    reference1,
+    reference2,
+    idempotencyKey: `${dispatch.id}:${reference1}`,
+    confirmPost: true,
+    lines,
+  };
+
+  console.log(`  Raising Unprocessed Sage IBT: ${description} | Ref1=${reference1} | Ref2=${reference2} | ${lines.length} line(s)`);
+  const res = DRY_RUN
+    ? { dryRun: true, mode: 'native_unprocessed_ibt', ibtNumber: 'IBT-DRYRUN' }
+    : await postJson(`${SDK_BASE_URL}/api/v1/warehouse-transfers/ibt/post`, body);
+
+  const sageIbtNumber = res?.ibtNumber || reference1;
 
   if (!DRY_RUN) {
     const { error: updateErr } = await supabase.from('dispatch_orders').update({
       ibt_transit_status: 'posted',
-      ibt_transit_reference: ibtRef,
+      ibt_transit_reference: sageIbtNumber,
       ibt_transit_posted_at: new Date().toISOString(),
-      ibt_transit_sage_response: { status: 'posted', items: posted.map(({ itemCode, sageUnits, response }) => ({ itemCode, sageUnits, response })) },
+      ibt_transit_sage_response: {
+        status: 'saved',
+        mode: 'native_unprocessed_ibt',
+        ibtStatus: 'UnprocessedIssue',
+        ibtNumber: sageIbtNumber,
+        ibtId: res?.ibtId || null,
+        fromWarehouse: sourceWarehouse,
+        toWarehouse: destinationWarehouse,
+        inTransitWarehouse: TRANSIT_WAREHOUSE_CODE,
+        reference1,
+        reference2,
+        description,
+        lineCount: lines.length,
+        items: summaryItems,
+        response: res,
+      },
       status: dispatch.status === 'delivered' ? 'delivered' : 'in_transit',
       updated_at: new Date().toISOString(),
     }).eq('id', dispatch.id);
-    if (updateErr) throw new Error(`Sage posted ${sourceWarehouse} -> ${TRANSIT_WAREHOUSE_CODE}, but MES update failed: ${updateErr.message}`);
+    if (updateErr) throw new Error(`Sage saved Unprocessed IBT ${sageIbtNumber}, but MES update failed: ${updateErr.message}`);
   }
 
   return {
-    message: `Posted IBT ${ibtRef}: ${posted.length} item(s) from ${sourceWarehouse} to ${TRANSIT_WAREHOUSE_CODE} (Goods In Transit).`,
+    message: `Saved Unprocessed Sage IBT ${sageIbtNumber} (${description}, ${lines.length} line(s), Ref ${reference1}). Ready for Finance processing in Sage.`,
     details: {
       sdkBranchDispatchTransfer: {
+        mode: 'native_unprocessed_ibt',
+        ibtNumber: sageIbtNumber,
+        ibtId: res?.ibtId || null,
         dispatchNumber: dispatch.dispatch_number,
         sourceWarehouse,
-        destinationWarehouse: TRANSIT_WAREHOUSE_CODE,
-        items: posted,
+        destinationWarehouse,
+        items: summaryItems,
       },
     },
   };
 }
 
 // Stage 2 IBT: Upon Branch Confirmation, Finance processes final IBT -> GIT (14) -> Branch Warehouse
-// (Falls back to DEB -> Branch for legacy dispatches that did not go through GIT)
+// (If Stage 1 already raised a native Unprocessed Sage IBT in DEB, skip duplicate WHT posting so Finance
+// completes Issue/Receive cleanly on that single native Sage IBT without double-moving stock.)
 async function handleDispatch(syncEvent) {
   console.log('\n  -> Branch Dispatch Final IBT Transfer (SDK)');
   if (!SDK_API_KEY) throw new Error('Missing SAGE_SDK_API_KEY or HYPER_SAGE_API_KEY for protected Sage SDK API');
   const { data: dispatch, error } = await supabase.from('dispatch_orders')
-    .select('id, dispatch_number, physical_dnote_number, dispatch_type, status, branch_id, extra_items, ibt_transit_status, ibt_transit_reference, branch_confirmation_status, accounts_posting_status, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
+    .select('id, dispatch_number, physical_dnote_number, dispatch_type, status, branch_id, extra_items, ibt_transit_status, ibt_transit_reference, ibt_transit_sage_response, branch_confirmation_status, accounts_posting_status, branches(id, name, sage_warehouse_code, sage_warehouse_id), warehouses(code, name)')
     .eq('id', syncEvent.reference_id).single();
   if (error || !dispatch) throw new Error(`Dispatch not found: ${syncEvent.reference_id}`);
   if (dispatch.dispatch_type !== 'branch_transfer') throw new Error(`Dispatch ${dispatch.dispatch_number} is not a branch transfer; direct-customer dispatches require their sales-document workflow.`);
   if (dispatch.status !== 'delivered') throw new Error(`Dispatch ${dispatch.dispatch_number} is not delivered yet.`);
   if (dispatch.branch_confirmation_status !== 'confirmed') throw new Error(`Dispatch ${dispatch.dispatch_number} has not been confirmed by the receiving branch.`);
   if (dispatch.accounts_posting_status !== 'approved') throw new Error(`Dispatch ${dispatch.dispatch_number} has not been released by Finance.`);
+
+  if (dispatch.ibt_transit_sage_response?.mode === 'native_unprocessed_ibt') {
+    const ibtNum = dispatch.ibt_transit_sage_response?.ibtNumber || dispatch.ibt_transit_reference || 'Sage IBT';
+    return {
+      message: `Native Sage IBT ${ibtNum} was already raised in DEB -> ${dispatch.branches?.sage_warehouse_code || 'Branch'}. Skipped duplicate WHT transfer — Finance completes Issue/Receive directly on ${ibtNum} in Sage.`,
+      details: {
+        skippedDuplicateWht: true,
+        mode: 'native_unprocessed_ibt',
+        ibtNumber: ibtNum,
+      },
+    };
+  }
 
   const usedTransit = dispatch.ibt_transit_status === 'posted';
   const sourceWarehouse = usedTransit

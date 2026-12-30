@@ -252,20 +252,21 @@ export default function DispatchPage() {
         reference_type: 'dispatch_orders',
         reference_id: order.id,
         status: 'pending',
-        message: `Finance raised IBT ${ibtRef} (DEB -> GIT)`,
+        message: `Finance queued Unprocessed Sage IBT ${ibtRef} (DEB -> ${(order.branches as any)?.sage_warehouse_code || (order.branches as any)?.name || 'Branch'})`,
         details: {
           dispatch_number: order.dispatch_number,
           ibt_reference: ibtRef,
           branch_id: order.branch_id,
+          mode: 'native_unprocessed_ibt',
         },
       });
       if (syncErr) throw syncErr;
 
-      toast.success(`IBT ${ibtRef} raised — moving stock DEB → GIT (Goods In Transit) in Sage.`);
+      toast.success(`Unprocessed IBT queued for Sage (Ref ${ibtRef}) — will appear in Sage Warehouse IBT Issue.`);
       setIbtModalOrder(null);
       await fetchOrders();
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to raise IBT to Goods In Transit.');
+      toast.error(err?.message || 'Failed to queue Unprocessed IBT for Sage.');
     } finally {
       setRaisingIbtId(null);
     }
@@ -1407,7 +1408,7 @@ export default function DispatchPage() {
                         onClick={() => void handleRaiseIbtToTransit(o)}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition-all hover:bg-sky-700 active:scale-95 disabled:opacity-50"
                       >
-                        <ArrowRight className="h-3.5 w-3.5" /> {ibtStatus === 'failed' ? 'Retry IBT → GIT' : 'Raise IBT → GIT'}
+                        <ArrowRight className="h-3.5 w-3.5" /> {ibtStatus === 'failed' ? 'Retry Sage IBT' : 'Raise Sage IBT'}
                       </button>
                     ) : (
                       <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600">
@@ -2685,9 +2686,10 @@ export default function DispatchPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Finance Raise IBT -> GIT Approval Modal */}
+      {/* Finance Raise Unprocessed Native Sage IBT Approval Modal */}
       {ibtModalOrder && (() => {
         const destName = (ibtModalOrder.branches as any)?.name || 'Branch';
+        const destWhCode = String((ibtModalOrder.branches as any)?.sage_warehouse_code || destName).toUpperCase();
         const dnoteLabel = ibtModalOrder.physical_dnote_number ? `DN ${ibtModalOrder.physical_dnote_number}` : ibtModalOrder.dispatch_number;
         const totalBagsModal = ibtModalItems.reduce((s, it) => {
           const pack = bagSizeKg(it.bag_size_kg, 50);
@@ -2713,9 +2715,9 @@ export default function DispatchPage() {
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm sm:text-base font-extrabold tracking-tight">Raise Finance IBT to Goods In Transit</h3>
+                      <h3 className="text-sm sm:text-base font-extrabold tracking-tight">Raise Unprocessed Sage IBT (DEB)</h3>
                       <span className="rounded-full bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-200">
-                        DEB → GIT
+                        DEB → {destWhCode} · UNPROCESSED
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-300 font-mono truncate">
@@ -2741,11 +2743,11 @@ export default function DispatchPage() {
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
                   <div className="md:col-span-7 grid grid-cols-3 gap-2">
                     <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
-                      <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Sage Route</p>
+                      <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Sage IBT Route</p>
                       <p className="mt-0.5 text-xs font-extrabold text-[#0a1829]">
-                        DEB <span className="text-teal-600">→</span> GIT
+                        DEB <span className="text-teal-600">→</span> {destWhCode}
                       </p>
-                      <p className="text-[10.5px] font-semibold text-slate-500 truncate">To {destName}</p>
+                      <p className="text-[10.5px] font-semibold text-slate-500 truncate">Unprocessed · GIT/VG/DG</p>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
                       <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Truck &amp; Driver</p>
@@ -2783,7 +2785,7 @@ export default function DispatchPage() {
                 {/* Product Lines — 2-Column Compact Grid so 16+ Lines Fit at Once */}
                 <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
                   <div className="flex items-center justify-between bg-[#0a1829] px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-200">
-                    <span>Products Moving DEB (17) → GIT (14)</span>
+                    <span>Native Sage IBT Lines · DEB (17) → {destWhCode} (Unprocessed)</span>
                     <span className="font-mono text-teal-300">{ibtModalItems.length} line{ibtModalItems.length === 1 ? '' : 's'} · {totalBagsModal.toLocaleString()} bags</span>
                   </div>
                   {ibtModalLoading ? (
@@ -2824,7 +2826,7 @@ export default function DispatchPage() {
               {/* Sticky Action Footer */}
               <div className="shrink-0 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3">
                 <p className="hidden sm:block text-[11px] text-slate-500">
-                  Moves stock <strong>DEB → GIT</strong> now; final <strong>GIT → {destName}</strong> posts after branch receipt.
+                  Saves an <strong>Unprocessed IBT</strong> in Sage (<strong>DEB → {destWhCode}</strong>). Finance opens &amp; processes it in Sage Warehouse IBT Issue.
                 </p>
                 <div className="flex items-center gap-2 ml-auto">
                   <button
@@ -2842,7 +2844,7 @@ export default function DispatchPage() {
                     className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50"
                   >
                     <ShieldCheck className="h-4 w-4" />
-                    {isSubmitting ? 'Posting to Sage...' : 'Approve & Post IBT to GIT'}
+                    {isSubmitting ? 'Saving in Sage...' : 'Save Unprocessed IBT in Sage'}
                   </button>
                 </div>
               </div>

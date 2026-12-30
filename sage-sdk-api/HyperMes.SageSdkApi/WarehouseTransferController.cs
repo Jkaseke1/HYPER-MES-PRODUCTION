@@ -1,6 +1,8 @@
 ﻿using Pastel.Evolution;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Web.Http;
 
@@ -11,6 +13,10 @@ namespace SDK_Test
     {
         private static readonly ConcurrentDictionary<string, bool> PostedReferences =
             new ConcurrentDictionary<string, bool>(
+                StringComparer.OrdinalIgnoreCase);
+
+        private static readonly ConcurrentDictionary<string, string> SavedIbtNumbers =
+            new ConcurrentDictionary<string, string>(
                 StringComparer.OrdinalIgnoreCase);
 
         [HttpPost]
@@ -189,8 +195,11 @@ namespace SDK_Test
             {
                 return CreateTransfer(request, reference);
             }
-            catch (EvolutionException ex) when (SdkSession.IsRecoverableConnectionError(ex))
+            catch (EvolutionException ex)
             {
+                if (!SdkSession.IsRecoverableConnectionError(ex))
+                    throw;
+
                 // Object construction only reads Sage master data. Reconnect and retrying
                 // here is safe because transfer.Post() has not been reached yet.
                 SdkSession.Reconnect();
@@ -257,6 +266,322 @@ namespace SDK_Test
                 reference = request.Reference.Trim(),
                 reference2 = request.Reference2
             };
+        }
+
+        // =========================================================================
+        // Native Sage 200 Evolution Warehouse IBT (Unprocessed Issue saved in DEB)
+        // =========================================================================
+
+        [HttpPost]
+        [Route("ibt/validate")]
+        public IHttpActionResult ValidateUnprocessedIbt(WarehouseIbtRequest request)
+        {
+            var error = ValidateIbtRequest(request);
+            if (error != null)
+                return BadRequest(error);
+
+            try
+            {
+                ValidateIbtAgainstSage(request);
+            }
+            catch (Exception initialException)
+            {
+                try
+                {
+                    lock (SdkSession.OperationLock)
+                    {
+                        SdkSession.Reconnect();
+                    }
+                    ValidateIbtAgainstSage(request);
+                }
+                catch (Exception retryException)
+                {
+                    return Content(HttpStatusCode.BadRequest, new
+                    {
+                        status = "failed",
+                        environment = SageRuntime.EnvironmentName,
+                        action = "warehouse-ibt-validation",
+                        message = "Sage " + SageRuntime.EnvironmentName + " could not validate this Warehouse IBT.",
+                        exceptionMessage = retryException.Message,
+                        initialExceptionMessage = initialException.Message
+                    });
+                }
+            }
+
+            return Ok(new
+            {
+                status = "validated",
+                environment = SageRuntime.EnvironmentName,
+                action = "warehouse-ibt-unprocessed",
+                sageConnection = "verified",
+                sagePosting = "not performed",
+                message = "Validated against Sage " + SageRuntime.EnvironmentName + ". No Sage IBT was created.",
+                fromWarehouse = request.FromWarehouse.Trim().ToUpperInvariant(),
+                toWarehouse = request.ToWarehouse.Trim().ToUpperInvariant(),
+                lineCount = request.Lines.Count
+            });
+        }
+
+        [HttpPost]
+        [Route("ibt/post")]
+        public IHttpActionResult SaveUnprocessedIbt(WarehouseIbtRequest request)
+        {
+            var error = ValidateIbtRequest(request);
+            if (error != null)
+                return BadRequest(error);
+
+            if (!request.ConfirmPost)
+            {
+                return BadRequest(
+                    "Posting is blocked. Set confirmPost to true only after Finance approval.");
+            }
+
+            var idempotencyKey = BuildIbtIdempotencyKey(request);
+            if (!SavedIbtNumbers.TryAdd(idempotencyKey, "IN_FLIGHT"))
+            {
+                string existingNumber;
+                if (SavedIbtNumbers.TryGetValue(idempotencyKey, out existingNumber)
+                    && !string.Equals(existingNumber, "IN_FLIGHT", StringComparison.Ordinal))
+                {
+                    return Ok(new
+                    {
+                        status = "saved",
+                        alreadySaved = true,
+                        environment = SageRuntime.EnvironmentName,
+                        action = "warehouse-ibt-unprocessed",
+                        mode = "native_unprocessed_ibt",
+                        ibtNumber = existingNumber,
+                        ibtStatus = "UnprocessedIssue",
+                        message = "Unprocessed IBT " + existingNumber + " was already saved in Sage."
+                    });
+                }
+
+                return StatusCode(HttpStatusCode.Conflict);
+            }
+
+            try
+            {
+                string savedIbtNumber;
+                int savedIbtId;
+                string savedStatus;
+                int savedGitWhseId;
+                int savedVgWhseId;
+                int savedDgWhseId;
+                DateTime savedAtUtc;
+                string fromCode = request.FromWarehouse.Trim().ToUpperInvariant();
+                string toCode = request.ToWarehouse.Trim().ToUpperInvariant();
+
+                lock (SdkSession.OperationLock)
+                {
+                    SdkSession.EnsureConnected();
+                    var ibt = PrepareUnprocessedIbtWithReconnect(request, fromCode, toCode);
+                    ibt.Save();
+                    savedIbtNumber = ibt.Number;
+                    savedIbtId = ibt.ID;
+                    savedStatus = ibt.Status.ToString();
+                    savedGitWhseId = ibt.InTransitWarehouseID;
+                    savedVgWhseId = ibt.VarianceWarehouseID;
+                    savedDgWhseId = ibt.DamagedWarehouseID;
+                    savedAtUtc = DateTime.UtcNow;
+                }
+
+                SavedIbtNumbers[idempotencyKey] = savedIbtNumber ?? "SAVED";
+
+                return Ok(new
+                {
+                    status = "saved",
+                    environment = SageRuntime.EnvironmentName,
+                    action = "warehouse-ibt-unprocessed",
+                    mode = "native_unprocessed_ibt",
+                    sagePosting = "unprocessed_ibt_saved",
+                    ibtId = savedIbtId,
+                    ibtNumber = savedIbtNumber,
+                    ibtStatus = savedStatus,
+                    fromWarehouse = fromCode,
+                    toWarehouse = toCode,
+                    inTransitWarehouseId = savedGitWhseId,
+                    varianceWarehouseId = savedVgWhseId,
+                    damagedWarehouseId = savedDgWhseId,
+                    reference1 = (request.Reference1 ?? "").Trim(),
+                    reference2 = (request.Reference2 ?? "").Trim(),
+                    description = BuildIbtDescription(request, fromCode, toCode),
+                    lineCount = request.Lines.Count,
+                    savedAtUtc = savedAtUtc.ToString("o"),
+                    message = "Saved Unprocessed IBT " + savedIbtNumber + " in Sage " + SageRuntime.EnvironmentName + " (" + fromCode + " -> " + toCode + ")."
+                });
+            }
+            catch (Exception ex)
+            {
+                string removed;
+                SavedIbtNumbers.TryRemove(idempotencyKey, out removed);
+
+                return Content(HttpStatusCode.InternalServerError, new
+                {
+                    status = "failed",
+                    environment = SageRuntime.EnvironmentName,
+                    action = "warehouse-ibt-unprocessed",
+                    message = "Sage " + SageRuntime.EnvironmentName + " could not save this Unprocessed Warehouse IBT.",
+                    exception = ex.GetType().FullName,
+                    exceptionMessage = ex.Message
+                });
+            }
+        }
+
+        private static string ValidateIbtRequest(WarehouseIbtRequest request)
+        {
+            if (request == null)
+                return "A JSON warehouse-ibt request is required.";
+
+            if (string.IsNullOrWhiteSpace(request.FromWarehouse))
+                return "FromWarehouse is required.";
+
+            if (string.IsNullOrWhiteSpace(request.ToWarehouse))
+                return "ToWarehouse is required.";
+
+            if (request.FromWarehouse.Trim().Equals(request.ToWarehouse.Trim(), StringComparison.OrdinalIgnoreCase))
+                return "FromWarehouse and ToWarehouse must be different.";
+
+            if (request.Lines == null || request.Lines.Count == 0)
+                return "At least one IBT line item is required.";
+
+            for (int i = 0; i < request.Lines.Count; i++)
+            {
+                var line = request.Lines[i];
+                if (line == null || string.IsNullOrWhiteSpace(line.ItemCode))
+                    return "Line " + (i + 1) + " is missing ItemCode.";
+                if (line.Quantity <= 0)
+                    return "Line " + (i + 1) + " (" + line.ItemCode + ") must have Quantity greater than zero.";
+            }
+
+            return null;
+        }
+
+        private static string BuildIbtIdempotencyKey(WarehouseIbtRequest request)
+        {
+            if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
+                return "IBT|" + request.IdempotencyKey.Trim().ToUpperInvariant();
+
+            var ref1 = (request.Reference1 ?? "").Trim().ToUpperInvariant();
+            var fromCode = request.FromWarehouse.Trim().ToUpperInvariant();
+            var toCode = request.ToWarehouse.Trim().ToUpperInvariant();
+            var linesSig = string.Join(";", request.Lines.Select(l =>
+                l.ItemCode.Trim().ToUpperInvariant() + ":" + l.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            return string.Join("|", "IBT", fromCode, toCode, ref1, linesSig);
+        }
+
+        private static string BuildIbtDescription(WarehouseIbtRequest request, string fromCode, string toCode)
+        {
+            var desc = string.IsNullOrWhiteSpace(request.Description)
+                ? (fromCode + " TO " + toCode)
+                : request.Description.Trim();
+            return desc.Length > 40 ? desc.Substring(0, 40) : desc;
+        }
+
+        private static void ValidateIbtAgainstSage(WarehouseIbtRequest request)
+        {
+            string fromCode = request.FromWarehouse.Trim().ToUpperInvariant();
+            string toCode = request.ToWarehouse.Trim().ToUpperInvariant();
+            string gitCode = string.IsNullOrWhiteSpace(request.InTransitWarehouse) ? "GIT" : request.InTransitWarehouse.Trim().ToUpperInvariant();
+            string vgCode = string.IsNullOrWhiteSpace(request.VarianceWarehouse) ? "VG" : request.VarianceWarehouse.Trim().ToUpperInvariant();
+            string dgCode = string.IsNullOrWhiteSpace(request.DamagedWarehouse) ? "DG" : request.DamagedWarehouse.Trim().ToUpperInvariant();
+
+            lock (SdkSession.OperationLock)
+            {
+                SdkSession.EnsureConnected();
+                new Warehouse(fromCode);
+                new Warehouse(toCode);
+                new Warehouse(gitCode);
+                new Warehouse(vgCode);
+                new Warehouse(dgCode);
+                foreach (var line in request.Lines)
+                {
+                    CreateInventoryItemReference(line.ItemCode);
+                }
+            }
+        }
+
+        private static WarehouseIBT PrepareUnprocessedIbtWithReconnect(
+            WarehouseIbtRequest request,
+            string fromCode,
+            string toCode)
+        {
+            try
+            {
+                return CreateUnprocessedIbt(request, fromCode, toCode);
+            }
+            catch (EvolutionException ex)
+            {
+                if (!SdkSession.IsRecoverableConnectionError(ex))
+                    throw;
+
+                SdkSession.Reconnect();
+                return CreateUnprocessedIbt(request, fromCode, toCode);
+            }
+        }
+
+        private static WarehouseIBT CreateUnprocessedIbt(
+            WarehouseIbtRequest request,
+            string fromCode,
+            string toCode)
+        {
+            var sageAgentName = (request.UserName ?? "PlantControl").Trim();
+            if (sageAgentName.Length > 50) sageAgentName = sageAgentName.Substring(0, 50);
+            try
+            {
+                var sageAgent = Agent.GetByName(sageAgentName);
+                if (sageAgent != null && sageAgent.IsActive)
+                    DatabaseContext.CurrentAgent = sageAgent;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Sage agent mapping skipped for IBT user '" + sageAgentName + "': " + ex.Message);
+            }
+
+            var whFrom = new Warehouse(fromCode);
+            var whTo = new Warehouse(toCode);
+
+            var txDate = (request.TransactionDate ?? DateTime.Today).Date;
+            var ref1 = (request.Reference1 ?? "").Trim();
+            if (ref1.Length > 50) ref1 = ref1.Substring(0, 50);
+            var ref2 = (request.Reference2 ?? "").Trim();
+            if (ref2.Length > 50) ref2 = ref2.Substring(0, 50);
+
+            // Sage Evolution automatically populates InTransitWarehouseID (GIT=14),
+            // VarianceWarehouseID (VG=15), DamagedWarehouseID (DG=16), and saves
+            // with Status = UnprocessedIssue (0) / Action = Saved (0) on ibt.Save().
+            var ibt = new WarehouseIBT
+            {
+                WarehouseFrom = whFrom,
+                WarehouseTo = whTo,
+                Description = BuildIbtDescription(request, fromCode, toCode),
+                Reference1 = ref1,
+                Reference2 = ref2,
+                IssuedDate = txDate,
+                ReceivedDate = txDate
+            };
+
+            foreach (var reqLine in request.Lines)
+            {
+                var invItem = CreateInventoryItemReference(reqLine.ItemCode);
+                var lineRef = string.IsNullOrWhiteSpace(reqLine.Reference) ? ref1 : reqLine.Reference.Trim();
+                if (lineRef.Length > 50) lineRef = lineRef.Substring(0, 50);
+
+                var lineDesc = string.IsNullOrWhiteSpace(reqLine.Description)
+                    ? (invItem.Description ?? reqLine.ItemCode.Trim())
+                    : reqLine.Description.Trim();
+                if (lineDesc.Length > 40) lineDesc = lineDesc.Substring(0, 40);
+
+                var ibtLine = new WarehouseIBTLine
+                {
+                    InventoryItem = invItem,
+                    QuantityIssued = (double)reqLine.Quantity,
+                    Reference = lineRef,
+                    Description = lineDesc
+                };
+                ibt.Detail.Add(ibtLine);
+            }
+
+            return ibt;
         }
     }
 }
