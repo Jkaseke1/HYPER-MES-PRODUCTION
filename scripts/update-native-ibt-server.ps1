@@ -74,9 +74,13 @@ try {
   Copy-Item $stageReq $sdkReqFile -Force
   Copy-Item $stageCtrl $sdkCtrlFile -Force
 
+  & $msbuild $csproj /p:Configuration=Release /t:Build /v:minimal
+  if ($LASTEXITCODE -ne 0) {
+    throw "MSBuild (Release) failed with exit code $LASTEXITCODE."
+  }
   & $msbuild $csproj /p:Configuration=Debug /t:Build /v:minimal
   if ($LASTEXITCODE -ne 0) {
-    throw "MSBuild failed with exit code $LASTEXITCODE."
+    throw "MSBuild (Debug) failed with exit code $LASTEXITCODE."
   }
 }
 catch {

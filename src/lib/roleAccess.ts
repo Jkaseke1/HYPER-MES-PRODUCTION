@@ -67,6 +67,15 @@ const INVENTORY_SECTION_PATHS = [
   '/reports/logistics-stock-movement',
 ];
 
+const WAREHOUSE_DISPATCH_SECTION_PATHS = [
+  '/finished-goods',
+  '/branch-ordering',
+  '/dispatch',
+  '/dispatch-planning',
+  '/fleet',
+  '/reports/logistics-stock-movement',
+];
+
 const MATERIAL_TRANSFER_CREATOR_ROLES = new Set([
   'admin',
   'md',
@@ -138,7 +147,9 @@ export function canAccessPath(role: MesRole, path: string, profile?: AccessProfi
   if (isFullAccessRole(role)) return true;
   if (
     isMatthewJongaInventoryUser(profile) &&
-    INVENTORY_SECTION_PATHS.some((invPath) => cleanPath === invPath || cleanPath.startsWith(`${invPath}/`))
+    [...INVENTORY_SECTION_PATHS, ...WAREHOUSE_DISPATCH_SECTION_PATHS].some(
+      (allowedPath) => cleanPath === allowedPath || cleanPath.startsWith(`${allowedPath}/`)
+    )
   ) {
     return true;
   }

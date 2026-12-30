@@ -24,7 +24,7 @@ import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { canAccessPath } from '../lib/roleAccess';
+import { canAccessPath, isMatthewJongaInventoryUser } from '../lib/roleAccess';
 import { bagSizeKg, bagsFromKg } from '../lib/bagUnits';
 import NewBranchReorderModal, {
   inferBagKg,
@@ -265,11 +265,12 @@ export default function BranchOrderingPage() {
   const navigate = useNavigate();
 
   const role = (profile?.role || '').toLowerCase();
-  const isAdmin = ['admin', 'administrator', 'md', 'managing_director'].includes(role);
-  const canDeleteOrder = ['admin', 'administrator'].includes(role);
-  const isHeadOfficeRole = ['admin', 'administrator', 'md', 'managing_director', 'finance', 'accountant', 'production_manager', 'logistics'].includes(role);
+  const isMatthewJonga = isMatthewJongaInventoryUser(profile);
+  const isAdmin = ['admin', 'administrator', 'md', 'managing_director'].includes(role) || isMatthewJonga;
+  const canDeleteOrder = ['admin', 'administrator'].includes(role) || isMatthewJonga;
+  const isHeadOfficeRole = ['admin', 'administrator', 'md', 'managing_director', 'finance', 'accountant', 'production_manager', 'logistics'].includes(role) || isMatthewJonga;
   const scopedBranchId: string | null = !isHeadOfficeRole && (profile as any)?.branch_id ? String((profile as any).branch_id) : null;
-  const canApproveReorder = ['admin', 'md', 'finance', 'accountant', 'production_manager', 'logistics'].includes(role);
+  const canApproveReorder = ['admin', 'md', 'finance', 'accountant', 'production_manager', 'logistics'].includes(role) || isMatthewJonga;
   const canCreateDNote = canAccessPath(profile?.role, '/dispatch', profile);
 
   const [loading, setLoading] = useState(true);
