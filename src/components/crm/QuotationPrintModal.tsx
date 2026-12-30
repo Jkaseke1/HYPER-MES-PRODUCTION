@@ -14,6 +14,7 @@ export interface QuotationLineItem {
   discount_pct: number;
   vat_pct?: number;
   line_total: number;
+  is_custom?: boolean;
 }
 
 export interface QuotationBankingDetails {
@@ -114,6 +115,17 @@ function fmtDateSlash(val?: string | null): string {
   return format(d, 'dd/MM/yyyy');
 }
 
+function fmtDateTimeSlash(quoteDate?: string | null, createdAt?: string | null): string {
+  const datePart = fmtDateSlash(quoteDate || createdAt);
+  if (createdAt && createdAt.length > 10) {
+    const dt = new Date(createdAt);
+    if (Number.isFinite(dt.getTime())) {
+      return `${datePart} ${format(dt, 'HH:mm')}`;
+    }
+  }
+  return datePart;
+}
+
 function esc(val?: string | null): string {
   return String(val || '')
     .replace(/&/g, '&amp;')
@@ -177,7 +189,7 @@ function buildQuotationTerms(q: PrintableQuotation): string[] {
 
 export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{ file: File; filename: string; doc: jsPDF }> {
   const cur = normalizeQuotationCurrency(q.currency);
-  const dateStr = fmtDateSlash(q.quote_date || q.created_at);
+  const dateStr = fmtDateTimeSlash(q.quote_date, q.created_at);
   const shipTo = q.ship_to || q.customer_name;
   const accountCode = q.account_code || 'GRA0001';
   const bank: QuotationBankingDetails = { ...DEFAULT_BANKING_DETAILS, ...(q.banking_details || {}) };
@@ -514,7 +526,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
   if (!open || !quotation) return null;
 
   const cur = normalizeQuotationCurrency(quotation.currency);
-  const dateStr = fmtDateSlash(quotation.quote_date || quotation.created_at);
+  const dateStr = fmtDateTimeSlash(quotation.quote_date, quotation.created_at);
   const shipTo = quotation.ship_to || quotation.customer_name;
   const accountCode = quotation.account_code || 'GRA0001';
   const bank: QuotationBankingDetails = {
@@ -752,7 +764,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
                 Official Hyperfeeds Quotation · {quotation.quote_number}
               </h3>
               <p className="text-[10.5px] text-slate-300 truncate">
-                {quotation.customer_name} · {cur} {fmtMoney(grandTotal)}
+                {quotation.customer_name} · {cur} {fmtMoney(grandTotal)} · Raised {dateStr}
                 {quotation.rep_name ? ` · Prepared by ${quotation.rep_name}` : ''}
               </p>
             </div>

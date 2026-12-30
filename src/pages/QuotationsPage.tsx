@@ -84,6 +84,7 @@ interface DraftLine {
   discount_amount_raw: string;
   discount_pct_raw: string;
   vat_pct_raw: string;
+  is_custom?: boolean;
 }
 
 const PRICE_MEMORY_STORAGE_KEY = 'hyperfeeds_quote_price_memory_v1';
@@ -169,18 +170,19 @@ interface SavedInProgressQuotationDraft {
   };
 }
 
-function makeEmptyDraftLine(): DraftLine {
+function makeEmptyDraftLine(isCustom = false, initialDescription = ''): DraftLine {
   return {
     rowKey: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     formulation_id: null,
-    item_code: '',
-    description: '',
+    item_code: isCustom ? 'CUSTOM' : '',
+    description: initialDescription,
     quantity_raw: '',
     unit: '',
     unit_price_raw: '',
     discount_amount_raw: '',
     discount_pct_raw: '0',
     vat_pct_raw: '0',
+    is_custom: isCustom,
   };
 }
 
@@ -198,6 +200,13 @@ function safeDateDisplay(val?: string | null): string {
   const d = new Date(val.length === 10 ? `${val}T00:00:00` : val);
   if (!Number.isFinite(d.getTime())) return '—';
   return format(d, 'dd MMM yyyy');
+}
+
+function safeTimeDisplay(val?: string | null): string {
+  if (!val || val.length <= 10) return '';
+  const d = new Date(val);
+  if (!Number.isFinite(d.getTime())) return '';
+  return format(d, 'HH:mm');
 }
 
 export default function QuotationsPage() {
@@ -340,6 +349,7 @@ export default function QuotationsPage() {
             discount_amount_raw: String(l?.discount_amount_raw ?? ''),
             discount_pct_raw: String(l?.discount_pct_raw ?? '0'),
             vat_pct_raw: String(l?.vat_pct_raw ?? '0'),
+            is_custom: Boolean(l?.is_custom),
           }))
         : [makeEmptyDraftLine()]
     );
@@ -793,6 +803,7 @@ export default function QuotationsPage() {
               discount_amount_raw: derivedDiscAmt,
               discount_pct_raw: String(l.discount_pct ?? 0),
               vat_pct_raw: String(l.vat_pct ?? 0),
+              is_custom: Boolean(l.is_custom) || String(l.item_code || '').trim().toUpperCase() === 'CUSTOM',
             };
           })
         : [makeEmptyDraftLine()]
@@ -853,6 +864,7 @@ export default function QuotationsPage() {
               unit: item.unit,
               unit_price_raw: resolvedPrice !== undefined ? String(resolvedPrice) : row.unit_price_raw,
               vat_pct_raw: liveSage ? String(liveSage.vatPct) : row.vat_pct_raw,
+              is_custom: false,
             }
       )
     );
@@ -1183,8 +1195,8 @@ export default function QuotationsPage() {
         toast.error(`Enter a quantity greater than zero for ${l.description || l.item_code}.`);
         return;
       }
-      const normalizedCode = l.item_code.trim().toUpperCase() || 'ITEM';
-      const liveSage = activeSagePriceMap.get(normalizedCode);
+      const normalizedCode = l.item_code.trim().toUpperCase() || (l.is_custom ? 'CUSTOM' : 'ITEM');
+      const liveSage = l.is_custom ? undefined : activeSagePriceMap.get(normalizedCode);
 
       // Enforce live Sage selling price for non-Finance users so prices cannot be tampered with
       let effectivePrice = l.price;
@@ -1225,13 +1237,15 @@ export default function QuotationsPage() {
       finalTaxTotal += lineTax;
       if (effectiveDiscPct > finalMaxDiscPct) finalMaxDiscPct = effectiveDiscPct;
 
-      const normalizedDescription = ensurePackSizeInDescription(
-        l.description.trim() || normalizedCode,
-        normalizedCode,
-        sageDescriptionByCode.get(normalizedCode)
-      );
+      const normalizedDescription = l.is_custom
+        ? (l.description.trim() || normalizedCode)
+        : ensurePackSizeInDescription(
+            l.description.trim() || normalizedCode,
+            normalizedCode,
+            sageDescriptionByCode.get(normalizedCode)
+          );
       validLines.push({
-        formulation_id: l.formulation_id,
+        formulation_id: l.is_custom ? null : l.formulation_id,
         item_code: normalizedCode,
         description: normalizedDescription,
         quantity: Math.round(l.qty * 100) / 100,
@@ -1240,6 +1254,7 @@ export default function QuotationsPage() {
         discount_pct: effectiveDiscPct,
         vat_pct: effectiveVatPct,
         line_total: Math.round(lineTotal * 100) / 100,
+        ...(l.is_custom ? { is_custom: true } : {}),
       });
     }
 
@@ -1853,6 +1868,11 @@ export default function QuotationsPage() {
                         </button>
                         <p className="mt-0.5 text-[10px] font-medium text-slate-400">
                           {safeDateDisplay(q.quote_date || q.created_at)}
+                          {safeTimeDisplay(q.created_at) && (
+                            <span className="ml-1 font-mono text-slate-500">
+                              · {safeTimeDisplay(q.created_at)}
+                            </span>
+                          )}
                           {q.revision > 1 && (
                             <span className="ml-1 rounded bg-slate-100 px-1 text-[9px] font-bold text-slate-500">
                               R{q.revision}
@@ -2115,7 +2135,8 @@ export default function QuotationsPage() {
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
                   <span className="text-[11px] text-slate-400">
-                    {safeDateDisplay(q.quote_date || q.created_at)} · {q.rep_name}
+                    {safeDateDisplay(q.quote_date || q.created_at)}
+                    {safeTimeDisplay(q.created_at) ? ` · ${safeTimeDisplay(q.created_at)}` : ''} · {q.rep_name}
                   </span>
                   <div className="flex items-center gap-1.5">
                     {q.status === 'pending_credit_approval' && !isFinanceOrAdmin ? (
@@ -2511,33 +2532,87 @@ export default function QuotationsPage() {
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setDraftLines((prev) => [...prev, makeEmptyDraftLine()])}
-                    className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-100"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Add Line
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDraftLines((prev) => [...prev, makeEmptyDraftLine(true)])}
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
+                      title="Quote a material, service, or item not listed in the system catalog"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Other / Custom Material
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftLines((prev) => [...prev, makeEmptyDraftLine()])}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-100"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Line
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2.5">
                   {computedDraft.evaluated.map((line, idx) => {
+                    const isCustomRow = Boolean(line.is_custom);
                     return (
                       <div
                         key={line.rowKey}
-                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 grid grid-cols-12 gap-2 items-end"
+                        className={`rounded-xl border p-2.5 grid grid-cols-12 gap-2 items-end ${
+                          isCustomRow
+                            ? 'border-indigo-200 bg-indigo-50/40'
+                            : 'border-slate-200 bg-slate-50/70'
+                        }`}
                       >
+                        {isCustomRow && (
+                          <div className="col-span-12 flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-indigo-200/70">
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-indigo-800">
+                              Custom / Non-System Material
+                            </span>
+                            <div className="flex items-center gap-2 text-[10.5px]">
+                              <label className="flex items-center gap-1 font-semibold text-slate-600">
+                                <span>Unit:</span>
+                                <input
+                                  type="text"
+                                  value={line.unit}
+                                  onChange={(e) =>
+                                    setDraftLines((prev) =>
+                                      prev.map((r) => (r.rowKey === line.rowKey ? { ...r, unit: e.target.value } : r))
+                                    )
+                                  }
+                                  placeholder="e.g. bags, kg, each"
+                                  className="w-24 rounded-md border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                                />
+                              </label>
+                              <label className="flex items-center gap-1 font-semibold text-slate-600">
+                                <span>VAT %:</span>
+                                <select
+                                  value={String(Number(line.vat_pct_raw || 0))}
+                                  onChange={(e) =>
+                                    setDraftLines((prev) =>
+                                      prev.map((r) => (r.rowKey === line.rowKey ? { ...r, vat_pct_raw: e.target.value } : r))
+                                    )
+                                  }
+                                  className="rounded-md border border-indigo-200 bg-white px-1.5 py-0.5 text-[11px] font-mono font-bold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                                >
+                                  <option value="0">0%</option>
+                                  <option value="15">15%</option>
+                                </select>
+                              </label>
+                            </div>
+                          </div>
+                        )}
+
                         {/* Searchable SKU / Pop-out Catalog Picker */}
                         <div className="col-span-12 sm:col-span-3">
                           <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                            Item Code #{idx + 1} *
+                            {isCustomRow ? `Custom Code #${idx + 1}` : `Item Code #${idx + 1} *`}
                           </label>
                           <div className="flex items-center gap-1.5">
                             <input
                               type="text"
                               value={line.item_code}
                               onClick={() => {
-                                if (!String(line.item_code || '').trim()) {
+                                if (!isCustomRow && !String(line.item_code || '').trim()) {
                                   setCatalogQuery('');
                                   setCatalogCategory('All');
                                   setOpenCatalogRowKey(line.rowKey);
@@ -2549,13 +2624,17 @@ export default function QuotationsPage() {
                                   prev.map((r) => (r.rowKey === line.rowKey ? { ...r, item_code: val } : r))
                                 );
                               }}
-                              placeholder="Click to search..."
-                              className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-extrabold uppercase text-slate-900 focus:border-teal-600 focus:outline-none"
+                              placeholder={isCustomRow ? 'CUSTOM (optional)' : 'Click to search...'}
+                              className={`w-full min-w-0 rounded-lg border bg-white px-2.5 py-1.5 font-mono text-xs font-extrabold uppercase text-slate-900 focus:outline-none ${
+                                isCustomRow
+                                  ? 'border-indigo-300 focus:border-indigo-600'
+                                  : 'border-slate-300 focus:border-teal-600'
+                              }`}
                             />
                             <button
                               type="button"
                               onClick={() => {
-                                setCatalogQuery(line.item_code || '');
+                                setCatalogQuery(isCustomRow ? '' : (line.item_code || ''));
                                 setCatalogCategory('All');
                                 setOpenCatalogRowKey(line.rowKey);
                               }}
@@ -2571,18 +2650,27 @@ export default function QuotationsPage() {
                         {/* Item Description */}
                         <div className="col-span-12 sm:col-span-3">
                           <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                            Item Description *
+                            {isCustomRow ? 'Material / Item Name *' : 'Item Description *'}
                           </label>
                           <input
                             type="text"
+                            autoFocus={isCustomRow && !line.description}
                             value={line.description}
                             onChange={(e) =>
                               setDraftLines((prev) =>
                                 prev.map((r) => (r.rowKey === line.rowKey ? { ...r, description: e.target.value } : r))
                               )
                             }
-                            placeholder="e.g. Day Old Broiler Chicks / Broiler Starter 50kg"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
+                            placeholder={
+                              isCustomRow
+                                ? 'Type any non-system material, packaging, transport or item...'
+                                : 'e.g. Day Old Broiler Chicks / Broiler Starter 50kg'
+                            }
+                            className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none ${
+                              isCustomRow
+                                ? 'border-indigo-300 focus:border-indigo-600'
+                                : 'border-slate-300 focus:border-teal-600'
+                            }`}
                           />
                         </div>
 
@@ -2606,10 +2694,11 @@ export default function QuotationsPage() {
                           />
                         </div>
 
-                        {/* Price (Incl.) — locked to live Sage price for non-Finance users */}
+                        {/* Price (Incl.) — locked to live Sage price for non-Finance users on catalog items; always editable on Custom items */}
                         {(() => {
                           const codeKey = String(line.item_code || '').trim().toUpperCase();
                           const hasLockedSagePrice =
+                            !isCustomRow &&
                             !isFinanceOrAdmin &&
                             Boolean(codeKey) &&
                             ((activeSagePriceMap.get(codeKey)?.incl ?? 0) > 0 || SEED_PRICES[codeKey] !== undefined);
@@ -2747,6 +2836,13 @@ export default function QuotationsPage() {
                       className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-teal-700"
                     >
                       <Plus className="h-3.5 w-3.5" /> Add Line &amp; Browse Products
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftLines((prev) => [...prev, makeEmptyDraftLine(true)])}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-indigo-700"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Other / Custom Material
                     </button>
                     <button
                       type="button"
@@ -3119,15 +3215,26 @@ export default function QuotationsPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        const custom = catalogQuery.trim().toUpperCase();
+                        const raw = catalogQuery.trim();
                         setDraftLines((prev) =>
-                          prev.map((r) => (r.rowKey === openCatalogRowKey ? { ...r, item_code: custom } : r))
+                          prev.map((r) =>
+                            r.rowKey === openCatalogRowKey
+                              ? {
+                                  ...r,
+                                  formulation_id: null,
+                                  item_code: 'CUSTOM',
+                                  description: raw,
+                                  is_custom: true,
+                                }
+                              : r
+                          )
                         );
                         setOpenCatalogRowKey(null);
+                        setCatalogQuery('');
                       }}
-                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#0a1829] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#162d47]"
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-indigo-700"
                     >
-                      Use Custom Code &ldquo;{catalogQuery.trim().toUpperCase()}&rdquo;
+                      <Plus className="h-3.5 w-3.5" /> Add &ldquo;{catalogQuery.trim()}&rdquo; as Custom / Non-System Material
                     </button>
                   )}
                 </div>
@@ -3135,15 +3242,41 @@ export default function QuotationsPage() {
             </div>
 
             {/* Footer */}
-            <div className="shrink-0 flex items-center justify-between border-t border-slate-200 bg-slate-50 px-5 py-2.5 text-[11px] text-slate-500">
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-2.5 text-[11px] text-slate-500">
               <span>Showing {filteredCatalog.length} product(s)</span>
-              <button
-                type="button"
-                onClick={() => setOpenCatalogRowKey(null)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-bold text-slate-700 hover:bg-slate-100"
-              >
-                Close
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const typed = catalogQuery.trim();
+                    setDraftLines((prev) =>
+                      prev.map((r) =>
+                        r.rowKey === openCatalogRowKey
+                          ? {
+                              ...r,
+                              formulation_id: null,
+                              item_code: 'CUSTOM',
+                              description: typed || r.description,
+                              is_custom: true,
+                            }
+                          : r
+                      )
+                    );
+                    setOpenCatalogRowKey(null);
+                    setCatalogQuery('');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Item Not Listed? Add Custom Material
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOpenCatalogRowKey(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -3299,7 +3432,8 @@ export default function QuotationsPage() {
                 </div>
                 <p className="font-bold text-slate-800">{deleteTarget.customer_name}</p>
                 <p className="text-[11px] text-slate-500">
-                  {safeDateDisplay(deleteTarget.quote_date || deleteTarget.created_at)} · Prepared by{' '}
+                  {safeDateDisplay(deleteTarget.quote_date || deleteTarget.created_at)}
+                  {safeTimeDisplay(deleteTarget.created_at) ? ` · ${safeTimeDisplay(deleteTarget.created_at)}` : ''} · Prepared by{' '}
                   <span className="font-semibold text-slate-700">{deleteTarget.rep_name || 'Merchandiser'}</span> ·{' '}
                   {deleteTarget.lines.length} item(s)
                 </p>

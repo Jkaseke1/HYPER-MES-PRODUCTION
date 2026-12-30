@@ -260,7 +260,18 @@ export default function DispatchPage() {
           mode: 'native_unprocessed_ibt',
         },
       });
-      if (syncErr) throw syncErr;
+      if (syncErr) {
+        await supabase
+          .from('dispatch_orders')
+          .update({
+            ibt_transit_status: 'failed',
+            ibt_transit_sage_response: { status: 'failed', message: syncErr.message },
+            updated_at: new Date().toISOString(),
+          } as any)
+          .eq('id', order.id)
+          .eq('ibt_transit_status', 'queued');
+        throw syncErr;
+      }
 
       toast.success(`Unprocessed IBT queued for Sage (Ref ${ibtRef}) — will appear in Sage Warehouse IBT Issue.`);
       setIbtModalOrder(null);
