@@ -19,6 +19,17 @@ const MFP010440_ORDER_ID = '844df5c9-362b-49af-8876-eab663d1358d';
 const MFP010442_ORDER_ID = '8331fa46-8033-4155-8cec-12b296e3bd4d';
 const MFP010446_ORDER_ID = '59eea569-34c1-4582-9a17-b2801fefdea8';
 
+function buildUniqueExternalReference(rawExternalRef, batchNumber) {
+  const batch = String(batchNumber || '').trim();
+  const ext = String(rawExternalRef || '').trim();
+  if (!ext) return batch.slice(0, 50);
+  if (!batch) return ext.slice(0, 50);
+  if (ext.toUpperCase().includes(batch.toUpperCase())) return ext.slice(0, 50);
+  const suffix = ` / ${batch}`;
+  const maxPrefixLen = Math.max(0, 50 - suffix.length);
+  return `${ext.slice(0, maxPrefixLen).trim()}${suffix}`.slice(0, 50);
+}
+
 function nativeBody(order, expected, units, itemCode, kgPerSageUnit = null) {
   const dedicatedTest = itemCode === 'UATBSG50' && units === 20;
   const scopedBsg50 = itemCode === 'BSG50' && units === 20
@@ -66,7 +77,7 @@ function nativeBody(order, expected, units, itemCode, kgPerSageUnit = null) {
   const transactionDate = `${datePart}T${p.hour}:${p.minute}:${p.second}`;
   return {
     processReference: order.batch_number,
-    externalReference: String(order.sage_mfp_external_reference || order.batch_number).trim().slice(0, 50),
+    externalReference: buildUniqueExternalReference(order.sage_mfp_external_reference, order.batch_number),
     description: formatFinishedGoodDescription(order.sage_mfp_description || order.formulations?.name || itemCode, itemCode, kgPerSageUnit, 50),
     finishedGoodCode: itemCode, quantity: units, warehouseId: 19,
     transactionDate,
