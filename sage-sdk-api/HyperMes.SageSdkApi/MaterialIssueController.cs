@@ -705,7 +705,7 @@ namespace SDK_Test
             var rows = new List<GlSummaryRow>();
             var paramNames = references.Select((r, i) => "@Ref" + i).ToArray();
             var sql = @"SELECT g.AccountLink, ISNULL(a.Master_Sub_Account, '') AS AccountCode,
-                               COUNT(*) AS RowCount,
+                               COUNT(*) AS GlRowCount,
                                ISNULL(SUM(g.Debit), 0) AS TotalDebit,
                                ISNULL(SUM(g.Credit), 0) AS TotalCredit
                         FROM dbo.PostGL g
@@ -727,7 +727,7 @@ namespace SDK_Test
                         {
                             AccountId = Convert.ToInt32(reader["AccountLink"]),
                             AccountCode = Convert.ToString(reader["AccountCode"]).Trim(),
-                            RowCount = Convert.ToInt32(reader["RowCount"]),
+                            RowCount = Convert.ToInt32(reader["GlRowCount"]),
                             Debit = debit,
                             Credit = credit,
                             Net = debit - credit
