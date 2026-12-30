@@ -461,7 +461,9 @@ namespace SDK_Test
                                 var stockAccount = group != null && group.StockAccountID > 0 ? group.StockAccount : drawCode.CreditAccount;
                                 expectedStockAccountIds.Add(stockAccount.ID);
 
-                                var unitCost = (double)(line.CreditAmount / line.WipQuantity);
+                                // Use exact current warehouse UnitCost so Increase does not trigger Sage latest-cost revaluation
+                                // (Stock Cost Variance) from 3-decimal lineAmount rounding; exact lineAmount is posted via BeforePost/GL hooks.
+                                var unitCost = ctx.UnitCost;
                                 var lineAmount = line.CreditAmount;
                                 var negWipQty = -(double)line.WipQuantity;
                                 var desc = string.IsNullOrWhiteSpace(request.Description)
