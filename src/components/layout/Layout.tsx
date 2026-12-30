@@ -20,7 +20,7 @@ const pageTitles: Record<string, string> = {
   '/rm-prices': 'Raw Material Prices',
   '/production-costs': 'Production Costs & Product Costing',
   '/production-orders': 'Production Orders',
-  '/production-notices': 'Formulas',
+  '/production-notices': 'Production Notice',
   '/incoming-materials': 'Incoming Materials (RM → PD)',
   '/production-warehouse': 'Production Warehouse (PD · WH 19)',
   '/finished-goods': 'Finished Goods Warehouse',
