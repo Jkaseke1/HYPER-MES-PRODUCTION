@@ -854,9 +854,7 @@ export default function FormulationsPage() {
       batch_size: String(resolvedBatch),
       batch_unit: 'kg',
       unit_size_variants: [{ size: '', batch_size: resolvedBatch }],
-      description: notice.notes?.trim()
-        ? notice.notes.trim()
-        : `Loaded from Production Notice ${notice.serial_number}`,
+      description: '',
       status: prev.status || 'draft',
     }));
     setIngs(balancedRows);
@@ -937,7 +935,6 @@ export default function FormulationsPage() {
 
     const copiedVariants: UnitSizeVariant[] = [{ size: '', batch_size: referenceBatch }];
     const cleanBaseName = stripBagSizeFromFormulaName(src.name) || src.name;
-    const cleanDescription = stripBagSizeFromFormulaName(src.description || '') || '';
     const resolvedCategory = getFormulationCategory(cleanBaseName, src.category);
     setForm({
       name: cleanBaseName,
@@ -945,7 +942,7 @@ export default function FormulationsPage() {
       sage_code: '',
       version: 1,
       category: resolvedCategory,
-      description: cleanDescription,
+      description: '',
       batch_size: String(referenceBatch),
       batch_unit: 'kg',
       unit_size_variants: copiedVariants,
@@ -1202,8 +1199,15 @@ export default function FormulationsPage() {
 
       const resolvedSourceId = editId || matchingExistingByCode?.id || null;
 
+      const cleanBaseForSave = stripBagSizeFromFormulaName(form.name) || form.name.trim();
+      const selectedPackLabel = String(form.unit_size_variants?.[0]?.size || '').trim();
+      const resolvedDescription = form.description.trim()
+        || (selectedPackLabel ? `${cleanBaseForSave} ${selectedPackLabel}`.trim() : cleanBaseForSave);
+
       const payload = {
         ...form,
+        name: cleanBaseForSave,
+        description: resolvedDescription,
         code: form.code.trim(),
         sage_code: (form.sage_code || '').trim(),
         version: resolvedSourceId ? (Number(matchingExistingByCode?.version || form.version) || 1) : 1,
@@ -1294,7 +1298,7 @@ export default function FormulationsPage() {
     const recordPayload = {
       name: cleanBaseName,
       category: form.category || getFormulationCategory(cleanBaseName, form.category),
-      description: form.description || cleanBaseName,
+      description: cleanBaseName,
       reference_batch_size: batchKg,
       target_protein: Number(form.target_protein) || 0,
       target_fat: Number(form.target_fat) || 0,
@@ -1378,7 +1382,7 @@ export default function FormulationsPage() {
       sage_code: '',
       version: 1,
       category: sf.category || getFormulationCategory(sf.name),
-      description: sf.description || sf.name,
+      description: '',
       batch_size: String(sf.reference_batch_size || STANDARD_FORMULA_BATCH_KG),
       batch_unit: 'kg',
       unit_size_variants: [{ size: '', batch_size: sf.reference_batch_size || STANDARD_FORMULA_BATCH_KG }],
@@ -1602,12 +1606,16 @@ export default function FormulationsPage() {
       : [{ size, batch_size: nextBatch }];
     variants[0] = { size, batch_size: nextBatch };
     const suggested = suggestBomCodesForPackSize(form.name, size);
+    const cleanBase = (stripBagSizeFromFormulaName(form.name) || form.name).trim();
+    const trimmedSize = String(size || '').trim();
+    const autoDescription = cleanBase && trimmedSize ? `${cleanBase} ${trimmedSize}` : cleanBase;
     setForm({
       ...form,
       unit_size_variants: variants,
       code: suggested.code || form.code,
       sage_code: suggested.sage_code || form.sage_code,
       batch_size: packKg ? String(packKg) : form.batch_size,
+      description: autoDescription,
     });
     if (packKg && packKg > 0 && previousBatch > 0 && Math.abs(packKg - previousBatch) > 0.0001) {
       setIngs(recalculateFromFormula(ings, packKg));
@@ -1623,12 +1631,60 @@ export default function FormulationsPage() {
     const numVal = digitsMatch ? parseInt(digitsMatch[1], 10) : null;
     const isBulk = /^bulk$/i.test(String(packSize || '').trim());
 
-    // 1. Check all existing formulations with the same Master Formula name
-    const siblings = formulations.filter(
-      (f) => (stripBagSizeFromFormulaName(f.name) || f.name).trim().toLowerCase() === normBase
-    );
+    // Compute smart acronym from formula name first (e.g., "Broiler Grower Pellets" -> "BGP", "Broiler Grower Crumbs" -> "BGC")
+    const acronymPrefix = (() => {
+      const words = cleanBase
+        .replace(/[^a-zA-Z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter(Boolean);
+      if (words.length >= 3) {
+        return (words[0][0] + words[1][0] + words[2][0]).toUpperCase();
+      }
+      if (words.length === 2) {
+        const w1 = words[0].toUpperCase();
+        const w2 = words[1].toUpperCase();
+        const secondChar = (w1.slice(1).match(/[BCDFGHJKLMNPQRSTVWXYZ]/) || [w1[1] || ''])[0];
+        return `${w1[0]}${secondChar}${w2[0]}`.toUpperCase();
+      }
+      if (words.length === 1) {
+        return words[0].slice(0, 3).toUpperCase();
+      }
+      return '';
+    })();
 
-    // 1a. Exact pack-size match in existing BOMs (e.g., Rabbit Pellets + 50kg -> existing RBP50)
+    const extractCodePrefix = (f: Formulation): string => {
+      const rawCode = String((f as any).sage_code || f.code || '').trim().toUpperCase();
+      const m = rawCode.match(/^([A-Z]{2,8})(?:\d+|BLK)?$/);
+      return m ? m[1] : '';
+    };
+
+    // Guard against misnamed legacy rows mixing feed form letters (Pellets vs Crumbs vs Mash)
+    const isFormLetterConflict = (codePrefix: string): boolean => {
+      if (!codePrefix) return false;
+      const lastChar = codePrefix[codePrefix.length - 1];
+      if (/\bpellets?\b/i.test(cleanBase) && !/\bcrumbs?\b/i.test(cleanBase) && lastChar === 'C') return true;
+      if (/\bcrumbs?\b/i.test(cleanBase) && !/\bpellets?\b/i.test(cleanBase) && lastChar === 'P') return true;
+      if (/\bmash\b/i.test(cleanBase) && !/\bpellets?\b|\bcrumbs?\b/i.test(cleanBase) && (lastChar === 'P' || lastChar === 'C')) return true;
+      return false;
+    };
+
+    // 1. Check all existing formulations with the same Master Formula name, preferring acronym-consistent & active rows
+    const siblings = formulations
+      .filter((f) => {
+        if ((stripBagSizeFromFormulaName(f.name) || f.name).trim().toLowerCase() !== normBase) return false;
+        return !isFormLetterConflict(extractCodePrefix(f));
+      })
+      .sort((a, b) => {
+        const aAcronym = acronymPrefix && extractCodePrefix(a) === acronymPrefix ? 1 : 0;
+        const bAcronym = acronymPrefix && extractCodePrefix(b) === acronymPrefix ? 1 : 0;
+        if (bAcronym !== aAcronym) return bAcronym - aAcronym;
+        const aActive = a.status === 'active' ? 1 : 0;
+        const bActive = b.status === 'active' ? 1 : 0;
+        if (bActive !== aActive) return bActive - aActive;
+        return (Number(b.version) || 0) - (Number(a.version) || 0);
+      });
+
+    // 1a. Exact pack-size match in existing BOMs (e.g., Broiler Grower Pellets + 50kg -> existing BGP50)
     if (numVal !== null) {
       const exactSibling = siblings.find((f) => {
         const codeDigits = String(f.code || '').match(/(\d+)$/);
@@ -1661,23 +1717,9 @@ export default function FormulationsPage() {
       }
     }
 
-    // 2. Fallback: smart acronym from formula name (e.g., "Rabbit Pellets" -> "RBP", "Broiler Starter Crumbs" -> "BSC")
+    // 2. Fallback: smart acronym from formula name
     if (!prefix) {
-      const words = cleanBase
-        .replace(/[^a-zA-Z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter(Boolean);
-      if (words.length >= 3) {
-        prefix = (words[0][0] + words[1][0] + words[2][0]).toUpperCase();
-      } else if (words.length === 2) {
-        const w1 = words[0].toUpperCase();
-        const w2 = words[1].toUpperCase();
-        // e.g. Rabbit Pellets -> RBP (first + consonant/2nd letter of word 1 + first of word 2)
-        const secondChar = (w1.slice(1).match(/[BCDFGHJKLMNPQRSTVWXYZ]/) || [w1[1] || ''])[0];
-        prefix = `${w1[0]}${secondChar}${w2[0]}`.toUpperCase();
-      } else if (words.length === 1) {
-        prefix = words[0].slice(0, 3).toUpperCase();
-      }
+      prefix = acronymPrefix;
     }
 
     const suffix = isBulk
@@ -1745,6 +1787,12 @@ export default function FormulationsPage() {
     // For a new formula (!editId), ALWAYS save the Phase 1 Master Formula first so it is
     // immediately persisted & searchable in Saved Formulas even if the user closes Phase 2 (BOM).
     if (!editId) {
+      const existingPack = String(form.unit_size_variants?.[0]?.size || '').trim();
+      setForm((prev) => ({
+        ...prev,
+        name: cleanBaseName,
+        description: existingPack ? `${cleanBaseName} ${existingPack}` : '',
+      }));
       setFormulaSaveFeedback('saving');
       await persistMasterFormulaToVault(cleanBaseName, formulaBatchSize, preparedIngs);
       setFormulaSaveFeedback('saved');
@@ -3672,7 +3720,13 @@ export default function FormulationsPage() {
                         } else {
                           const v = [...form.unit_size_variants];
                           v[0] = { ...v[0], size: val };
-                          setForm({ ...form, unit_size_variants: v });
+                          const cleanBase = (stripBagSizeFromFormulaName(form.name) || form.name).trim();
+                          const trimmedVal = val.trim();
+                          setForm({
+                            ...form,
+                            unit_size_variants: v,
+                            description: cleanBase && trimmedVal ? `${cleanBase} ${trimmedVal}` : '',
+                          });
                         }
                       }}
                       onBlur={e => {
@@ -3709,8 +3763,18 @@ export default function FormulationsPage() {
               <select value={form.status} onChange={e => setForm({ ...form, status: e.target.value as any })} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-white">
                 <option value="draft">Draft</option><option value="active">Active</option><option value="archived">Archived</option>
               </select></div>
-            <div className="col-span-2"><label className="block text-xs font-medium text-slate-600 mb-1">Description</label>
-              <input type="text" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500" /></div>
+            {formulaStage === 'bom' && (
+              <div className="col-span-2">
+                <label className="block text-xs font-medium text-slate-600 mb-1">Description</label>
+                <input
+                  type="text"
+                  value={form.description}
+                  onChange={e => setForm({ ...form, description: e.target.value })}
+                  placeholder="Auto-fills after selecting pack size (e.g., Broiler Grower Pellets 50kg)"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                />
+              </div>
+            )}
           </div>
 
           <div>
