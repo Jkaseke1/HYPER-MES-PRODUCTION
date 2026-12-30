@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileText, Loader2, Plus, Printer, RotateCcw, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileText, Loader2, Plus, Printer, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../lib/supabase';
 import { Formulation, FormulationIngredient } from '../../types/database';
@@ -368,7 +368,9 @@ export default function ProductionNoticeModal({
   const [batchNumber, setBatchNumber] = useState('');
   const [mfpNumber, setMfpNumber] = useState('');
   const [editingKgCell, setEditingKgCell] = useState<{ idx: number; raw: string } | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<ProductionNoticeRecord | null>(initialNotice || null);
+  const [savingMode, setSavingMode] = useState<'save' | 'print' | null>(null);
+  const saving = savingMode !== null;
 
   useEffect(() => {
     if (!open) return;
@@ -467,6 +469,7 @@ export default function ProductionNoticeModal({
       }
 
       if (!active) return;
+      setSavedNotice(initialNotice || null);
       if (initialNotice && Array.isArray(initialNotice.ingredients_snapshot) && initialNotice.ingredients_snapshot.length > 0) {
         setTargetBatchQty(Number(initialNotice.target_batch_qty) || STANDARD_MIX_KG);
         setRows(sortNoticeBulksFirst(initialNotice.ingredients_snapshot));
@@ -607,29 +610,11 @@ export default function ProductionNoticeModal({
     return { totalQty, totalCost };
   }, [rows]);
 
-  async function issueAndPrint() {
+  async function persistNotice(shouldPrint: boolean) {
     if (totals.totalQty <= 0) return toast.error('Batch quantity must be greater than 0');
-    setSaving(true);
+    setSavingMode(shouldPrint ? 'print' : 'save');
     try {
-      const year = new Date().getFullYear();
-      const { data: latest } = await supabase
-        .from('formula_production_notices')
-        .select('serial_number')
-        .like('serial_number', `PN-${year}-%`)
-        .order('serial_number', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      let nextNum = 1;
-      if (latest?.serial_number) {
-        const parts = latest.serial_number.split('-');
-        const parsed = parseInt(parts[2] || '0', 10);
-        if (Number.isFinite(parsed)) nextNum = parsed + 1;
-      }
-      const serialNumber = `PN-${year}-${String(nextNum).padStart(4, '0')}`;
-
-      const payload = {
-        serial_number: serialNumber,
+      const basePayload = {
         formulation_id: formulation.id,
         formulation_code: formulation.code,
         formulation_name: formulation.name,
@@ -644,29 +629,67 @@ export default function ProductionNoticeModal({
         ingredients_snapshot: rows,
         issued_by: issuedById || null,
         issued_by_name: issuedByName,
+        issued_at: new Date().toISOString(),
       };
 
-      const { data: inserted, error } = await supabase
-        .from('formula_production_notices')
-        .insert(payload)
-        .select('*')
-        .single();
+      let savedRecord: ProductionNoticeRecord;
 
-      if (error) throw error;
-      toast.success(`Issued Production Notice ${serialNumber}`);
+      if (savedNotice?.id) {
+        const { data: updated, error } = await supabase
+          .from('formula_production_notices')
+          .update(basePayload)
+          .eq('id', savedNotice.id)
+          .select('*')
+          .single();
+        if (error) throw error;
+        savedRecord = updated as ProductionNoticeRecord;
+        setSavedNotice(savedRecord);
+        toast.success(`Updated Production Notice ${savedRecord.serial_number} — latest changes saved`);
+      } else {
+        const year = new Date().getFullYear();
+        const { data: latest } = await supabase
+          .from('formula_production_notices')
+          .select('serial_number')
+          .like('serial_number', `PN-${year}-%`)
+          .order('serial_number', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        let nextNum = 1;
+        if (latest?.serial_number) {
+          const parts = latest.serial_number.split('-');
+          const parsed = parseInt(parts[2] || '0', 10);
+          if (Number.isFinite(parsed)) nextNum = parsed + 1;
+        }
+        const serialNumber = `PN-${year}-${String(nextNum).padStart(4, '0')}`;
+
+        const { data: inserted, error } = await supabase
+          .from('formula_production_notices')
+          .insert({ ...basePayload, serial_number: serialNumber })
+          .select('*')
+          .single();
+        if (error) throw error;
+        savedRecord = inserted as ProductionNoticeRecord;
+        setSavedNotice(savedRecord);
+        toast.success(`Saved Production Notice ${savedRecord.serial_number}`);
+      }
+
       onNoticeIssued?.();
-      printProductionNoticeWindow(inserted as ProductionNoticeRecord, formulation, {
-        baggedOff: baggedOff.trim(),
-        producedBy: producedBy.trim(),
-        batchNumber: batchNumber.trim(),
-        mfpNumber: mfpNumber.trim(),
-        totalMixCols: Math.max(DEFAULT_MIX_COLS, Math.ceil(targetBatchQty / STANDARD_MIX_KG)) + extraMixCols,
-      });
-      onClose();
+
+      if (shouldPrint) {
+        printProductionNoticeWindow(savedRecord, formulation, {
+          baggedOff: baggedOff.trim(),
+          producedBy: producedBy.trim(),
+          batchNumber: batchNumber.trim(),
+          mfpNumber: mfpNumber.trim(),
+          totalMixCols: Math.max(DEFAULT_MIX_COLS, Math.ceil(targetBatchQty / STANDARD_MIX_KG)) + extraMixCols,
+        });
+        onClose();
+      }
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to issue Production Notice');
+      toast.error(err?.message || 'Failed to save Production Notice');
     } finally {
-      setSaving(false);
+      setSavingMode(null);
     }
   }
 
@@ -691,6 +714,12 @@ export default function ProductionNoticeModal({
             <span className="rounded-full bg-teal-500/20 border border-teal-400/30 px-2.5 py-0.5 font-mono text-[11px] font-bold text-teal-200">
               {mixCountDisplay} Mix{mixCountDisplay === 1 ? '' : 'es'} ({targetBatchQty.toLocaleString()} kg)
             </span>
+            {savedNotice?.serial_number && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 border border-amber-400/40 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-amber-200">
+                <CheckCircle2 className="h-3 w-3 text-amber-300" />
+                {savedNotice.serial_number}
+              </span>
+            )}
           </div>
           <button type="button" onClick={onClose} className="rounded-lg bg-white/10 p-1.5 transition-colors hover:bg-rose-500/80">
             <X className="h-4 w-4" />
@@ -1174,23 +1203,40 @@ export default function ProductionNoticeModal({
           })()}
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-6 py-3.5">
           <div className="flex items-center gap-2 text-xs text-slate-500">
             <FileText className="h-4 w-4 text-teal-600" />
-            <span>Assigns next incremental serial (<span className="font-mono font-bold">PN-{new Date().getFullYear()}-XXXX</span>) and saves audit copy</span>
+            {savedNotice?.serial_number ? (
+              <span>
+                Updating <span className="font-mono font-bold text-slate-800">{savedNotice.serial_number}</span> — pulling this notice in Formulations will load these latest materials
+              </span>
+            ) : (
+              <span>
+                Assigns next incremental serial (<span className="font-mono font-bold">PN-{new Date().getFullYear()}-XXXX</span>) and saves live copy for pulling into Formulations
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">
-              Cancel
+              {savedNotice ? 'Close' : 'Cancel'}
             </button>
             <button
               type="button"
               disabled={saving}
-              onClick={issueAndPrint}
+              onClick={() => void persistNotice(false)}
+              className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
+            >
+              {savingMode === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              {savedNotice?.serial_number ? 'Save Changes' : 'Save Notice'}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void persistNotice(true)}
               className="inline-flex items-center gap-2 rounded-lg bg-[#f39200] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#d98100] disabled:opacity-60"
             >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
-              Save &amp; Print Notice
+              {savingMode === 'print' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
+              {savedNotice?.serial_number ? 'Save & Print' : 'Save & Print Notice'}
             </button>
           </div>
         </div>
