@@ -15,6 +15,7 @@ import StickyOperationsPanel from '../components/layout/StickyOperationsPanel';
 import './production-orders.css';
 import { generateBatchNumber, generateProductionBatchNumber, peekProductionBatchNumber } from '../lib/batchNumberGenerator';
 import { bagSizeKg, bagsFromKg, kgFromBags, formatBags } from '../lib/bagUnits';
+import { inferExpectedPackSizeKg, validateOrderPackIntegrity } from '../lib/packSizeGuard';
 import { isCountedBomLine, normalizeFormulaBom } from '../lib/formulaUnits';
 import {
   extractPostedSageComponents,
@@ -1015,10 +1016,11 @@ export default function ProductionOrdersPage() {
     
     setSelectedFormulation(sel);
 
-    // Auto-set unit size from unit_size_variants or formulation name
+    // Auto-set unit size from SKU code (e.g. RRS25 -> 25, BFP50 -> 50), unit_size_variants, or formulation name
     const variants = sel.unit_size_variants;
-    let inferredSize: string | null = null;
-    if (variants && variants.length > 0) {
+    const skuInferredKg = inferExpectedPackSizeKg((sel as any).sage_code || sel.code, sel.name);
+    let inferredSize: string | null = skuInferredKg ? String(skuInferredKg) : null;
+    if (!inferredSize && variants && variants.length > 0) {
       const parsed = parseInt(variants[0].size);
       if (!isNaN(parsed)) inferredSize = String(parsed);
     }
@@ -1108,6 +1110,41 @@ export default function ProductionOrdersPage() {
     setBomPreview(preview);
   };
 
+  const getCreatePackMismatchErrors = () => {
+    if (!selectedFormulation) return [] as string[];
+    const selectedPkgOpt = selectedPackagingCode
+      ? availablePackagingOptions.find((opt) => opt.code === selectedPackagingCode)
+      : null;
+    const pkgItems = bomPackaging.length > 0
+      ? bomPackaging.map((p: any) => ({ code: p.item_code, description: p.description }))
+      : selectedPkgOpt
+        ? [{ code: selectedPkgOpt.code, description: selectedPkgOpt.name }]
+        : [];
+    return validateOrderPackIntegrity({
+      productCode: (selectedFormulation as any).sage_code || selectedFormulation.code,
+      productName: selectedFormulation.name,
+      unitSizeKg: form.unit_size,
+      plannedQtyKg: Number(form.planned_qty || 0),
+      bagCount: Number(form.planned_bags || bagsFromKg(Number(form.planned_qty || 0), form.unit_size)),
+      packagingItems: pkgItems,
+    });
+  };
+
+  const getSelectedOrderPackMismatchErrors = () => {
+    if (!selected) return [] as string[];
+    const f = (selected as any).formulation || (selected as any).formulations;
+    const qtyKg = Number(output.actual_qty || selected.actual_qty || selected.planned_qty || 0);
+    const bags = Number(output.actual_bags || selected.actual_bags || selected.planned_bags || bagsFromKg(qtyKg, selected.unit_size));
+    return validateOrderPackIntegrity({
+      productCode: f?.sage_code || f?.code,
+      productName: f?.name || (selected as any).sage_mfp_description,
+      unitSizeKg: selected.unit_size,
+      plannedQtyKg: qtyKg,
+      bagCount: bags,
+      packagingItems: (detailBomPackaging || []).map((p: any) => ({ code: p.item_code, description: p.description })),
+    });
+  };
+
   const createOrder = async () => {
     // Validate production line is required (Issue 3)
     if (!form.machine_id || form.machine_id === '') {
@@ -1128,6 +1165,14 @@ export default function ProductionOrdersPage() {
 
     if (bomPackaging.length === 0 && !selectedPackagingCode) {
       setWorkflowError('Select a packaging SKU for this production order before creating it.');
+      return;
+    }
+
+    // Hard pre-write guard: SKU code pack size, Bag Unit Size (kg), Packaging SKU, and bag count MUST match
+    const packErrors = getCreatePackMismatchErrors();
+    if (packErrors.length > 0) {
+      setWorkflowError(packErrors.join(' '));
+      toast.error(packErrors[0]);
       return;
     }
 
@@ -2168,6 +2213,12 @@ export default function ProductionOrdersPage() {
   // Bulk issue all materials at once
   const bulkIssueMaterials = async () => {
     if (!selected) return;
+    const packErrors = getSelectedOrderPackMismatchErrors();
+    if (packErrors.length > 0) {
+      setWorkflowError(`Blocked before Sage write: ${packErrors.join(' ')}`);
+      toast.error(packErrors[0]);
+      return;
+    }
     const est = computePreIssueSagePdEstimate();
     const details: { label: string; value: string }[] = [
       { label: 'Order Batch', value: selected.batch_number },
@@ -3575,6 +3626,27 @@ export default function ProductionOrdersPage() {
                 )}
               </div>
             )}
+
+            {/* Hard Pre-Write Pack-Size & Packaging Mismatch Alert */}
+            {(() => {
+              const packErrors = getCreatePackMismatchErrors();
+              if (packErrors.length === 0) return null;
+              return (
+                <div role="alert" className="rounded-xl border-2 border-rose-300 bg-rose-50 px-4 py-3 text-rose-900 shadow-xs">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="h-5 w-5 shrink-0 text-rose-600 mt-0.5" />
+                    <div className="space-y-1 text-xs">
+                      <p className="font-extrabold uppercase tracking-wide text-rose-800">
+                        Pack-Size / Packaging Mismatch — Blocked Before Sage
+                      </p>
+                      {packErrors.map((errMsg, idx) => (
+                        <p key={idx} className="font-semibold leading-relaxed text-rose-900">• {errMsg}</p>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
@@ -3807,7 +3879,7 @@ export default function ProductionOrdersPage() {
               </button>
               <button
                 onClick={createOrder}
-                disabled={saving || !form.machine_id || !form.formulation_id || !(form.planned_qty > 0) || (bomPackaging.length === 0 && !selectedPackagingCode)}
+                disabled={saving || !form.machine_id || !form.formulation_id || !(form.planned_qty > 0) || (bomPackaging.length === 0 && !selectedPackagingCode) || getCreatePackMismatchErrors().length > 0}
                 className="inline-flex items-center gap-2 px-5 py-2 text-sm font-bold text-white bg-[#f39200] hover:bg-[#e08500] rounded-xl shadow-sm transition-colors disabled:opacity-50"
               >
                 {saving ? 'Creating...' : 'Create & Open Batch'}
@@ -4739,10 +4811,21 @@ export default function ProductionOrdersPage() {
                     <span className="text-xs font-bold px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-slate-700">
                       {detailMaterials.filter(m => m.issued).length} of {detailMaterials.length} issued
                     </span>
+                    {selected.status === 'pending_finance' && getSelectedOrderPackMismatchErrors().length > 0 && (
+                      <div role="alert" className="w-full rounded-xl border-2 border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900 mb-2">
+                        <p className="font-extrabold uppercase tracking-wide text-rose-800 flex items-center gap-1.5">
+                          <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                          Pack-Size Mismatch — Sage Issue Blocked
+                        </p>
+                        {getSelectedOrderPackMismatchErrors().map((errMsg, idx) => (
+                          <p key={idx} className="mt-0.5 font-semibold">• {errMsg}</p>
+                        ))}
+                      </div>
+                    )}
                     {detailMaterials.some(m => !m.issued) && selected.status === 'pending_finance' && canValidateBom && (
                       <button
                         onClick={bulkIssueMaterials}
-                        disabled={saving || !allMaterialsAvailable()}
+                        disabled={saving || !allMaterialsAvailable() || getSelectedOrderPackMismatchErrors().length > 0}
                         className="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs rounded-xl shadow-md shadow-emerald-200 transition-all disabled:opacity-50"
                       >
                         <Check className="w-4 h-4" />

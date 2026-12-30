@@ -2,8 +2,21 @@
 
 const { supabase, DRY_RUN } = require('./lib/db');
 const { addPackaging, reconcileIssues } = require('./lib/manufacturingReconciliation');
+const { getSageProductUnitSettings, toSageUnits } = require('./lib/sageProductUnits');
 const { requestJson } = require('./lib/manufacturingSdk');
 const { manufacturingEndpoint, isNativeManufacturingBatch } = require('./lib/manufacturingEndpoint');
+
+const VALID_PACK_SIZES = new Set([5, 10, 15, 20, 25, 40, 50]);
+
+function inferPackagingSizeKg(code, description) {
+  const desc = String(description || '').trim().toUpperCase();
+  const dm = desc.match(/(?:^|[^0-9])0*(50|40|25|20|15|10|5)\s*KG\b/);
+  if (dm && VALID_PACK_SIZES.has(Number(dm[1]))) return Number(dm[1]);
+  const c = String(code || '').trim().toUpperCase();
+  const cm = c.match(/[A-Z\-]0*(50|40|25|20|15|10|5)(?:KG)?$/);
+  if (cm && VALID_PACK_SIZES.has(Number(cm[1]))) return Number(cm[1]);
+  return null;
+}
 
 const DEFAULT_SDK_BASE_URL = 'http://127.0.0.1:5088';
 const SDK_API_KEY = process.env.SAGE_SDK_API_KEY || process.env.HYPER_SAGE_API_KEY;
@@ -24,7 +37,7 @@ async function handleGoodsIssue(syncEvent) {
   const orderId = syncEvent.reference_id;
   const { data: order, error: orderError } = await supabase
     .from('production_orders')
-    .select('id, batch_number, status, planned_qty, planned_start, sage_mfp_external_reference, sage_mfp_description, formulations(id, name, sage_code)')
+    .select('id, batch_number, status, planned_qty, planned_bags, actual_bags, unit_size, planned_start, sage_mfp_external_reference, sage_mfp_description, formulations(id, name, sage_code)')
     .eq('id', orderId)
     .single();
   if (orderError || !order) throw new Error(`Production order not found: ${orderId} - ${orderError?.message || 'no row returned'}`);
@@ -59,6 +72,30 @@ async function handleGoodsIssue(syncEvent) {
     .select('item_code, description, planned_qty')
     .eq('production_order_id', orderId);
   if (packagingError) throw new Error(`Could not load order packaging: ${packagingError.message}`);
+
+  // Hard pre-write pack-size & packaging integrity guard (blocks BEFORE any Sage WIP draw)
+  const fgCode = String(order.formulations?.sage_code || '').trim().toUpperCase();
+  if (fgCode && Number(order.planned_qty) > 0) {
+    const { kgPerSageUnit } = await getSageProductUnitSettings(supabase, order.formulations?.id, fgCode);
+    const orderUnitSize = Number(order.unit_size || 0);
+    if (kgPerSageUnit > 1 && orderUnitSize > 0 && Math.abs(kgPerSageUnit - orderUnitSize) > 0.001) {
+      throw new Error(`Blocked before Sage WIP draw: ${fgCode} is a ${kgPerSageUnit}kg SKU, but order unit_size is ${orderUnitSize}kg.`);
+    }
+    const expectedSageUnits = toSageUnits(order.planned_qty, kgPerSageUnit, fgCode);
+    const recordedBags = Number(order.actual_bags || order.planned_bags || 0);
+    if (kgPerSageUnit > 1 && recordedBags > 0 && Math.abs(expectedSageUnits - recordedBags) > 0.01) {
+      throw new Error(`Blocked before Sage WIP draw: ${fgCode} (${kgPerSageUnit}kg/bag) requires ${expectedSageUnits} bags for ${order.planned_qty}kg, not ${recordedBags} bags.`);
+    }
+    if (kgPerSageUnit > 1 && Array.isArray(packaging)) {
+      for (const pkg of packaging) {
+        const pkgKg = inferPackagingSizeKg(pkg.item_code, pkg.description);
+        if (pkgKg && Math.abs(pkgKg - kgPerSageUnit) > 0.001) {
+          throw new Error(`Blocked before Sage WIP draw: Packaging ${pkg.item_code} (${pkgKg}kg) does not match ${fgCode} (${kgPerSageUnit}kg).`);
+        }
+      }
+    }
+  }
+
   const lines = addPackaging(materialLines, packaging);
 
   if (syncEvent.details?.pdWarehouseIssue === true) {
