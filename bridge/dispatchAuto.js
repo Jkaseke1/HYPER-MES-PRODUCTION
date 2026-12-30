@@ -133,7 +133,6 @@ async function handleDispatchIbtToTransit(syncEvent) {
         items: summaryItems,
         response: res,
       },
-      status: dispatch.status === 'delivered' ? 'delivered' : 'in_transit',
       updated_at: new Date().toISOString(),
     }).eq('id', dispatch.id);
     if (updateErr) throw new Error(`Sage saved Unprocessed IBT ${sageIbtNumber}, but MES update failed: ${updateErr.message}`);

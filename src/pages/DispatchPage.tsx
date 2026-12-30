@@ -232,7 +232,6 @@ export default function DispatchPage() {
           hfdn_reference: ibtRef,
           ibt_transit_raised_by: profile?.id || null,
           ibt_transit_raised_at: new Date().toISOString(),
-          status: 'in_transit',
           updated_at: new Date().toISOString(),
         } as any)
         .eq('id', order.id)
@@ -2198,6 +2197,11 @@ export default function DispatchPage() {
                       {viewOrder.physical_dnote_number && (
                         <p className="text-[10px] font-mono font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded inline-block">D-Note #{viewOrder.physical_dnote_number}</p>
                       )}
+                      {(viewOrder as any).ibt_transit_status === 'posted' && (viewOrder as any).ibt_transit_reference && (
+                        <p className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded inline-block">
+                          Sage IBT {(viewOrder as any).ibt_transit_reference} Saved
+                        </p>
+                      )}
                     </div>
 
                     {/* STAGE 2: IN-TRANSIT */}
@@ -2225,14 +2229,18 @@ export default function DispatchPage() {
                       <p className="text-[10px] text-slate-500">Driver: {viewOrder.driver_name || 'N/A'}</p>
                     </div>
 
-                    {/* STAGE 3: BRANCH RECEIPT (IBT only) */}
+                    {/* STAGE 3: BRANCH RECEIPT (IBT only — stays grey until delivered) */}
                     <div className={`p-4 space-y-2 ${
-                      viewOrder.dispatch_type === 'branch_transfer' ? '' : 'bg-slate-50/50'
+                      viewOrder.dispatch_type !== 'branch_transfer'
+                        ? 'bg-slate-50/50'
+                        : viewOrder.branch_confirmation_status === 'confirmed' || viewOrder.status === 'delivered'
+                          ? ''
+                          : 'opacity-50'
                     }`}>
                       <div className="flex items-center gap-2">
                         <div className={`w-7 h-7 rounded-full text-white text-[10px] font-black flex items-center justify-center shrink-0 ${
                           viewOrder.branch_confirmation_status === 'confirmed' ? 'bg-emerald-500' :
-                          viewOrder.dispatch_type === 'branch_transfer' ? 'bg-amber-400' : 'bg-slate-200'
+                          viewOrder.dispatch_type === 'branch_transfer' && viewOrder.status === 'delivered' ? 'bg-amber-400' : 'bg-slate-300'
                         }`}>3</div>
                         <span className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider">Branch Receipt</span>
                       </div>
@@ -2249,10 +2257,15 @@ export default function DispatchPage() {
                           )}
                           <p className="text-[10px] text-slate-500">Branch: {(viewOrder.branches as any)?.name || '-'}</p>
                         </>
-                      ) : (
+                      ) : viewOrder.status === 'delivered' ? (
                         <div className="flex items-center gap-1.5">
                           <Clock className="w-4 h-4 text-amber-500 shrink-0" />
                           <span className="text-xs font-bold text-amber-700">Awaiting branch confirmation</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <Clock className="w-4 h-4 text-slate-400 shrink-0" />
+                          <span className="text-xs font-bold text-slate-400">Available after delivery</span>
                         </div>
                       )}
                     </div>
