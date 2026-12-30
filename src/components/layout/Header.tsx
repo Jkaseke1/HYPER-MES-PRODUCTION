@@ -540,11 +540,16 @@ export default function Header({ title, onMobileMenuToggle }: HeaderProps) {
           <Menu className="w-5 h-5 text-slate-600" />
         </button>
         {title === 'Dashboard' ? (
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
-            <h2 className="text-[14px] font-bold tracking-tight text-slate-900 truncate">
-              Executive Operations Dashboard
-            </h2>
+          <div className="flex items-center gap-2.5 min-w-0 flex-1 max-w-xl">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0 shadow-[0_0_8px_rgba(16,185,129,0.75)]" />
+            <div
+              className="relative flex-1 min-w-0 overflow-hidden py-0.5 [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]"
+              title="HYPERFEEDS PLANT CONTROL SYSTEM"
+            >
+              <span className="animate-header-marquee text-[13.5px] sm:text-[14px] font-extrabold uppercase tracking-[0.14em] text-[#061423]">
+                HYPERFEEDS PLANT CONTROL SYSTEM
+              </span>
+            </div>
           </div>
         ) : (
           <div className="flex items-center gap-2 text-[13px] min-w-0">
