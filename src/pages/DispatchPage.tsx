@@ -1278,14 +1278,15 @@ export default function DispatchPage() {
             const isAccountsApproved = o.accounts_posting_status === 'approved';
             const branchName = (o.branches as any)?.name || 'Branch';
 
+            const ibtRefLabel = String((o as any).ibt_transit_reference || '').trim();
             // Clean 5-step progress indicator for Branch IBTs
             const progressSteps = isBranch
               ? [
                   { label: 'D-Note', done: true },
-                  { label: 'GIT IBT', done: ibtStatus === 'posted' || isAccountsApproved, active: ibtStatus === 'queued' },
-                  { label: 'Transit', done: ['in_transit', 'delivered'].includes(o.status) || ibtStatus === 'posted' },
-                  { label: 'Branch', done: isBranchConfirmed },
-                  { label: 'Sage', done: isAccountsApproved },
+                  { label: ibtStatus === 'posted' && ibtRefLabel ? ibtRefLabel : 'GIT IBT', done: ibtStatus === 'posted' || isAccountsApproved, active: ibtStatus === 'queued' },
+                  { label: 'Transit', done: ['in_transit', 'delivered'].includes(o.status), active: ['loading', 'dispatched'].includes(o.status) },
+                  { label: 'Branch', done: isBranchConfirmed, active: o.status === 'delivered' && !isBranchConfirmed },
+                  { label: 'Sage', done: isAccountsApproved, active: isBranchConfirmed && !isAccountsApproved },
                 ]
               : [
                   { label: 'D-Note', done: true },
@@ -1298,7 +1299,7 @@ export default function DispatchPage() {
               ? 'bg-emerald-500'
               : isBranchConfirmed
                 ? 'bg-teal-500'
-                : ibtStatus === 'posted' || o.status === 'in_transit'
+                : ['in_transit', 'delivered'].includes(o.status)
                   ? 'bg-sky-500'
                   : 'bg-amber-500';
 
@@ -1403,13 +1404,21 @@ export default function DispatchPage() {
                       <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">
                         <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Posting GIT...
                       </span>
-                    ) : ibtStatus === 'posted' || ['in_transit', 'dispatched', 'delivered'].includes(o.status) ? (
+                    ) : o.status === 'delivered' ? (
                       <button
                         type="button"
                         onClick={() => openBranchConfirmModal(o)}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition-all hover:bg-teal-700 active:scale-95"
                       >
                         <Check className="h-3.5 w-3.5" /> Confirm Branch Receipt
+                      </button>
+                    ) : ibtStatus === 'posted' && nextStatus(o.status) ? (
+                      <button
+                        type="button"
+                        onClick={() => updateStatus(o.id, nextStatus(o.status)!.next)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition-all hover:bg-emerald-700 active:scale-95"
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" /> {nextStatus(o.status)!.label}
                       </button>
                     ) : isFinance ? (
                       <button
