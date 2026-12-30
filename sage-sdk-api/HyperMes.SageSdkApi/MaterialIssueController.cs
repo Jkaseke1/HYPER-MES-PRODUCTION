@@ -138,7 +138,7 @@ namespace SDK_Test
         private static List<PreparedIssueLine> PrepareTransactions(MaterialIssueRequest request)
         {
             var warehouse = new Warehouse(request.Warehouse.Trim().ToUpperInvariant());
-            var transactionCode = new TransactionCode(Module.Inventory, GetTransactionCode(request));
+            var transactionCode = new TransactionCode(Pastel.Evolution.Module.Inventory, GetTransactionCode(request));
             var issueDate = request.IssueDate == default(DateTime) ? DateTime.Today : request.IssueDate.Date;
             var preparedLines = new List<PreparedIssueLine>();
 
