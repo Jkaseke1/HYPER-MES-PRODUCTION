@@ -508,6 +508,11 @@ export default function QuotationsPage() {
             lines,
             banking_details: raw.banking_details || DEFAULT_BANKING_DETAILS,
             created_at: raw.created_at,
+            sage_quote_id: raw.sage_quote_id ?? null,
+            sage_quote_number: raw.sage_quote_number || null,
+            sage_sync_status: raw.sage_sync_status || 'not_queued',
+            sage_sync_message: raw.sage_sync_message || null,
+            sage_synced_at: raw.sage_synced_at || null,
           };
         });
         setQuotations(normalized);
@@ -521,6 +526,15 @@ export default function QuotationsPage() {
       if (!silent) setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    const hasPendingSage = quotations.some((q) => q.sage_sync_status === 'pending' && !q.sage_quote_number);
+    if (!hasPendingSage) return;
+    const timer = window.setInterval(() => {
+      void loadData(true);
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [quotations, loadData]);
 
   useEffect(() => {
     void loadData();
@@ -1497,31 +1511,50 @@ export default function QuotationsPage() {
   };
 
   const enqueueSageQuotationSync = async (quotationId: string, quoteNumber: string, silent = false) => {
+    const current = quotations.find((q) => q.id === quotationId);
+    if (current?.sage_quote_number || current?.sage_sync_status === 'pending' || queueingSageQuoteId === quotationId) {
+      return;
+    }
+
     setQueueingSageQuoteId(quotationId);
+    // Optimistically grey out & lock the button immediately so users cannot double-click.
+    setQuotations((prev) =>
+      prev.map((q) =>
+        q.id === quotationId
+          ? { ...q, sage_sync_status: 'pending', sage_sync_message: 'Queued for Sage Evolution sync' }
+          : q
+      )
+    );
     try {
       const { data: existingPending } = await supabase
         .from('sync_log')
         .select('id')
         .eq('event_type', 'quotation_sync_to_sage')
         .eq('reference_id', quotationId)
-        .in('status', ['pending', 'processing'])
+        .in('status', ['pending', 'processing', 'success'])
         .limit(1);
 
-      if (!existingPending || existingPending.length === 0) {
-        const { error: logError } = await supabase.from('sync_log').insert({
-          event_type: 'quotation_sync_to_sage',
-          reference_type: 'crm_quotations',
-          reference_id: quotationId,
-          status: 'pending',
-          message: `Queued Quotation ${quoteNumber} for Sage Evolution (Unprocessed Quote)`,
-          details: {
-            quote_number: quoteNumber,
-            requested_by: user?.id || null,
-            requested_by_name: activeMerchandiserLabel || profile?.full_name || user?.email?.split('@')[0] || 'Merchandiser',
-          },
-        });
-        if (logError) throw logError;
+      if (existingPending && existingPending.length > 0) {
+        if (!silent) {
+          toast('Already queued or synced in Sage Evolution');
+          void loadData(true);
+        }
+        return;
       }
+
+      const { error: logError } = await supabase.from('sync_log').insert({
+        event_type: 'quotation_sync_to_sage',
+        reference_type: 'crm_quotations',
+        reference_id: quotationId,
+        status: 'pending',
+        message: `Queued Quotation ${quoteNumber} for Sage Evolution (Unprocessed Quote)`,
+        details: {
+          quote_number: quoteNumber,
+          requested_by: user?.id || null,
+          requested_by_name: activeMerchandiserLabel || profile?.full_name || user?.email?.split('@')[0] || 'Merchandiser',
+        },
+      });
+      if (logError) throw logError;
 
       await supabase
         .from('crm_quotations')
@@ -1537,6 +1570,14 @@ export default function QuotationsPage() {
         void loadData(true);
       }
     } catch (err: any) {
+      // Revert optimistic lock only if enqueue actually failed
+      setQuotations((prev) =>
+        prev.map((q) =>
+          q.id === quotationId
+            ? { ...q, sage_sync_status: current?.sage_sync_status || 'not_queued', sage_sync_message: err?.message || null }
+            : q
+        )
+      );
       if (!silent) {
         toast.error(err?.message || `Could not queue ${quoteNumber} for Sage sync`);
       } else {
@@ -2081,11 +2122,16 @@ export default function QuotationsPage() {
                                   <ShieldCheck className="h-2.5 w-2.5 shrink-0" />
                                   Sage: {q.sage_quote_number}
                                 </span>
-                              ) : q.sage_sync_status === 'pending' ? (
-                                <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                              ) : q.sage_sync_status === 'pending' || queueingSageQuoteId === q.id ? (
+                                <button
+                                  type="button"
+                                  disabled
+                                  title="Already queued for Sage Evolution — waiting for sync"
+                                  className="inline-flex cursor-not-allowed items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-400"
+                                >
                                   <Clock className="h-2.5 w-2.5 shrink-0" />
-                                  Sage Pending
-                                </span>
+                                  Queued in Sage
+                                </button>
                               ) : q.sage_sync_status === 'failed' ? (
                                 <button
                                   type="button"
@@ -2255,12 +2301,16 @@ export default function QuotationsPage() {
                           <ShieldCheck className="h-3 w-3" /> Sage: {q.sage_quote_number}
                         </span>
                       )}
-                      {!q.sage_quote_number && (q.status === 'approved' || q.status === 'converted') && q.sage_sync_status === 'pending' && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                          <Clock className="h-3 w-3" /> Sage Pending
-                        </span>
+                      {!q.sage_quote_number && (q.status === 'approved' || q.status === 'converted') && (q.sage_sync_status === 'pending' || queueingSageQuoteId === q.id) && (
+                        <button
+                          type="button"
+                          disabled
+                          className="inline-flex cursor-not-allowed items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-400"
+                        >
+                          <Clock className="h-3 w-3" /> Queued in Sage
+                        </button>
                       )}
-                      {!q.sage_quote_number && (q.status === 'approved' || q.status === 'converted') && q.sage_sync_status !== 'pending' && (
+                      {!q.sage_quote_number && (q.status === 'approved' || q.status === 'converted') && q.sage_sync_status !== 'pending' && queueingSageQuoteId !== q.id && (
                         <button
                           type="button"
                           disabled={queueingSageQuoteId === q.id}
