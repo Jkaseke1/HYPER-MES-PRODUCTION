@@ -862,8 +862,8 @@ export default function QuotationsPage() {
               item_code: item.item_code,
               description: item.description,
               unit: item.unit,
-              unit_price_raw: resolvedPrice !== undefined ? String(resolvedPrice) : row.unit_price_raw,
-              vat_pct_raw: liveSage ? String(liveSage.vatPct) : row.vat_pct_raw,
+              unit_price_raw: resolvedPrice !== undefined ? String(resolvedPrice) : '',
+              vat_pct_raw: liveSage ? String(liveSage.vatPct) : '0',
               is_custom: false,
             }
       )
@@ -1178,7 +1178,6 @@ export default function QuotationsPage() {
     }
 
     const validLines: QuotationLineItem[] = [];
-    let hasCustomOrUnpricedLine = false;
     let finalSubtotal = 0;
     let finalDiscountAmount = 0;
     let finalTaxTotal = 0;
@@ -1197,20 +1196,24 @@ export default function QuotationsPage() {
       }
       const normalizedCode = l.item_code.trim().toUpperCase() || (l.is_custom ? 'CUSTOM' : 'ITEM');
       const liveSage = l.is_custom ? undefined : activeSagePriceMap.get(normalizedCode);
+      const seedPrice = l.is_custom ? undefined : SEED_PRICES[normalizedCode];
 
-      // Enforce live Sage selling price for non-Finance users so prices cannot be tampered with
+      // Strictly lock selling prices for non-Finance/non-Admin users — never trust editable/DOM prices,
+      // even for unpriced or custom items (Finance controls all prices).
       let effectivePrice = l.price;
       let effectiveVatPct = l.vatPct;
       if (!isFinanceOrAdmin) {
         if (liveSage !== undefined && liveSage.incl > 0) {
           effectivePrice = liveSage.incl;
           effectiveVatPct = liveSage.vatPct;
+        } else if (seedPrice !== undefined && seedPrice > 0) {
+          effectivePrice = currency === 'ZWG' ? Math.round(seedPrice * usdToZwgRate * 100) / 100 : seedPrice;
+          effectiveVatPct = 0;
         } else {
-          hasCustomOrUnpricedLine = true;
+          effectivePrice = 0;
+          effectiveVatPct = 0;
         }
-      }
-
-      if (effectivePrice < 0 || (!liveSage && l.unit_price_raw.trim() === '')) {
+      } else if (effectivePrice < 0 || (!liveSage && l.unit_price_raw.trim() === '')) {
         toast.error(`Enter a unit price for ${l.description || l.item_code}.`);
         return;
       }
@@ -1268,15 +1271,23 @@ export default function QuotationsPage() {
     const roundedTax = Math.round(finalTaxTotal * 100) / 100;
     const roundedGrandTotal = Math.round(Math.max(0, roundedSubtotal + roundedTax - roundedDiscount) * 100) / 100;
 
-    // Credit, discount & custom-price approval policy check (non-Finance users cannot alter Sage prices without Finance approval)
+    // Guardrail: prevent accidentally typing the final discounted price into the Disc ($/unit) box
+    if (finalMaxDiscPct > 50 && !isFinanceOrAdmin) {
+      toast.error(
+        `Discount of ${finalMaxDiscPct.toFixed(1)}% looks unusually high. Enter the amount OFF per unit (e.g. 1.00 for $1 off), NOT the final selling price.`
+      );
+      return;
+    }
+
+    // Approval policy: Only send to Finance when a DISCOUNT is applied or the credit account is blocked.
+    // Unpriced / custom items with NO discount do NOT require Finance approval (non-Finance users cannot set prices).
     const bal = Number(selectedCustomer?.account_balance || 0);
     const lim = selectedCustomer?.credit_limit != null ? Number(selectedCustomer.credit_limit) : null;
     const creditBlocked =
       customerMode === 'account' &&
       Boolean(selectedCustomer && (selectedCustomer.on_hold || (lim !== null && lim > 0 && bal + roundedGrandTotal > lim)));
     const discountNeedsReview = finalMaxDiscPct > 0 && !isFinanceOrAdmin;
-    const priceNeedsApproval = hasCustomOrUnpricedLine && !isFinanceOrAdmin;
-    const needsApproval = creditBlocked || discountNeedsReview || priceNeedsApproval;
+    const needsApproval = creditBlocked || discountNeedsReview;
 
     setSaving(true);
     try {
@@ -1329,13 +1340,29 @@ export default function QuotationsPage() {
         notes: notes.trim() || null,
         lines: validLines,
         banking_details: banking,
+        // Never let non-Finance users edit approved/converted quotations or swap banking details
         status: needsApproval ? 'pending_credit_approval' : 'approved',
-        credit_check_status: creditBlocked ? 'blocked' : (discountNeedsReview || priceNeedsApproval) ? 'discount_review' : 'passed',
+        credit_check_status: creditBlocked ? 'blocked' : discountNeedsReview ? 'discount_review' : 'passed',
       };
+
+      // Prevent non-Finance users from injecting invoice/delivery-note refs or custom bank details
+      if (!isFinanceOrAdmin) {
+        payload.delivery_note_ref = null;
+        payload.invoice_ref = null;
+        payload.banking_details =
+          currency === 'ZWG'
+            ? { ...DEFAULT_BANKING_DETAILS, account_name: 'Hyperfeeds Animal Nutrition (ZWG)' }
+            : DEFAULT_BANKING_DETAILS;
+      }
 
       let savedRow: any = null;
       if (editingId) {
         const existing = quotations.find((q) => q.id === editingId);
+        if (!isFinanceOrAdmin && existing && existing.status !== 'pending_credit_approval') {
+          toast.error('Approved quotations cannot be edited. Create a new quotation instead.');
+          setSaving(false);
+          return;
+        }
         const { data, error } = await supabase
           .from('crm_quotations')
           .update({
@@ -1477,7 +1504,7 @@ export default function QuotationsPage() {
 
   const canDeleteQuotation = (q: QuotationRecord) => {
     if (isAdmin) return true;
-    if (q.status === 'converted') return false;
+    if (q.status === 'converted' || q.status === 'approved') return false;
     if (isFinanceOrAdmin) return true;
     if (requiresGate) {
       return Boolean(activeMerchandiserLabel) && q.rep_name === activeMerchandiserLabel;
@@ -1848,7 +1875,7 @@ export default function QuotationsPage() {
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {filteredQuotes.map((q) => {
-                  const canEdit = isFinanceOrAdmin || q.rep_id === user?.id;
+                  const canEdit = isFinanceOrAdmin || (q.status === 'pending_credit_approval' && q.rep_id === user?.id);
                   const repInitials = (q.rep_name || 'M')
                     .split(/\s+/)
                     .map((p) => p[0])
@@ -2104,7 +2131,7 @@ export default function QuotationsPage() {
           {/* Mobile Cards for Field Merchandisers */}
           <div className="lg:hidden space-y-2.5">
             {filteredQuotes.map((q) => {
-              const canEditMobile = isFinanceOrAdmin || q.rep_id === user?.id;
+              const canEditMobile = isFinanceOrAdmin || (q.status === 'pending_credit_approval' && q.rep_id === user?.id);
               return (
               <div key={q.id} className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
@@ -2502,15 +2529,25 @@ export default function QuotationsPage() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-teal-700">
-                      Reference Number
+                    <label className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-teal-700">
+                      <span>Quotation Ref</span>
+                      {!isFinanceOrAdmin && <Lock className="h-2.5 w-2.5 text-slate-400" />}
                     </label>
                     <input
                       type="text"
-                      value={invoiceRef}
-                      onChange={(e) => setInvoiceRef(e.target.value)}
-                      placeholder="e.g. REF-001 (or auto Quote #)"
-                      className="w-full rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
+                      readOnly={!isFinanceOrAdmin}
+                      value={isFinanceOrAdmin ? invoiceRef : (editingId ? (quotations.find((q) => q.id === editingId)?.quote_number || 'Auto HFQN') : 'Auto HFQN')}
+                      onChange={(e) => {
+                        if (!isFinanceOrAdmin) return;
+                        setInvoiceRef(e.target.value);
+                      }}
+                      placeholder="Auto Quote # (HFQN)"
+                      title={!isFinanceOrAdmin ? 'Auto-assigned Quotation number — prevents disguising a quotation as an invoice' : undefined}
+                      className={`w-full rounded-lg border px-2.5 py-1.5 text-xs font-mono font-semibold focus:outline-none ${
+                        isFinanceOrAdmin
+                          ? 'border-teal-300 bg-white text-slate-900 focus:border-teal-600'
+                          : 'border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed'
+                      }`}
                     />
                   </div>
                 </div>
@@ -2694,51 +2731,46 @@ export default function QuotationsPage() {
                           />
                         </div>
 
-                        {/* Price (Incl.) — locked to live Sage price for non-Finance users on catalog items; always editable on Custom items */}
+                        {/* Price (Incl.) — ALWAYS locked for non-Finance/non-Admin users (even unpriced or custom items) */}
                         {(() => {
-                          const codeKey = String(line.item_code || '').trim().toUpperCase();
-                          const hasLockedSagePrice =
-                            !isCustomRow &&
-                            !isFinanceOrAdmin &&
-                            Boolean(codeKey) &&
-                            ((activeSagePriceMap.get(codeKey)?.incl ?? 0) > 0 || SEED_PRICES[codeKey] !== undefined);
+                          const isPriceLocked = !isFinanceOrAdmin;
+                          const hasNoPriceYet = isPriceLocked && !(Number(line.unit_price_raw || 0) > 0);
                           return (
                             <div className="col-span-4 sm:col-span-2">
                               <label className="mb-1 flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                                <span>Price ({currency}) *</span>
-                                {hasLockedSagePrice && (
+                                <span>Price ({currency})</span>
+                                {isPriceLocked && (
                                   <span
                                     className="inline-flex items-center gap-0.5 text-[9.5px] font-bold text-slate-400"
-                                    title="Locked to Sage selling price. Only Finance can override prices."
+                                    title="Prices are strictly controlled by Finance — cannot be entered or changed"
                                   >
                                     <Lock className="h-2.5 w-2.5" /> Locked
                                   </span>
                                 )}
                               </label>
                               <input
-                                type="number"
-                                min="0"
-                                step="any"
-                                readOnly={hasLockedSagePrice}
-                                tabIndex={hasLockedSagePrice ? -1 : undefined}
-                                value={line.unit_price_raw}
+                                type={hasNoPriceYet ? 'text' : 'number'}
+                                min={hasNoPriceYet ? undefined : '0'}
+                                step={hasNoPriceYet ? undefined : 'any'}
+                                readOnly={isPriceLocked}
+                                disabled={isPriceLocked}
+                                tabIndex={isPriceLocked ? -1 : undefined}
+                                value={hasNoPriceYet ? 'POA (Finance)' : line.unit_price_raw}
                                 onChange={(e) => {
-                                  if (hasLockedSagePrice) return;
+                                  if (isPriceLocked) return;
                                   setDraftLines((prev) =>
                                     prev.map((r) => (r.rowKey === line.rowKey ? { ...r, unit_price_raw: e.target.value } : r))
                                   );
                                 }}
                                 placeholder="0.00"
                                 title={
-                                  hasLockedSagePrice
-                                    ? 'Price is locked to live Sage selling price — only Finance can change prices.'
-                                    : !isFinanceOrAdmin
-                                      ? 'Unpriced item — requires Finance approval'
-                                      : undefined
+                                  isPriceLocked
+                                    ? 'Locked — only Finance/Admin can enter or change selling prices.'
+                                    : undefined
                                 }
                                 className={`w-full rounded-lg border px-2 py-1.5 text-right font-mono text-xs font-bold ${
-                                  hasLockedSagePrice
-                                    ? 'border-slate-200 bg-slate-100 text-slate-600 cursor-not-allowed select-none'
+                                  isPriceLocked
+                                    ? 'border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed select-none'
                                     : 'border-slate-300 bg-white text-slate-900 focus:border-teal-600 focus:outline-none'
                                 }`}
                               />
@@ -2749,9 +2781,15 @@ export default function QuotationsPage() {
                         {/* Discount Figure (per unit) — system auto-calculates Disc % */}
                         <div className="col-span-7 sm:col-span-2">
                           <label className="mb-1 flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                            <span>Disc ({currency}/unit)</span>
+                            <span title="Amount OFF per unit (NOT the final price)">Disc Off ({currency}/u)</span>
                             {line.discPct > 0 && (
-                              <span className="rounded bg-amber-100 px-1 py-0.2 font-mono text-[9.5px] font-extrabold text-amber-800">
+                              <span
+                                className={`rounded px-1 py-0.2 font-mono text-[9.5px] font-extrabold ${
+                                  line.discPct > 50
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
                                 {line.discPct.toFixed(2)}%
                               </span>
                             )}
@@ -2761,6 +2799,7 @@ export default function QuotationsPage() {
                             min="0"
                             step="any"
                             value={line.discount_amount_raw}
+                            disabled={!isFinanceOrAdmin && !(Number(line.unit_price_raw || 0) > 0)}
                             onChange={(e) => {
                               const rawVal = e.target.value;
                               const amt = Math.max(0, Number(rawVal || 0));
@@ -2781,8 +2820,13 @@ export default function QuotationsPage() {
                                 )
                               );
                             }}
-                            placeholder="0.00"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right font-mono text-xs font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                            placeholder="0.00 off"
+                            title="Enter the dollar amount OFF per unit (e.g. 1.00 = $1 off), NOT the final price."
+                            className={`w-full rounded-lg border px-2 py-1.5 text-right font-mono text-xs font-bold focus:outline-none ${
+                              !isFinanceOrAdmin && !(Number(line.unit_price_raw || 0) > 0)
+                                ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                                : 'border-slate-300 bg-white text-slate-900 focus:border-teal-600'
+                            }`}
                           />
                         </div>
 
@@ -2861,14 +2905,22 @@ export default function QuotationsPage() {
                   <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600 flex items-center gap-1.5">
                     <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                     <span>
-                      Selling prices are locked to live Sage price lists. Only <strong>Finance</strong> can edit prices or approve discounts / unpriced items.
+                      All selling prices (including unpriced &amp; custom items) are strictly locked to <strong>Finance</strong>. No discount = instant official quotation.
                     </span>
                   </p>
                 )}
 
                 {computedDraft.maxDiscPct > 0 && !isFinanceOrAdmin && (
-                  <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-                    Discount applied ({computedDraft.maxDiscPct}%) — quotation will be held for Finance approval before release.
+                  <p
+                    className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
+                      computedDraft.maxDiscPct > 50
+                        ? 'border-rose-300 bg-rose-50 text-rose-900'
+                        : 'border-amber-300 bg-amber-50 text-amber-900'
+                    }`}
+                  >
+                    {computedDraft.maxDiscPct > 50
+                      ? `Discount (${computedDraft.maxDiscPct.toFixed(1)}%) looks too high — enter the amount OFF per unit (e.g. 1.00 = $1 off), NOT the final price.`
+                      : `Discount applied (${computedDraft.maxDiscPct}%) — quotation will be sent to Finance for approval before PDF & WhatsApp release.`}
                   </p>
                 )}
               </section>
@@ -2889,18 +2941,28 @@ export default function QuotationsPage() {
                     />
                   </div>
                   <div className="sm:col-span-5 flex items-end justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setShowBankEditor((v) => !v)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                    >
-                      <Landmark className="h-3.5 w-3.5 text-teal-600" />
-                      {showBankEditor ? 'Hide Banking Details' : `Banking: ${banking.bank} (${banking.account_number})`}
-                    </button>
+                    {isFinanceOrAdmin ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowBankEditor((v) => !v)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                      >
+                        <Landmark className="h-3.5 w-3.5 text-teal-600" />
+                        {showBankEditor ? 'Hide Banking Details' : `Banking: ${banking.bank} (${banking.account_number})`}
+                      </button>
+                    ) : (
+                      <span
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-500"
+                        title="Company banking details are locked to Finance/Admin"
+                      >
+                        <Lock className="h-3 w-3 text-slate-400" />
+                        Banking: {banking.bank} ({banking.account_number})
+                      </span>
+                    )}
                   </div>
                 </div>
 
-                {showBankEditor && (
+                {showBankEditor && isFinanceOrAdmin && (
                   <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
                     {currency === 'ZWG' && (
                       <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
@@ -2985,22 +3047,17 @@ export default function QuotationsPage() {
               const draftCreditBlocked =
                 customerMode === 'account' &&
                 Boolean(selectedCustomer && (selectedCustomer.on_hold || (draftLim !== null && draftLim > 0 && draftBal + computedDraft.grandTotal > draftLim)));
-              const draftHasUnpricedOrCustom = draftLines.some((l) => {
-                const code = String(l.item_code || '').trim().toUpperCase();
-                const desc = String(l.description || '').trim();
-                if (!code && !desc) return false;
-                const liveSage = activeSagePriceMap.get(code);
-                return !(liveSage && liveSage.incl > 0);
-              });
               const willRequireFinanceApproval =
-                !isFinanceOrAdmin && (computedDraft.maxDiscPct > 0 || draftCreditBlocked || draftHasUnpricedOrCustom);
+                !isFinanceOrAdmin && (computedDraft.maxDiscPct > 0 || draftCreditBlocked);
 
               return (
                 <div className="shrink-0 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3">
                   <p className={`hidden sm:block text-xs ${willRequireFinanceApproval ? 'font-semibold text-amber-800' : 'text-slate-500'}`}>
                     {willRequireFinanceApproval
-                      ? 'Discount / Finance review required — sends to Finance first; PDF & WhatsApp unlock after Finance approves.'
-                      : 'Saves to live Quotations register and opens the official Hyperfeeds print/PDF sheet.'}
+                      ? draftCreditBlocked
+                        ? 'Credit account on hold / over limit — sends to Finance first; PDF & WhatsApp unlock after Finance approves.'
+                        : 'Discount applied — sends to Finance for approval first; PDF & WhatsApp unlock after Finance approves.'
+                      : 'No discount — saves directly as Approved Quotation and opens the official Non-Invoice PDF.'}
                   </p>
                   <div className="flex items-center gap-2 ml-auto">
                     {inProgressDraft && (
@@ -3198,7 +3255,9 @@ export default function QuotationsPage() {
                               )}
                             </>
                           ) : (
-                            <span className="text-[10px] font-semibold text-slate-400">Set price</span>
+                            <span className="text-[10px] font-semibold text-slate-400">
+                              {isFinanceOrAdmin ? 'Set price' : 'POA (Locked)'}
+                            </span>
                           )}
                         </div>
                       </button>
@@ -3209,7 +3268,9 @@ export default function QuotationsPage() {
                 <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center">
                   <p className="text-sm font-extrabold text-slate-800">No catalog item matched &ldquo;{catalogQuery}&rdquo;</p>
                   <p className="mt-1 text-xs text-slate-500">
-                    You can still use it as a custom item code and enter the description and price manually.
+                    {isFinanceOrAdmin
+                      ? 'You can add it as a custom item and set the unit price manually.'
+                      : 'You can add it as a custom item — selling price stays locked (POA) until Finance prices it.'}
                   </p>
                   {catalogQuery.trim() && (
                     <button

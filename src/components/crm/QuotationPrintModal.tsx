@@ -184,7 +184,19 @@ function buildQuotationTerms(q: PrintableQuotation): string[] {
     validityLine,
     currencyLine,
     '3. Pricing & Delivery: Prices are subject to change without prior notice after expiry. Collection ex-Derbyshire Harare unless delivery is specified. E&OE.',
+    '4. NOT A TAX INVOICE: This document is a price quotation only and is NOT a Tax Invoice, Receipt, or Delivery Note. Only an official fiscalised Sage Tax Invoice confirms sale or authorises goods collection.',
   ];
+}
+
+function fmtLinePrice(unitPrice: number | null | undefined, discountPct?: number | null): string {
+  const p = Number(unitPrice || 0);
+  if (p <= 0 && !Number(discountPct || 0)) return 'POA';
+  return fmtMoney(p);
+}
+
+function fmtLineTotal(lineTotal: number | null | undefined, unitPrice: number | null | undefined, discountPct?: number | null): string {
+  if (Number(unitPrice || 0) <= 0 && !Number(discountPct || 0)) return 'POA';
+  return fmtMoney(lineTotal);
 }
 
 export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{ file: File; filename: string; doc: jsPDF }> {
@@ -206,42 +218,70 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
   const margin = 12;
   const contentW = pageW - margin * 2;
 
+  // 0. Diagonal anti-tamper watermark (prevents passing off a Quotation as a Tax Invoice)
+  doc.saveGraphicsState();
+  try {
+    const gState = (doc as any).GState ? new (doc as any).GState({ opacity: 0.08 }) : null;
+    if (gState) (doc as any).setGState(gState);
+  } catch { /* fallback to light grey */ }
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(34);
+  doc.setTextColor(185, 28, 28);
+  doc.text('QUOTATION — NOT AN INVOICE', pageW / 2, pageH / 2 + 12, { align: 'center', angle: 32 });
+  doc.restoreGraphicsState();
+
+  // 0b. Top non-invoice warning banner
+  doc.setFillColor(185, 28, 28);
+  doc.rect(margin, 4.5, contentW, 5.2, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.8);
+  doc.setTextColor(255, 255, 255);
+  doc.text(
+    'OFFICIAL QUOTATION ONLY — NOT A TAX INVOICE  •  NOT VALID FOR GOODS COLLECTION  •  SYSTEM-LOCKED PRICES',
+    pageW / 2,
+    8.1,
+    { align: 'center' }
+  );
+
   // 1. Exact Real Hyperfeeds Sage Logo PNG (includes EXCEEDING YOUR EXPECTATION)
   const logoPng = await loadSageLogoDataUrl();
   if (logoPng) {
-    doc.addImage(logoPng, 'PNG', margin, 8, 72, 30.5);
+    doc.addImage(logoPng, 'PNG', margin, 11.5, 72, 30.5);
   } else {
     doc.setFillColor(16, 24, 80);
-    doc.ellipse(margin + 33, 19, 32, 9.5, 'F');
+    doc.ellipse(margin + 33, 22.5, 32, 9.5, 'F');
     doc.setFont('helvetica', 'bolditalic');
     doc.setFontSize(16);
     doc.setTextColor(255, 255, 255);
-    doc.text('hyperfeeds', margin + 33, 21, { align: 'center' });
+    doc.text('hyperfeeds', margin + 33, 24.5, { align: 'center' });
     doc.setFontSize(8.2);
     doc.setTextColor(15, 23, 42);
-    doc.text('EXCEEDING YOUR EXPECTATION', margin + 34, 34, { align: 'center' });
+    doc.text('EXCEEDING YOUR EXPECTATION', margin + 34, 37.5, { align: 'center' });
   }
 
-  // 2. Center Title + Top-Right Page / VAT / TIN (Exact Sage 200 Evolution placement)
+  // 2. Center Title + Top-Right Page / VAT / TIN
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.setTextColor(10, 20, 110);
-  doc.text('Quotation', pageW / 2, 16, { align: 'center' });
+  doc.text('QUOTATION', pageW / 2 + 8, 19, { align: 'center' });
+  doc.setFontSize(7.5);
+  doc.setTextColor(185, 28, 28);
+  doc.text('NOT A TAX INVOICE', pageW / 2 + 8, 23.2, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text('Page 1 of 1', pageW - margin, 11, { align: 'right' });
+  doc.text('Page 1 of 1', pageW - margin, 14, { align: 'right' });
 
   doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  doc.text('VAT #', 132, 26);
-  doc.text('220319760', 158, 26);
-  doc.text('TIN #', 132, 31);
-  doc.text('2000615810', 158, 31);
+  doc.text('VAT #', 136, 28);
+  doc.text('220319760', 162, 28);
+  doc.text('TIN #', 136, 33);
+  doc.text('2000615810', 162, 33);
 
   // 3. Company Address Block (Sage style left column)
-  let y = 41;
+  let y = 44;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
@@ -284,14 +324,14 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
   doc.text('Ship To', margin, shipY);
   doc.text(String(shipTo || q.customer_name || ''), margin + 39, shipY);
 
-  // 5. 5 Sage Reference Boxes (Account | Date | Order No | Delivery Note | Reference Number)
+  // 5. 5 Quotation Reference Boxes (Account | Date | Order No | Valid Until | Quotation No — never Invoice/Delivery Note)
   const boxTopY = shipY + 9;
   const boxes = [
-    { label: 'Account', val: accountCode, w: 34 },
-    { label: 'Date', val: dateStr, w: 34 },
-    { label: 'Order No', val: q.order_reference || '', w: 38 },
-    { label: 'Delivery Note', val: q.delivery_note_ref || '', w: 38 },
-    { label: 'Reference Number', val: q.invoice_ref || q.quote_number, w: contentW - 34 - 34 - 38 - 38 - 8 },
+    { label: 'Account', val: accountCode, w: 32 },
+    { label: 'Quote Date', val: dateStr, w: 35 },
+    { label: 'Order / Cust Ref', val: q.order_reference || '', w: 38 },
+    { label: 'Valid Until', val: q.valid_until ? fmtDateSlash(q.valid_until) : '7 Days', w: 32 },
+    { label: 'Quotation No', val: q.quote_number, w: contentW - 32 - 35 - 38 - 32 - 8 },
   ];
   let bx = margin;
   boxes.forEach((b) => {
@@ -348,10 +388,10 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
     doc.text(ensurePackSizeInDescription(l.description, l.item_code).slice(0, 44), colX.desc, ty);
     doc.text(fmtQty(l.quantity), colX.qty, ty, { align: 'right' });
     doc.text(String(l.unit || 'Each'), colX.unit, ty);
-    doc.text(fmtMoney(l.unit_price), colX.price, ty, { align: 'right' });
+    doc.text(fmtLinePrice(l.unit_price, l.discount_pct), colX.price, ty, { align: 'right' });
     doc.text(`${Number(l.discount_pct || 0).toFixed(2)} %`, colX.disc, ty, { align: 'right' });
     doc.text(`${Number(l.vat_pct || 0).toFixed(2)}`, colX.vat, ty, { align: 'right' });
-    doc.text(fmtMoney(l.line_total), colX.total, ty, { align: 'right' });
+    doc.text(fmtLineTotal(l.line_total, l.unit_price, l.discount_pct), colX.total, ty, { align: 'right' });
     ty += 5.2;
   }
 
@@ -367,17 +407,21 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
   // 7. Bottom Section (Exact Sage positioning)
   const bottomY = Math.max(ty + 12, 194);
 
-  // Left: Received by / Date / Signed
+  // Left: Quotation Preparation & Verification Block (replaces invoice/delivery receipt signature lines)
+  doc.setDrawColor(185, 28, 28);
+  doc.setFillColor(254, 242, 242);
+  doc.setLineWidth(0.3);
+  doc.rect(margin, bottomY - 2.5, 86, 17, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(153, 27, 27);
+  doc.text('QUOTATION ONLY — NOT A TAX INVOICE', margin + 2.5, bottomY + 1.5);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(15, 23, 42);
-  ['Received by', 'Date', 'Signed'].forEach((lbl, idx) => {
-    const sy = bottomY + idx * 6.5;
-    doc.text(lbl, margin, sy);
-    doc.setDrawColor(100, 116, 139);
-    doc.setLineWidth(0.25);
-    doc.line(margin + 22, sy + 0.5, margin + 84, sy + 0.5);
-  });
+  doc.setFontSize(7.8);
+  doc.setTextColor(51, 65, 85);
+  doc.text(`Quotation No: ${q.quote_number}`, margin + 2.5, bottomY + 6.0);
+  doc.text(`Prepared By: ${String(q.rep_name || 'Sales / Merchandiser').slice(0, 32)}`, margin + 2.5, bottomY + 10.0);
+  doc.text('Do not release goods against this quotation.', margin + 2.5, bottomY + 13.3);
 
   // Left: Banking Details
   const bankY = bottomY + 21;
@@ -447,15 +491,19 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
     curTermY += wrapped.length * 3.5 + 0.8;
   }
 
-  // Bottom subtle rule & footer (Exact Sage style)
+  // Bottom subtle rule & tamper-evident footer
   doc.setDrawColor(148, 163, 184);
   doc.setLineWidth(0.3);
   doc.line(margin, pageH - 16, pageW - margin, pageH - 16);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.2);
   doc.setTextColor(100, 116, 139);
-  doc.text('PlantControl (Registered to HyperFeeds Animal Nutrition Pvt Ltd)', margin, pageH - 11);
-  doc.text(format(new Date(), 'dd/MM/yyyy HH:mm:ss'), pageW - margin, pageH - 11, { align: 'right' });
+  doc.text(
+    `PlantControl Verified Quotation · ID: ${q.quote_number} · Not a Tax Invoice / Not Valid for Collection`,
+    margin,
+    pageH - 11
+  );
+  doc.text(`Printed ${format(new Date(), 'dd/MM/yyyy HH:mm:ss')}`, pageW - margin, pageH - 11, { align: 'right' });
 
   const safeQuoteNo = String(q.quote_number || 'Quotation').replace(/[^A-Za-z0-9_-]/g, '_');
   const filename = `Hyperfeeds-Quotation-${safeQuoteNo}.pdf`;
@@ -555,10 +603,10 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
           <td class="c-desc">${esc(ensurePackSizeInDescription(l.description, l.item_code))}</td>
           <td class="num">${fmtQty(l.quantity)}</td>
           <td class="c-unit">${esc(l.unit || 'Each')}</td>
-          <td class="num">${fmtMoney(l.unit_price)}</td>
+          <td class="num">${fmtLinePrice(l.unit_price, l.discount_pct)}</td>
           <td class="num">${Number(l.discount_pct || 0).toFixed(2)} %</td>
           <td class="num">${Number(l.vat_pct || 0).toFixed(2)}</td>
-          <td class="num">${fmtMoney(l.line_total)}</td>
+          <td class="num">${fmtLineTotal(l.line_total, l.unit_price, l.discount_pct)}</td>
         </tr>`
       )
       .join('');
@@ -572,7 +620,11 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
     @page { size: A4 portrait; margin: 10mm 11mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     html, body { margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; font-size: 11px; }
-    .sheet { width: 100%; min-height: 274mm; display: flex; flex-direction: column; justify-content: space-between; }
+    .sheet { width: 100%; min-height: 274mm; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
+    .watermark { position: fixed; top: 48%; left: 50%; transform: translate(-50%, -50%) rotate(-32deg); font-size: 40px; font-weight: 900; letter-spacing: 2px; color: rgba(185, 28, 28, 0.085); white-space: nowrap; pointer-events: none; z-index: 0; text-transform: uppercase; }
+    .non-invoice-banner { background: #b91c1c; color: #fff; text-align: center; font-size: 9px; font-weight: 800; letter-spacing: 0.7px; padding: 4px 8px; margin-bottom: 10px; text-transform: uppercase; }
+    .quote-stamp-box { border: 1.2px solid #b91c1c; background: #fef2f2; padding: 7px 10px; font-size: 10px; line-height: 1.45; max-width: 280px; margin-bottom: 8px; }
+    .quote-stamp-title { color: #991b1b; font-weight: 800; font-size: 10.5px; margin-bottom: 2px; }
     .top-grid { display: grid; grid-template-columns: 235px 1fr 210px; align-items: start; gap: 8px; }
     .logo-wrap { display: flex; flex-direction: column; align-items: center; }
     .tagline { font-size: 10px; font-weight: 900; font-style: italic; letter-spacing: 0.2px; margin-top: 2px; color: #000; }
@@ -609,12 +661,14 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
 </head>
 <body>
   <div class="sheet">
-    <div>
+    <div class="watermark">QUOTATION &mdash; NOT AN INVOICE</div>
+    <div style="position:relative;z-index:1;">
+      <div class="non-invoice-banner">OFFICIAL QUOTATION ONLY &mdash; NOT A TAX INVOICE &bull; NOT VALID FOR GOODS COLLECTION &bull; SYSTEM-LOCKED PRICES</div>
       <div class="top-grid">
         <div class="logo-wrap">
           <img src="${esc(getSageLogoUrl())}" alt="Hyperfeeds Animal Nutrition" style="width:235px;height:auto;display:block;" />
         </div>
-        <div class="doc-title">Quotation</div>
+        <div class="doc-title">QUOTATION<div style="font-size:9.5px;color:#b91c1c;font-weight:800;letter-spacing:0.6px;margin-top:2px;">NOT A TAX INVOICE</div></div>
         <div>
           <div class="page-no">Page 1 of 1</div>
           <div class="tax-ids">
@@ -647,10 +701,10 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
 
       <div class="boxes-grid">
         <div><div class="box-lbl">Account</div><div class="box-val">${esc(accountCode)}</div></div>
-        <div><div class="box-lbl">Date</div><div class="box-val">${esc(dateStr)}</div></div>
-        <div><div class="box-lbl">Order No</div><div class="box-val">${esc(quotation.order_reference || '')}</div></div>
-        <div><div class="box-lbl">Delivery Note</div><div class="box-val">${esc(quotation.delivery_note_ref || '')}</div></div>
-        <div><div class="box-lbl">Reference Number</div><div class="box-val">${esc(quotation.invoice_ref || quotation.quote_number)}</div></div>
+        <div><div class="box-lbl">Quote Date</div><div class="box-val">${esc(dateStr)}</div></div>
+        <div><div class="box-lbl">Order / Cust Ref</div><div class="box-val">${esc(quotation.order_reference || '')}</div></div>
+        <div><div class="box-lbl">Valid Until</div><div class="box-val">${esc(quotation.valid_until ? fmtDateSlash(quotation.valid_until) : '7 Days')}</div></div>
+        <div><div class="box-lbl">Quotation No</div><div class="box-val" style="font-weight:700;">${esc(quotation.quote_number)}</div></div>
       </div>
 
       <table class="items">
@@ -681,12 +735,15 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
       ${quotation.notes ? `<div style="margin-top:8px;font-size:10.5px;"><strong>Notes:</strong> ${esc(quotation.notes)}</div>` : ''}
     </div>
 
-    <div>
+    <div style="position:relative;z-index:1;">
       <div class="bottom-section">
         <div>
-          <div class="sig-row"><span class="sig-lbl">Received by</span><span class="sig-dots"></span></div>
-          <div class="sig-row"><span class="sig-lbl">Date</span><span class="sig-dots"></span></div>
-          <div class="sig-row"><span class="sig-lbl">Signed</span><span class="sig-dots"></span></div>
+          <div class="quote-stamp-box">
+            <div class="quote-stamp-title">QUOTATION ONLY &mdash; NOT A TAX INVOICE</div>
+            <div><strong>Quotation No:</strong> ${esc(quotation.quote_number)}</div>
+            <div><strong>Prepared By:</strong> ${esc(quotation.rep_name || 'Sales / Merchandiser')}</div>
+            <div style="color:#475569;margin-top:2px;">Do not release goods against this quotation.</div>
+          </div>
           <div class="bank-title">Banking Details:</div>
           <div class="bank-grid">
             <span>Account Name:</span><span>${esc(bank.account_name)}</span>
@@ -711,8 +768,8 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
       </div>
 
       <div class="footer-bar">
-        <span>PlantControl (Registered to HyperFeeds Animal Nutrition Pvt Ltd)</span>
-        <span>${format(new Date(), 'dd/MM/yyyy HH:mm:ss')}</span>
+        <span>PlantControl Verified Quotation &middot; ID: ${esc(quotation.quote_number)} &middot; Not a Tax Invoice / Not Valid for Collection</span>
+        <span>Printed ${format(new Date(), 'dd/MM/yyyy HH:mm:ss')}</span>
       </div>
     </div>
   </div>
@@ -798,9 +855,25 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
           </div>
         </div>
 
-        {/* Visual Sheet Preview Matching Official Sage 200 Evolution Layout */}
+        {/* Visual Sheet Preview (Explicitly marked Non-Invoice with Anti-Tamper Watermark) */}
         <div className="flex-1 min-h-0 overflow-y-auto bg-slate-100/80 p-3 sm:p-4">
-          <div className="mx-auto max-w-[840px] bg-white shadow-md border border-slate-200 px-5 sm:px-6 py-5 text-black">
+          <div className="relative overflow-hidden mx-auto max-w-[840px] bg-white shadow-md border border-slate-200 px-5 sm:px-6 py-5 text-black">
+            {/* Diagonal Watermark */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-0"
+            >
+              <span className="rotate-[-32deg] text-3xl sm:text-5xl font-black tracking-wider text-red-700/[0.07] uppercase whitespace-nowrap">
+                QUOTATION — NOT AN INVOICE
+              </span>
+            </div>
+
+            <div className="relative z-10">
+            {/* Prominent Non-Invoice Banner */}
+            <div className="mb-3 rounded bg-red-700 px-3 py-1.5 text-center text-[10px] font-extrabold uppercase tracking-wider text-white">
+              Official Quotation Only — Not a Tax Invoice &bull; Not Valid for Goods Collection &bull; System-Locked Prices
+            </div>
+
             {/* Top Logo + Quotation Title + Page/VAT/TIN */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
               <div className="sm:col-span-5 flex flex-col items-center sm:items-start">
@@ -811,7 +884,8 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
                 />
               </div>
               <div className="sm:col-span-3 text-center pt-1">
-                <h1 className="text-xl sm:text-2xl font-bold text-[#0a146e] tracking-tight">Quotation</h1>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-[#0a146e] tracking-tight uppercase">Quotation</h1>
+                <p className="text-[10px] font-extrabold tracking-wider text-red-700 uppercase">Not a Tax Invoice</p>
               </div>
               <div className="sm:col-span-4 text-xs">
                 <p className="hidden sm:block text-right text-[10px] text-slate-500">Page 1 of 1</p>
@@ -866,7 +940,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
               </div>
             </div>
 
-            {/* 5 Sage Reference Boxes */}
+            {/* 5 Quotation Reference Boxes (No Delivery Note / Invoice disguise) */}
             <div className="mt-4 grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[11px]">
               <div>
                 <div className="font-bold text-center mb-0.5">Account</div>
@@ -875,27 +949,27 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
                 </div>
               </div>
               <div>
-                <div className="font-bold text-center mb-0.5">Date</div>
+                <div className="font-bold text-center mb-0.5">Quote Date</div>
                 <div className="border border-black h-6 flex items-center px-2 font-mono truncate">
                   {dateStr}
                 </div>
               </div>
               <div>
-                <div className="font-bold text-center mb-0.5">Order No</div>
+                <div className="font-bold text-center mb-0.5">Order / Cust Ref</div>
                 <div className="border border-black h-6 flex items-center px-2 font-mono truncate">
                   {quotation.order_reference || ''}
                 </div>
               </div>
               <div>
-                <div className="font-bold text-center mb-0.5">Delivery Note</div>
+                <div className="font-bold text-center mb-0.5">Valid Until</div>
                 <div className="border border-black h-6 flex items-center px-2 font-mono truncate">
-                  {quotation.delivery_note_ref || ''}
+                  {quotation.valid_until ? fmtDateSlash(quotation.valid_until) : '7 Days'}
                 </div>
               </div>
               <div className="col-span-2 sm:col-span-1">
-                <div className="font-bold text-center mb-0.5">Reference Number</div>
-                <div className="border border-black h-6 flex items-center px-2 font-mono truncate">
-                  {quotation.invoice_ref || quotation.quote_number}
+                <div className="font-bold text-center mb-0.5">Quotation No</div>
+                <div className="border border-black h-6 flex items-center px-2 font-mono font-bold truncate">
+                  {quotation.quote_number}
                 </div>
               </div>
             </div>
@@ -912,14 +986,14 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
                       </p>
                     </div>
                     <span className="font-mono font-extrabold text-slate-900 shrink-0 tabular-nums">
-                      {cur} {fmtMoney(l.line_total)}
+                      {Number(l.unit_price || 0) <= 0 && !Number(l.discount_pct || 0) ? 'POA' : `${cur} ${fmtMoney(l.line_total)}`}
                     </span>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600 font-mono">
                     <span>
                       Qty: <strong className="text-slate-900">{fmtQty(l.quantity)}</strong> {l.unit || 'Each'}
                     </span>
-                    <span>@ {fmtMoney(l.unit_price)}</span>
+                    <span>@ {fmtLinePrice(l.unit_price, l.discount_pct)}</span>
                     {Number(l.discount_pct || 0) > 0 && <span className="text-amber-700">Disc {l.discount_pct}%</span>}
                     {Number(l.vat_pct || 0) > 0 && <span>VAT {l.vat_pct}%</span>}
                   </div>
@@ -959,14 +1033,14 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
                       <td className="py-1 px-2">{ensurePackSizeInDescription(l.description, l.item_code)}</td>
                       <td className="py-1 px-1 text-right font-mono tabular-nums">{fmtQty(l.quantity)}</td>
                       <td className="py-1 px-1 text-left text-[11px]">{l.unit || 'Each'}</td>
-                      <td className="py-1 px-1 text-right font-mono tabular-nums">{fmtMoney(l.unit_price)}</td>
+                      <td className="py-1 px-1 text-right font-mono tabular-nums">{fmtLinePrice(l.unit_price, l.discount_pct)}</td>
                       <td className="py-1 px-1 text-right font-mono tabular-nums">
                         {Number(l.discount_pct || 0).toFixed(2)} %
                       </td>
                       <td className="py-1 px-1 text-right font-mono tabular-nums">
                         {Number(l.vat_pct || 0).toFixed(2)}
                       </td>
-                      <td className="py-1 pl-1 text-right font-mono tabular-nums">{fmtMoney(l.line_total)}</td>
+                      <td className="py-1 pl-1 text-right font-mono tabular-nums">{fmtLineTotal(l.line_total, l.unit_price, l.discount_pct)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -982,19 +1056,15 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
             {/* Bottom Banking Details & Totals (Exact Sage structure) */}
             <div className="mt-10 grid grid-cols-1 sm:grid-cols-12 gap-6 items-end text-xs">
               <div className="sm:col-span-7 space-y-2">
-                <div className="space-y-2 text-[11px] max-w-[270px]">
-                  <div className="flex items-baseline gap-2">
-                    <span className="w-20">Received by</span>
-                    <span className="flex-1 border-b border-dotted border-black h-3.5" />
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <span className="w-20">Date</span>
-                    <span className="flex-1 border-b border-dotted border-black h-3.5" />
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <span className="w-20">Signed</span>
-                    <span className="flex-1 border-b border-dotted border-black h-3.5" />
-                  </div>
+                <div className="rounded border border-red-700/70 bg-red-50 px-3 py-2 text-[11px] leading-snug max-w-[300px]">
+                  <p className="font-extrabold text-red-800 uppercase">Quotation Only — Not a Tax Invoice</p>
+                  <p className="text-slate-700">
+                    <strong>Quotation No:</strong> <span className="font-mono">{quotation.quote_number}</span>
+                  </p>
+                  <p className="text-slate-700">
+                    <strong>Prepared By:</strong> {quotation.rep_name || 'Sales / Merchandiser'}
+                  </p>
+                  <p className="text-slate-500 text-[10px] mt-0.5">Do not release goods against this quotation.</p>
                 </div>
 
                 <div className="pt-2">
@@ -1044,9 +1114,10 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
               ))}
             </div>
 
-            <div className="mt-4 pt-2 border-t border-slate-300 flex justify-between text-[10px] text-slate-500">
-              <span>PlantControl (Registered to HyperFeeds Animal Nutrition Pvt Ltd)</span>
-              <span>{format(new Date(), 'dd/MM/yyyy HH:mm:ss')}</span>
+            <div className="mt-4 pt-2 border-t border-slate-300 flex flex-wrap justify-between gap-2 text-[10px] text-slate-500">
+              <span>PlantControl Verified Quotation · ID: {quotation.quote_number} · Not a Tax Invoice / Not Valid for Collection</span>
+              <span>Printed {format(new Date(), 'dd/MM/yyyy HH:mm:ss')}</span>
+            </div>
             </div>
           </div>
         </div>
