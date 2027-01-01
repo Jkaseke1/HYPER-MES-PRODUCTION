@@ -3426,79 +3426,90 @@ export default function QuotationsPage() {
         </div>
       )}
 
-      {/* Redesigned Full-Screen (Phone) / Centered Card (Tablet & Desktop) Material Picker */}
+      {/* Sleek Compact Material Picker — bottom sheet on phone, compact centered list on tablet/desktop */}
       {openCatalogRowKey && (
         <div
-          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/70 sm:p-4 backdrop-blur-xs overflow-hidden overscroll-contain"
+          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/65 sm:p-4 backdrop-blur-xs overflow-hidden overscroll-contain"
           role="dialog"
           aria-modal="true"
           onClick={() => setOpenCatalogRowKey(null)}
         >
           <div
-            className="flex h-[94dvh] sm:h-auto sm:max-h-[85vh] w-full sm:max-w-3xl flex-col overflow-hidden bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl overscroll-contain"
+            className="flex h-[82dvh] sm:h-[min(560px,78vh)] w-full sm:max-w-xl flex-col overflow-hidden bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl overscroll-contain"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header */}
-            <div className="shrink-0 bg-gradient-to-r from-[#0a1829] via-[#0e223a] to-[#0b2336] px-4 sm:px-5 py-3 text-white border-b-2 border-[#f39200] flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-sm sm:text-base font-extrabold tracking-tight truncate">
-                  Pick Material / Product
+            {/* Mobile grab bar */}
+            <div className="sm:hidden shrink-0 flex justify-center pt-2 pb-1 bg-[#0a1829]">
+              <span className="h-1 w-10 rounded-full bg-white/30" />
+            </div>
+
+            {/* Compact Header */}
+            <div className="shrink-0 bg-[#0a1829] px-4 py-2.5 text-white border-b-2 border-[#f39200] flex items-center justify-between gap-2">
+              <div className="min-w-0 flex items-center gap-2">
+                <h3 className="text-sm font-extrabold tracking-tight truncate">
+                  Pick Material
                 </h3>
-                <p className="text-[11px] text-slate-300 mt-0.5 truncate">
-                  Live <span className="font-bold text-amber-300">{currency}</span> prices · Tap any card to add immediately
-                </p>
+                <span className="rounded-md bg-amber-400/20 border border-amber-300/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 shrink-0">
+                  {currency}
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setOpenCatalogRowKey(null)}
-                className="rounded-xl p-2 text-slate-300 hover:bg-white/10 hover:text-white shrink-0"
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white shrink-0"
                 aria-label="Close material picker"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            {/* Search & Single-Row Scrollable Category Pills */}
-            <div className="shrink-0 border-b border-slate-200 bg-slate-50 px-3.5 sm:px-5 py-3 space-y-2.5">
+            {/* Slim Sticky Search + Short Category Chips (all 4 fit cleanly on 1 phone row!) */}
+            <div className="shrink-0 border-b border-slate-200 bg-slate-50/90 px-3 sm:px-4 py-2.5 space-y-2">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-600" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-600" />
                 <input
                   type="text"
-                  autoFocus
                   value={catalogQuery}
                   onChange={(e) => setCatalogQuery(e.target.value)}
-                  placeholder="Type name or code — e.g. BSC50, Grower, DOC, Feeder..."
-                  className="h-11 w-full rounded-xl border-2 border-slate-200 bg-white pl-10 pr-10 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20"
+                  placeholder="Search SKU or name (e.g. BSC50, DOC, Feeder)..."
+                  className="h-10 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-9 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20"
                 />
                 {catalogQuery && (
                   <button
                     type="button"
                     onClick={() => setCatalogQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                     title="Clear search"
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
 
-              <div className="flex flex-nowrap overflow-x-auto items-center gap-1.5 pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {(['All', 'Finished Feeds', 'Chicks', 'Equipment & Vet Meds'] as const).map((cat) => {
+              <div className="flex flex-nowrap overflow-x-auto items-center gap-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {(
+                  [
+                    { key: 'All', short: 'All' },
+                    { key: 'Finished Feeds', short: 'Feeds' },
+                    { key: 'Chicks', short: 'Chicks' },
+                    { key: 'Equipment & Vet Meds', short: 'Equip & Vet' },
+                  ] as const
+                ).map(({ key: cat, short }) => {
                   const active = catalogCategory === cat;
                   return (
                     <button
                       key={cat}
                       type="button"
                       onClick={() => setCatalogCategory(cat)}
-                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold whitespace-nowrap transition ${
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition ${
                         active
-                          ? 'bg-[#0a1829] text-white shadow-xs'
+                          ? 'bg-[#0a1829] text-white'
                           : 'border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-800'
                       }`}
                     >
-                      <span>{cat}</span>
+                      <span>{short}</span>
                       <span
-                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
+                        className={`rounded-full px-1 text-[9.5px] font-mono ${
                           active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
                         }`}
                       >
@@ -3510,96 +3521,95 @@ export default function QuotationsPage() {
               </div>
             </div>
 
-            {/* Product Results Grid */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 bg-white">
+            {/* Sleek Compact Single-Column List Rows */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-white divide-y divide-slate-100">
               {filteredCatalog.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {filteredCatalog.map((item) => {
-                    const codeKey = item.item_code.toUpperCase();
-                    const liveSage = activeSagePriceMap.get(codeKey);
-                    const baseUsd = priceMemory[codeKey] ?? item.default_price;
-                    const displayPrice =
-                      liveSage !== undefined
-                        ? liveSage.incl
-                        : baseUsd !== undefined
-                        ? currency === 'ZWG'
-                          ? Math.round(baseUsd * usdToZwgRate * 100) / 100
-                          : baseUsd
-                        : undefined;
-                    const categoryPillClass =
-                      item.category === 'Finished Feeds'
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : item.category === 'Chicks'
-                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                        : 'bg-sky-50 text-sky-700 border-sky-200';
+                filteredCatalog.map((item) => {
+                  const codeKey = item.item_code.toUpperCase();
+                  const liveSage = activeSagePriceMap.get(codeKey);
+                  const baseUsd = priceMemory[codeKey] ?? item.default_price;
+                  const displayPrice =
+                    liveSage !== undefined
+                      ? liveSage.incl
+                      : baseUsd !== undefined
+                      ? currency === 'ZWG'
+                        ? Math.round(baseUsd * usdToZwgRate * 100) / 100
+                        : baseUsd
+                      : undefined;
+                  const dotClass =
+                    item.category === 'Finished Feeds'
+                      ? 'bg-emerald-500'
+                      : item.category === 'Chicks'
+                      ? 'bg-amber-500'
+                      : 'bg-sky-500';
 
-                    const alreadyInQuote = draftLines.some(
-                      (r) => String(r.item_code || '').trim().toUpperCase() === codeKey && r.rowKey !== openCatalogRowKey
-                    );
-                    const isCurrentRowItem = draftLines.some(
-                      (r) => r.rowKey === openCatalogRowKey && String(r.item_code || '').trim().toUpperCase() === codeKey
-                    );
+                  const alreadyInQuote = draftLines.some(
+                    (r) => String(r.item_code || '').trim().toUpperCase() === codeKey && r.rowKey !== openCatalogRowKey
+                  );
+                  const isCurrentRowItem = draftLines.some(
+                    (r) => r.rowKey === openCatalogRowKey && String(r.item_code || '').trim().toUpperCase() === codeKey
+                  );
 
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => applyCatalogItemToRow(openCatalogRowKey, item)}
-                        className={`group flex items-start justify-between gap-3 rounded-xl border p-3 text-left transition ${
-                          isCurrentRowItem
-                            ? 'border-teal-500 bg-teal-50/70 ring-1 ring-teal-500/30'
-                            : 'border-slate-200 bg-white hover:border-teal-500 hover:bg-teal-50/50 hover:shadow-xs'
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-xs font-black text-[#0a1829] group-hover:text-teal-800">
-                              {item.item_code}
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => applyCatalogItemToRow(openCatalogRowKey, item)}
+                      className={`group w-full flex items-center justify-between gap-2.5 px-3 sm:px-4 py-2.5 sm:py-2 text-left transition ${
+                        isCurrentRowItem
+                          ? 'bg-teal-50/90'
+                          : 'hover:bg-teal-50/50 active:bg-teal-100/60'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span
+                          className={`h-2 w-2 rounded-full shrink-0 ${dotClass}`}
+                          title={item.category}
+                        />
+                        <span className="w-[74px] sm:w-[82px] shrink-0 font-mono text-[11px] font-black text-[#0a1829] group-hover:text-teal-800 truncate">
+                          {item.item_code}
+                        </span>
+                        <span className="min-w-0 flex-1 text-xs font-semibold text-slate-700 group-hover:text-slate-900 truncate">
+                          {item.description}
+                        </span>
+                        {(isCurrentRowItem || alreadyInQuote) && (
+                          <span className="shrink-0 inline-flex items-center gap-0.5 rounded bg-teal-600 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
+                            <CheckCircle2 className="h-2.5 w-2.5" />
+                            <span className="hidden sm:inline">{isCurrentRowItem ? 'Selected' : 'Added'}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="shrink-0 text-right flex items-center gap-1.5">
+                        {displayPrice !== undefined ? (
+                          <div className="leading-tight">
+                            <span className="font-mono text-xs font-extrabold text-teal-700 tabular-nums">
+                              {currency === 'ZWG'
+                                ? `ZWG ${displayPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                : `$${displayPrice.toFixed(2)}`}
                             </span>
-                            <span className={`rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold ${categoryPillClass}`}>
-                              {item.category}
-                            </span>
-                            {(isCurrentRowItem || alreadyInQuote) && (
-                              <span className="inline-flex items-center gap-0.5 rounded-md bg-teal-600 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
-                                <CheckCircle2 className="h-2.5 w-2.5" /> {isCurrentRowItem ? 'Selected' : 'In Quote'}
+                            {liveSage && liveSage.vatPct > 0 && (
+                              <span className="ml-1 text-[9px] font-bold text-slate-400">
+                                +{liveSage.vatPct}%
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 text-xs font-semibold text-slate-800 leading-snug">
-                            {item.description}
-                          </p>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          {displayPrice !== undefined ? (
-                            <>
-                              <p className="font-mono text-xs font-extrabold text-teal-700">
-                                {currency === 'ZWG'
-                                  ? `ZWG ${displayPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                                  : `$${displayPrice.toFixed(2)}`}
-                              </p>
-                              {liveSage && liveSage.vatPct > 0 && (
-                                <p className="text-[9.5px] font-medium text-slate-400">
-                                  incl. {liveSage.vatPct}% VAT
-                                </p>
-                              )}
-                            </>
-                          ) : (
-                            <span className="text-[10px] font-semibold text-slate-400">
-                              {isFinanceOrAdmin ? 'Set price' : 'POA (Locked)'}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            {isFinanceOrAdmin ? 'Set price' : 'POA'}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
               ) : (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center">
-                  <p className="text-sm font-extrabold text-slate-800">No catalog item matched &ldquo;{catalogQuery}&rdquo;</p>
+                <div className="p-6 text-center">
+                  <p className="text-sm font-extrabold text-slate-800">No match for &ldquo;{catalogQuery}&rdquo;</p>
                   <p className="mt-1 text-xs text-slate-500">
                     {isFinanceOrAdmin
-                      ? 'You can add it as a custom item and set the unit price manually.'
-                      : 'You can add it as a custom item — selling price stays locked (POA) until Finance prices it.'}
+                      ? 'Add it as a custom item and enter the price manually.'
+                      : 'Add it as a custom item — price stays locked (POA) for Finance.'}
                   </p>
                   {catalogQuery.trim() && (
                     <button
@@ -3622,19 +3632,19 @@ export default function QuotationsPage() {
                         setOpenCatalogRowKey(null);
                         setCatalogQuery('');
                       }}
-                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-indigo-700"
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-indigo-700"
                     >
-                      <Plus className="h-3.5 w-3.5" /> Add &ldquo;{catalogQuery.trim()}&rdquo; as Custom / Non-System Material
+                      <Plus className="h-3.5 w-3.5" /> Add &ldquo;{catalogQuery.trim()}&rdquo; as Custom
                     </button>
                   )}
                 </div>
               )}
             </div>
 
-            {/* Footer */}
-            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3.5 sm:px-5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-[11px] text-slate-500">
-              <span className="hidden sm:inline">Showing {filteredCatalog.length} product(s)</span>
-              <div className="flex items-center gap-2 w-full sm:w-auto">
+            {/* Compact Footer */}
+            <div className="shrink-0 flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 sm:px-4 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] text-[11px] text-slate-500">
+              <span className="font-medium truncate">{filteredCatalog.length} items</span>
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -3655,14 +3665,14 @@ export default function QuotationsPage() {
                     setOpenCatalogRowKey(null);
                     setCatalogQuery('');
                   }}
-                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
                 >
-                  <Plus className="h-3.5 w-3.5" /> Add Custom Material
+                  <Plus className="h-3.5 w-3.5" /> Custom
                 </button>
                 <button
                   type="button"
                   onClick={() => setOpenCatalogRowKey(null)}
-                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                 >
                   Close
                 </button>
