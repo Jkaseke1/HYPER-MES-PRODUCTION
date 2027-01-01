@@ -248,9 +248,10 @@ OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;";
                 var defaultWarehouse = ResolveWarehouse(requestedWarehouse, connection, transaction);
 
                 // 7. Build Pastel.Evolution.SalesOrderQuotation (STRICTLY Quote — never Invoice/Process)
+                // SalesOrderQuotation initializes State = DocumentState.Quote automatically (State setter is non-public);
+                // we also strictly verify DocType = 4 & DocState = 2 in dbo.InvNum right after Save().
                 var quote = new SalesOrderQuotation();
                 quote.Customer = new Customer(customerLink);
-                quote.State = DocumentState.Quote;
                 quote.TaxMode = TaxMode.Inclusive;
                 quote.ExternalOrderNo = Truncate(quoteNumber, 50);
                 quote.OrderNo = Truncate(string.IsNullOrWhiteSpace(request.OrderReference) ? quoteNumber : request.OrderReference.Trim(), 50);
@@ -262,10 +263,18 @@ OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;";
                 quote.DueDate = TryParseDate(request.ValidUntil, out dueDate) ? dueDate : quote.OrderDate.AddDays(7);
                 quote.InvoiceDate = quote.OrderDate;
 
+                // OrderBase.Currency setter is non-public in Evolution SDK — currency comes from the Sage customer account.
+                var useForeignPrice = false;
                 if (isForeignCurrency)
                 {
-                    quote.Currency = new Pastel.Evolution.Currency(foreignCurrencyLink);
+                    if (quote.Currency == null || quote.Currency.ID != foreignCurrencyLink)
+                    {
+                        throw new InvalidOperationException(
+                            "Currency '" + currencyCode + "' requires a " + currencyCode + "-configured Sage customer account. " +
+                            "Customer '" + resolvedAccount + "' is not configured for '" + currencyCode + "'.");
+                    }
                     quote.ExchangeRate = exchangeRate;
+                    useForeignPrice = true;
                 }
 
                 if (!string.IsNullOrWhiteSpace(request.CustomerVatNumber))
@@ -358,7 +367,7 @@ OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;";
                     detail.TaxMode = TaxMode.Inclusive;
                     detail.TaxType = new TaxRate(reqLine.VatPct > 0 ? VatOutputTaxRateId : ZeroOutputTaxRateId);
 
-                    if (isForeignCurrency)
+                    if (useForeignPrice)
                         detail.UnitSellingPriceForeign = unitPrice;
                     else
                         detail.UnitSellingPrice = unitPrice;
