@@ -499,7 +499,7 @@ export async function generateQuotationPdfFile(q: PrintableQuotation): Promise<{
   doc.setFontSize(7.2);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    `PlantControl Verified Quotation · ID: ${q.quote_number} · Not a Tax Invoice / Not Valid for Collection`,
+    `Hyperfeeds Verified Quotation · ID: ${q.quote_number} · Not a Tax Invoice / Not Valid for Collection`,
     margin,
     pageH - 11
   );
@@ -617,10 +617,10 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
   <meta charset="utf-8" />
   <title>Quotation ${esc(quotation.quote_number)} - ${esc(quotation.customer_name)}</title>
   <style>
-    @page { size: A4 portrait; margin: 10mm 11mm; }
+    @page { size: A4 portrait; margin: 0; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     html, body { margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; font-size: 11px; }
-    .sheet { width: 100%; min-height: 274mm; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
+    .sheet { width: 100%; min-height: 296mm; padding: 10mm 11mm; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
     .watermark { position: fixed; top: 48%; left: 50%; transform: translate(-50%, -50%) rotate(-32deg); font-size: 40px; font-weight: 900; letter-spacing: 2px; color: rgba(185, 28, 28, 0.085); white-space: nowrap; pointer-events: none; z-index: 0; text-transform: uppercase; }
     .non-invoice-banner { background: #b91c1c; color: #fff; text-align: center; font-size: 9px; font-weight: 800; letter-spacing: 0.7px; padding: 4px 8px; margin-bottom: 10px; text-transform: uppercase; }
     .quote-stamp-box { border: 1.2px solid #b91c1c; background: #fef2f2; padding: 7px 10px; font-size: 10px; line-height: 1.45; max-width: 280px; margin-bottom: 8px; }
@@ -768,7 +768,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
       </div>
 
       <div class="footer-bar">
-        <span>PlantControl Verified Quotation &middot; ID: ${esc(quotation.quote_number)} &middot; Not a Tax Invoice / Not Valid for Collection</span>
+        <span>Hyperfeeds Verified Quotation &middot; ID: ${esc(quotation.quote_number)} &middot; Not a Tax Invoice / Not Valid for Collection</span>
         <span>Printed ${format(new Date(), 'dd/MM/yyyy HH:mm:ss')}</span>
       </div>
     </div>
@@ -1115,7 +1115,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
             </div>
 
             <div className="mt-4 pt-2 border-t border-slate-300 flex flex-wrap justify-between gap-2 text-[10px] text-slate-500">
-              <span>PlantControl Verified Quotation · ID: {quotation.quote_number} · Not a Tax Invoice / Not Valid for Collection</span>
+              <span>Hyperfeeds Verified Quotation · ID: {quotation.quote_number} · Not a Tax Invoice / Not Valid for Collection</span>
               <span>Printed {format(new Date(), 'dd/MM/yyyy HH:mm:ss')}</span>
             </div>
             </div>
