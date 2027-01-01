@@ -329,19 +329,19 @@ OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;";
                     var mappedToServiceItem = false;
                     if (!isExplicitCustom)
                     {
-                        var foundId = InventoryItem.Find(rawCode);
-                        if (foundId > 0)
-                            sageItem = InventoryItem.GetByCode(rawCode);
+                        var foundCode = LookupActiveInventoryItemCode(rawCode, connection, transaction);
+                        if (!string.IsNullOrWhiteSpace(foundCode))
+                            sageItem = InventoryItem.GetByCode(foundCode);
                     }
 
                     if (sageItem == null)
                     {
                         if (serviceItem == null)
                         {
-                            var serviceItemId = InventoryItem.Find(ServiceItemCode);
-                            if (serviceItemId <= 0)
+                            var foundServiceCode = LookupActiveInventoryItemCode(ServiceItemCode, connection, transaction);
+                            if (string.IsNullOrWhiteSpace(foundServiceCode))
                                 throw new InvalidOperationException("Fallback Sage item '" + ServiceItemCode + "' was not found in dbo.StkItem.");
-                            serviceItem = InventoryItem.GetByCode(ServiceItemCode);
+                            serviceItem = InventoryItem.GetByCode(foundServiceCode);
                         }
                         sageItem = serviceItem;
                         mappedToServiceItem = true;
@@ -543,6 +543,18 @@ OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;";
                 cmd.Parameters.AddWithValue("@Code", currencyCode);
                 var obj = cmd.ExecuteScalar();
                 return obj == null || obj == DBNull.Value ? 0 : Convert.ToInt32(obj);
+            }
+        }
+
+        private static string LookupActiveInventoryItemCode(string itemCode, SqlConnection connection, SqlTransaction transaction)
+        {
+            var code = (itemCode ?? "").Trim();
+            if (code.Length == 0) return null;
+            using (var cmd = new SqlCommand("SELECT TOP 1 LTRIM(RTRIM(Code)) AS Code FROM dbo.StkItem WHERE UPPER(LTRIM(RTRIM(Code))) = @Code AND COALESCE(ItemActive, 1) = 1", connection, transaction))
+            {
+                cmd.Parameters.AddWithValue("@Code", code.ToUpperInvariant());
+                var obj = cmd.ExecuteScalar();
+                return obj == null || obj == DBNull.Value ? null : Convert.ToString(obj).Trim();
             }
         }
 
