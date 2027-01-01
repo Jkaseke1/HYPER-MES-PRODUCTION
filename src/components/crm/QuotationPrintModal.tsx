@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { FileText, MessageSquare, Printer, X } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
@@ -571,6 +572,26 @@ interface Props {
 }
 
 export default function QuotationPrintModal({ quotation, open, onClose }: Props) {
+  useEffect(() => {
+    if (!open || !quotation) return;
+
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, quotation, onClose]);
+
   if (!open || !quotation) return null;
 
   const cur = normalizeQuotationCurrency(quotation.currency);
@@ -803,35 +824,38 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-3 bg-slate-950/65 backdrop-blur-xs"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-3 bg-slate-950/70 backdrop-blur-xs overflow-hidden overscroll-contain"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Quotation ${quotation.quote_number}`}
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-[680px] max-h-[97vh] flex flex-col overflow-hidden border border-slate-200"
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-[740px] max-h-[97vh] flex flex-col overflow-hidden border border-slate-200 overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Action Bar */}
-        <div className="shrink-0 bg-[#0a1829] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#f39200]">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="shrink-0 bg-[#0a1829] text-white px-3.5 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b-2 border-[#f39200]">
+          <div className="flex items-center gap-2 min-w-0">
             <div className="p-1.5 bg-teal-500/20 rounded-lg border border-teal-400/30 text-teal-300 shrink-0">
               <FileText className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-extrabold text-sm leading-tight truncate">
+              <h3 className="font-extrabold text-[13px] leading-tight truncate">
                 Official Hyperfeeds Quotation · {quotation.quote_number}
               </h3>
-              <p className="text-[10.5px] text-slate-300 truncate">
+              <p className="text-[10px] text-slate-300 truncate">
                 {quotation.customer_name} · {cur} {fmtMoney(grandTotal)} · Raised {dateStr}
-                {quotation.rep_name ? ` · Prepared by ${quotation.rep_name}` : ''}
+                {quotation.rep_name ? ` · ${quotation.rep_name}` : ''}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleWhatsApp}
-              className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-extrabold shadow-sm transition-all"
+              className="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap shadow-sm transition-all"
               title="Generate official PDF and share on WhatsApp"
             >
               <MessageSquare className="w-3.5 h-3.5" />
@@ -840,7 +864,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 bg-[#f39200] hover:bg-[#d98100] text-white px-3.5 py-1.5 rounded-lg text-xs font-extrabold shadow-sm transition-all"
+              className="inline-flex items-center gap-1 bg-[#f39200] hover:bg-[#d98100] text-white px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap shadow-sm transition-all"
             >
               <Printer className="w-3.5 h-3.5" />
               Print / Save PDF
@@ -848,7 +872,8 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg"
+              className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg shrink-0"
+              aria-label="Close quotation preview"
             >
               <X className="w-4 h-4" />
             </button>
@@ -856,8 +881,8 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
         </div>
 
         {/* Visual Sheet Preview — True Portrait A4 (210:297) scaled to show the entire page whole on screen */}
-        <div className="flex-1 min-h-0 overflow-y-auto bg-slate-200/80 p-2 sm:p-3 flex justify-center items-start">
-          <div className="relative overflow-hidden w-full sm:w-[min(560px,calc((97vh-80px)*0.707))] sm:min-h-[min(792px,calc(97vh-80px))] bg-white shadow-lg border border-slate-300 px-3.5 sm:px-5 py-3 text-black flex flex-col justify-between">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-slate-200/80 p-2 sm:p-3 flex justify-center items-start">
+          <div className="relative overflow-hidden w-full sm:w-[min(560px,calc((97vh-72px)*0.707))] sm:min-h-[min(792px,calc(97vh-72px))] bg-white shadow-lg border border-slate-300 px-3.5 sm:px-5 py-3 text-black flex flex-col justify-between">
             {/* Diagonal Watermark */}
             <div
               aria-hidden="true"
@@ -871,7 +896,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
             <div className="relative z-10 flex flex-col flex-1 justify-between">
             <div>
             {/* Prominent Non-Invoice Banner */}
-            <div className="mb-2 rounded bg-red-700 px-2 py-1 text-center text-[7.5px] sm:text-[8px] font-extrabold uppercase tracking-wider text-white">
+            <div className="mb-2 rounded bg-red-700 px-2 py-1 text-center text-[6.8px] sm:text-[7.2px] font-extrabold uppercase tracking-wide text-white sm:whitespace-nowrap">
               Official Quotation Only — Not a Tax Invoice &bull; Not Valid for Goods Collection &bull; System-Locked Prices
             </div>
 
