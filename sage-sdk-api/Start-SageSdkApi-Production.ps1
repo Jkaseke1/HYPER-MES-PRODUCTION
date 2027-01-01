@@ -2,7 +2,8 @@ param(
   [switch]$EnableGrnWrites,
   [switch]$EnableFullGrnWorkflow,
   [switch]$EnableManufacturingWrites,
-  [switch]$ConfirmFinanceReady
+  [switch]$ConfirmFinanceReady,
+  [switch]$EnableQuotationWrites
 )
 
 $ErrorActionPreference = "Stop"
@@ -37,13 +38,16 @@ if ($EnableManufacturingWrites -and -not $ConfirmFinanceReady) {
 $env:HYPER_SAGE_ENVIRONMENT = "Production"
 $env:HYPER_SAGE_API_URL = "http://127.0.0.1:5090/"
 $env:HYPER_SAGE_LIVE_COMPANY_DATABASE = $liveDatabase
-$env:HYPER_SAGE_WRITE_MODE = if ($EnableGrnWrites -or $EnableManufacturingWrites) { "Enabled" } else { "Disabled" }
+$env:HYPER_SAGE_WRITE_MODE = if ($EnableGrnWrites -or $EnableManufacturingWrites -or $EnableQuotationWrites) { "Enabled" } else { "Disabled" }
 $allowedOperations = @()
 if ($EnableGrnWrites -and $EnableFullGrnWorkflow) {
   $allowedOperations += @("goods-receipts", "warehouse-transfers", "returns")
 }
 if ($EnableManufacturingWrites -and $ConfirmFinanceReady) {
   $allowedOperations += @("warehouse-transfers", "material-issues", "finished-goods-receipts", "manufacturing-processes")
+}
+if ($EnableQuotationWrites) {
+  $allowedOperations += @("crm")
 }
 $env:HYPER_SAGE_ALLOWED_OPERATIONS = ($allowedOperations | Select-Object -Unique) -join ","
 $env:HYPER_SAGE_FULL_GRN_WORKFLOW = if ($EnableFullGrnWorkflow) { "true" } else { "false" }

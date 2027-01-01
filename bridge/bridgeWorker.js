@@ -13,6 +13,7 @@ const { handleMaterialTransferReturnToRm } = require('./materialTransferReturnSd
 const { handleFinishedGoodsTransfer } = require('./finishedGoodsTransferSdkAuto');
 const { handleRmCostUpdated } = require('./rmCostUpdatedAuto');
 const { handleChickBookingSageSync, handleChickSalesRefresh } = require('./chickBookingSyncAuto');
+const { handleQuotationSyncToSage } = require('./quotationSyncAuto');
 const { syncSageStock, syncFinishedGoodsStock } = require('./sageStockSync');
 const { syncRawMaterials } = require('./syncMasterData');
 const { syncPendingTransportersFromSage } = require('./syncTransportersFromSage');
@@ -672,6 +673,9 @@ async function processPendingEvents() {
           break;
         case 'chick_sales_refresh':
           handlerResult = await handleChickSalesRefresh(event);
+          break;
+        case 'quotation_sync_to_sage':
+          handlerResult = await handleQuotationSyncToSage(event);
           break;
         default:
           console.log(`  ⚠️  Unknown event type: ${event.event_type} — skipping`);
