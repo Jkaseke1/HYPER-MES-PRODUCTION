@@ -855,46 +855,53 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
           </div>
         </div>
 
-        {/* Visual Sheet Preview (Explicitly marked Non-Invoice with Anti-Tamper Watermark) */}
-        <div className="flex-1 min-h-0 overflow-y-auto bg-slate-100/80 p-3 sm:p-4">
-          <div className="relative overflow-hidden mx-auto max-w-[840px] bg-white shadow-md border border-slate-200 px-5 sm:px-6 py-5 text-black">
+        {/* Visual Sheet Preview — tuned so the entire quotation fits whole on screen without cutting off */}
+        <div className="flex-1 min-h-0 overflow-y-auto bg-slate-100/80 p-2 sm:p-2.5">
+          <div className="relative overflow-hidden mx-auto max-w-[920px] bg-white shadow-md border border-slate-200 px-4 sm:px-6 py-3 text-black">
             {/* Diagonal Watermark */}
             <div
               aria-hidden="true"
               className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-0"
             >
-              <span className="rotate-[-32deg] text-3xl sm:text-5xl font-black tracking-wider text-red-700/[0.07] uppercase whitespace-nowrap">
+              <span className="rotate-[-28deg] text-3xl sm:text-4xl font-black tracking-wider text-red-700/[0.06] uppercase whitespace-nowrap">
                 QUOTATION — NOT AN INVOICE
               </span>
             </div>
 
             <div className="relative z-10">
             {/* Prominent Non-Invoice Banner */}
-            <div className="mb-3 rounded bg-red-700 px-3 py-1.5 text-center text-[10px] font-extrabold uppercase tracking-wider text-white">
+            <div className="mb-2 rounded bg-red-700 px-3 py-1 text-center text-[9.5px] font-extrabold uppercase tracking-wider text-white">
               Official Quotation Only — Not a Tax Invoice &bull; Not Valid for Goods Collection &bull; System-Locked Prices
             </div>
 
-            {/* Top Logo + Quotation Title + Page/VAT/TIN */}
+            {/* Top Logo + Quotation Title + Company Address / VAT / TIN (compact 3-col header) */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
               <div className="sm:col-span-5 flex flex-col items-center sm:items-start">
                 <img
                   src={getSageLogoUrl()}
                   alt="Hyperfeeds Animal Nutrition — Exceeding Your Expectation"
-                  className="w-[215px] sm:w-[235px] h-auto block"
+                  className="w-[165px] sm:w-[180px] h-auto block"
                 />
+                <div className="mt-1 text-[10px] leading-tight space-y-0.5 text-center sm:text-left">
+                  <p className="font-bold">Hyperfeeds Animal Nutrition Pvt Ltd</p>
+                  <p>584 Margolis Road, Derbyshire, Waterfalls, Harare, Zimbabwe</p>
+                  <p className="font-bold">
+                    0778 882849/8 · <span className="text-blue-700 underline">hyperfeeds@hyperfeeds.co.zw</span>
+                  </p>
+                </div>
               </div>
-              <div className="sm:col-span-3 text-center pt-1">
-                <h1 className="text-xl sm:text-2xl font-extrabold text-[#0a146e] tracking-tight uppercase">Quotation</h1>
-                <p className="text-[10px] font-extrabold tracking-wider text-red-700 uppercase">Not a Tax Invoice</p>
+              <div className="sm:col-span-3 text-center pt-0.5">
+                <h1 className="text-lg sm:text-xl font-extrabold text-[#0a146e] tracking-tight uppercase leading-none">Quotation</h1>
+                <p className="text-[9.5px] font-extrabold tracking-wider text-red-700 uppercase mt-0.5">Not a Tax Invoice</p>
               </div>
-              <div className="sm:col-span-4 text-xs">
-                <p className="hidden sm:block text-right text-[10px] text-slate-500">Page 1 of 1</p>
-                <div className="mt-1 sm:mt-4 space-y-0.5 max-w-[190px] mx-auto sm:mr-0 sm:ml-auto">
-                  <div className="grid grid-cols-[65px_1fr]">
+              <div className="sm:col-span-4 text-[10.5px]">
+                <p className="hidden sm:block text-right text-[9.5px] text-slate-500">Page 1 of 1</p>
+                <div className="mt-1 space-y-0.5 max-w-[185px] mx-auto sm:mr-0 sm:ml-auto">
+                  <div className="grid grid-cols-[52px_1fr]">
                     <span>VAT #</span>
                     <span className="font-mono">220319760</span>
                   </div>
-                  <div className="grid grid-cols-[65px_1fr]">
+                  <div className="grid grid-cols-[52px_1fr]">
                     <span>TIN #</span>
                     <span className="font-mono">2000615810</span>
                   </div>
@@ -902,82 +909,72 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
               </div>
             </div>
 
-            {/* Company Address Block (Sage style) */}
-            <div className="mt-2.5 text-xs leading-snug space-y-0.5">
-              <p className="font-bold">Hyperfeeds Animal Nutrition Pvt Ltd</p>
-              <p>584 Margolis Road, Derbyshire</p>
-              <p>Waterfalls</p>
-              <p>Harare, Zimbabwe</p>
-              <p className="font-bold pt-0.5">0778 882849/8</p>
-              <p className="font-bold text-blue-700 underline">hyperfeeds@hyperfeeds.co.zw</p>
-            </div>
-
-            {/* Customer Info Stack (Exact Sage vertical layout) */}
-            <div className="mt-3 space-y-1 text-xs">
-              <div className="grid grid-cols-[130px_1fr]">
+            {/* Customer Info (compact 2-column grid) */}
+            <div className="mt-2 pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-0.5 text-[10.5px]">
+              <div className="grid grid-cols-[112px_1fr]">
                 <span className="font-bold">Customer Name:</span>
                 <span className="font-bold">{quotation.customer_name}</span>
               </div>
-              <div className="grid grid-cols-[130px_1fr]">
+              <div className="grid grid-cols-[112px_1fr]">
+                <span className="font-bold">Ship To:</span>
+                <span className="font-bold">{shipTo}</span>
+              </div>
+              <div className="grid grid-cols-[112px_1fr]">
                 <span className="font-bold">Customer Address:</span>
                 <span>{shipTo !== quotation.customer_name ? shipTo : ''}</span>
               </div>
-              <div className="grid grid-cols-[130px_1fr]">
-                <span className="font-bold">Customer Telephone:</span>
+              <div className="grid grid-cols-[112px_1fr]">
+                <span className="font-bold">Telephone:</span>
                 <span className="font-mono">{quotation.customer_phone || ''}</span>
               </div>
-              <div className="grid grid-cols-[130px_1fr]">
+              <div className="grid grid-cols-[112px_1fr]">
                 <span className="font-bold">Customer VAT:</span>
                 <span className="font-mono">{quotation.customer_vat_number || ''}</span>
               </div>
-              <div className="grid grid-cols-[130px_1fr]">
+              <div className="grid grid-cols-[112px_1fr]">
                 <span className="font-bold">Customer TIN:</span>
                 <span className="font-mono">{quotation.customer_bp_number || ''}</span>
-              </div>
-              <div className="grid grid-cols-[130px_1fr] pt-2 font-bold">
-                <span>Ship To</span>
-                <span>{shipTo}</span>
               </div>
             </div>
 
             {/* 5 Quotation Reference Boxes (No Delivery Note / Invoice disguise) */}
-            <div className="mt-4 grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[11px]">
+            <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[10px]">
               <div>
                 <div className="font-bold text-center mb-0.5">Account</div>
-                <div className="border border-black h-6 flex items-center px-2 font-mono truncate">
+                <div className="border border-black h-5 flex items-center px-1.5 font-mono truncate">
                   {accountCode}
                 </div>
               </div>
               <div>
                 <div className="font-bold text-center mb-0.5">Quote Date</div>
-                <div className="border border-black h-6 flex items-center px-2 font-mono truncate">
+                <div className="border border-black h-5 flex items-center px-1.5 font-mono truncate">
                   {dateStr}
                 </div>
               </div>
               <div>
                 <div className="font-bold text-center mb-0.5">Order / Cust Ref</div>
-                <div className="border border-black h-6 flex items-center px-2 font-mono truncate">
+                <div className="border border-black h-5 flex items-center px-1.5 font-mono truncate">
                   {quotation.order_reference || ''}
                 </div>
               </div>
               <div>
                 <div className="font-bold text-center mb-0.5">Valid Until</div>
-                <div className="border border-black h-6 flex items-center px-2 font-mono truncate">
+                <div className="border border-black h-5 flex items-center px-1.5 font-mono truncate">
                   {quotation.valid_until ? fmtDateSlash(quotation.valid_until) : '7 Days'}
                 </div>
               </div>
               <div className="col-span-2 sm:col-span-1">
                 <div className="font-bold text-center mb-0.5">Quotation No</div>
-                <div className="border border-black h-6 flex items-center px-2 font-mono font-bold truncate">
+                <div className="border border-black h-5 flex items-center px-1.5 font-mono font-bold truncate">
                   {quotation.quote_number}
                 </div>
               </div>
             </div>
 
             {/* Items — Clean Mobile Cards on Phone (<640px) */}
-            <div className="mt-3 sm:hidden divide-y divide-slate-200 border-y border-black">
+            <div className="mt-2 sm:hidden divide-y divide-slate-200 border-y border-black">
               {lines.map((l, idx) => (
-                <div key={`m-${l.item_code}-${idx}`} className="py-2 text-xs">
+                <div key={`m-${l.item_code}-${idx}`} className="py-1.5 text-[11px]">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="font-mono font-bold text-[#0a146e]">{l.item_code}</span>
@@ -989,7 +986,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
                       {Number(l.unit_price || 0) <= 0 && !Number(l.discount_pct || 0) ? 'POA' : `${cur} ${fmtMoney(l.line_total)}`}
                     </span>
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600 font-mono">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-600 font-mono">
                     <span>
                       Qty: <strong className="text-slate-900">{fmtQty(l.quantity)}</strong> {l.unit || 'Each'}
                     </span>
@@ -1002,45 +999,45 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
             </div>
 
             {/* Items Table — Full 8-Column Sage Layout on Tablet/Desktop (>=640px) */}
-            <div className="mt-3 hidden sm:block">
-              <table className={`w-full table-fixed border-collapse ${isDense ? 'text-[11px]' : 'text-xs'}`}>
+            <div className="mt-2 hidden sm:block">
+              <table className={`w-full table-fixed border-collapse ${isDense ? 'text-[10px]' : 'text-[10.5px]'}`}>
                 <colgroup>
-                  <col style={{ width: '12%' }} />
-                  <col style={{ width: '35%' }} />
-                  <col style={{ width: '10%' }} />
-                  <col style={{ width: '7%' }} />
                   <col style={{ width: '11%' }} />
+                  <col style={{ width: '37%' }} />
+                  <col style={{ width: '9%' }} />
+                  <col style={{ width: '7%' }} />
+                  <col style={{ width: '10%' }} />
                   <col style={{ width: '8%' }} />
-                  <col style={{ width: '6%' }} />
+                  <col style={{ width: '7%' }} />
                   <col style={{ width: '11%' }} />
                 </colgroup>
                 <thead>
                   <tr>
-                    <th className="py-1 pr-2 text-left font-bold underline">Item Code</th>
-                    <th className="py-1 px-2 text-left font-bold underline">Item Description</th>
-                    <th className="py-1 px-1 text-right font-bold underline">Quantity</th>
-                    <th className="py-1 px-1 text-left font-bold underline">Unit</th>
-                    <th className="py-1 px-1 text-right font-bold underline">Price (In)</th>
-                    <th className="py-1 px-1 text-right font-bold underline">Disc %</th>
-                    <th className="py-1 px-1 text-right font-bold underline">VAT%</th>
-                    <th className="py-1 pl-1 text-right font-bold underline">Total (Incl)</th>
+                    <th className="py-0.5 pr-2 text-left font-bold underline">Item Code</th>
+                    <th className="py-0.5 px-2 text-left font-bold underline">Item Description</th>
+                    <th className="py-0.5 px-1 text-right font-bold underline">Quantity</th>
+                    <th className="py-0.5 px-1 text-left font-bold underline">Unit</th>
+                    <th className="py-0.5 px-1 text-right font-bold underline">Price (In)</th>
+                    <th className="py-0.5 px-1 text-right font-bold underline">Disc %</th>
+                    <th className="py-0.5 px-1 text-right font-bold underline">VAT%</th>
+                    <th className="py-0.5 pl-1 text-right font-bold underline">Total (Incl)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {lines.map((l, idx) => (
                     <tr key={`${l.item_code}-${idx}`} className="hover:bg-slate-50/70">
-                      <td className="py-1 pr-2 font-mono truncate">{l.item_code}</td>
-                      <td className="py-1 px-2">{ensurePackSizeInDescription(l.description, l.item_code)}</td>
-                      <td className="py-1 px-1 text-right font-mono tabular-nums">{fmtQty(l.quantity)}</td>
-                      <td className="py-1 px-1 text-left text-[11px]">{l.unit || 'Each'}</td>
-                      <td className="py-1 px-1 text-right font-mono tabular-nums">{fmtLinePrice(l.unit_price, l.discount_pct)}</td>
-                      <td className="py-1 px-1 text-right font-mono tabular-nums">
+                      <td className="py-0.5 pr-2 font-mono truncate">{l.item_code}</td>
+                      <td className="py-0.5 px-2 truncate">{ensurePackSizeInDescription(l.description, l.item_code)}</td>
+                      <td className="py-0.5 px-1 text-right font-mono tabular-nums">{fmtQty(l.quantity)}</td>
+                      <td className="py-0.5 px-1 text-left text-[10px]">{l.unit || 'Each'}</td>
+                      <td className="py-0.5 px-1 text-right font-mono tabular-nums">{fmtLinePrice(l.unit_price, l.discount_pct)}</td>
+                      <td className="py-0.5 px-1 text-right font-mono tabular-nums">
                         {Number(l.discount_pct || 0).toFixed(2)} %
                       </td>
-                      <td className="py-1 px-1 text-right font-mono tabular-nums">
+                      <td className="py-0.5 px-1 text-right font-mono tabular-nums">
                         {Number(l.vat_pct || 0).toFixed(2)}
                       </td>
-                      <td className="py-1 pl-1 text-right font-mono tabular-nums">{fmtLineTotal(l.line_total, l.unit_price, l.discount_pct)}</td>
+                      <td className="py-0.5 pl-1 text-right font-mono tabular-nums">{fmtLineTotal(l.line_total, l.unit_price, l.discount_pct)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1048,45 +1045,41 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
             </div>
 
             {quotation.notes && (
-              <p className="mt-2 text-[11px] text-slate-600">
+              <p className="mt-1.5 text-[10px] text-slate-600">
                 <strong>Notes:</strong> {quotation.notes}
               </p>
             )}
 
-            {/* Bottom Banking Details & Totals (Exact Sage structure) */}
-            <div className="mt-10 grid grid-cols-1 sm:grid-cols-12 gap-6 items-end text-xs">
-              <div className="sm:col-span-7 space-y-2">
-                <div className="rounded border border-red-700/70 bg-red-50 px-3 py-2 text-[11px] leading-snug max-w-[300px]">
+            {/* Bottom 3-Column Band: Non-Invoice Stamp + Banking Details + Totals (all visible without scrolling) */}
+            <div className="mt-3 pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-start text-[10.5px]">
+              <div className="sm:col-span-4">
+                <div className="rounded border border-red-700/70 bg-red-50 px-2.5 py-1.5 text-[9.5px] leading-tight">
                   <p className="font-extrabold text-red-800 uppercase">Quotation Only — Not a Tax Invoice</p>
-                  <p className="text-slate-700">
+                  <p className="text-slate-700 mt-0.5">
                     <strong>Quotation No:</strong> <span className="font-mono">{quotation.quote_number}</span>
                   </p>
                   <p className="text-slate-700">
                     <strong>Prepared By:</strong> {quotation.rep_name || 'Sales / Merchandiser'}
                   </p>
-                  <p className="text-slate-500 text-[10px] mt-0.5">Do not release goods against this quotation.</p>
-                </div>
-
-                <div className="pt-2">
-                  <p className="font-bold underline mb-1">Banking Details:</p>
-                  <div className="grid grid-cols-[105px_1fr] gap-y-0.5 text-[11px] font-bold">
-                    <span>Account Name:</span>
-                    <span>{bank.account_name}</span>
-                    <span>Account #:</span>
-                    <span className="font-mono">{bank.account_number}</span>
-                    <span>Bank:</span>
-                    <span>{bank.bank}</span>
-                    <span>Branch:</span>
-                    <span>{bank.branch}</span>
-                    <span>Swift Code:</span>
-                    <span className="font-mono">{bank.swift_code}</span>
-                    <span>Branch Code:</span>
-                    <span className="font-mono">{bank.branch_code}</span>
-                  </div>
+                  <p className="text-slate-500 text-[9px] mt-0.5">Do not release goods against this quotation.</p>
                 </div>
               </div>
 
-              <div className="sm:col-span-5 space-y-1 text-xs">
+              <div className="sm:col-span-4">
+                <p className="font-bold underline mb-0.5 text-[10px]">Banking Details:</p>
+                <div className="grid grid-cols-[84px_1fr] gap-y-0.5 text-[9.5px] leading-tight font-bold">
+                  <span>Account Name:</span>
+                  <span className="truncate">{bank.account_name}</span>
+                  <span>Account #:</span>
+                  <span className="font-mono">{bank.account_number}</span>
+                  <span>Bank / Branch:</span>
+                  <span>{bank.bank} · {bank.branch}</span>
+                  <span>Swift / Code:</span>
+                  <span className="font-mono">{bank.swift_code} · {bank.branch_code}</span>
+                </div>
+              </div>
+
+              <div className="sm:col-span-4 space-y-0.5 text-[10.5px]">
                 <div className="flex justify-between">
                   <span>Excl Amount</span>
                   <span className="font-mono tabular-nums">{fmtMoney(subtotal)}</span>
@@ -1099,7 +1092,7 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
                   <span>Discount</span>
                   <span className="font-mono tabular-nums">{fmtMoney(discount)}</span>
                 </div>
-                <div className="flex justify-between border-t-[1.5px] border-black pt-1.5 mt-1 font-extrabold text-[13px]">
+                <div className="flex justify-between border-t-[1.5px] border-black pt-1 mt-0.5 font-extrabold text-[12px]">
                   <span>Quotation Total {cur}</span>
                   <span className="font-mono tabular-nums">{fmtMoney(grandTotal)}</span>
                 </div>
@@ -1107,14 +1100,14 @@ export default function QuotationPrintModal({ quotation, open, onClose }: Props)
             </div>
 
             {/* Terms & Conditions */}
-            <div className="mt-6 pt-3 border-t border-slate-200 text-[10.5px] leading-relaxed text-slate-700 space-y-0.5">
-              <p className="font-bold text-slate-900 underline mb-1">Terms &amp; Conditions:</p>
+            <div className="mt-2 pt-1.5 border-t border-slate-200 text-[9.5px] leading-snug text-slate-700">
+              <p className="font-bold text-slate-900 underline mb-0.5">Terms &amp; Conditions:</p>
               {termsLines.map((line, idx) => (
                 <p key={idx}>{line}</p>
               ))}
             </div>
 
-            <div className="mt-4 pt-2 border-t border-slate-300 flex flex-wrap justify-between gap-2 text-[10px] text-slate-500">
+            <div className="mt-2 pt-1.5 border-t border-slate-300 flex flex-wrap justify-between gap-2 text-[9px] text-slate-500">
               <span>Hyperfeeds Verified Quotation · ID: {quotation.quote_number} · Not a Tax Invoice / Not Valid for Collection</span>
               <span>Printed {format(new Date(), 'dd/MM/yyyy HH:mm:ss')}</span>
             </div>
