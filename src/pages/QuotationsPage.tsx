@@ -8,9 +8,11 @@ import {
   DollarSign,
   FileText,
   Landmark,
+  Layers,
   Loader2,
   Lock,
   MessageSquare,
+  Package,
   Pencil,
   Phone,
   Plus,
@@ -19,10 +21,12 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Truck,
   UserRound,
   Users,
+  Wheat,
   X,
 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -282,6 +286,7 @@ export default function QuotationsPage() {
   const [openCatalogRowKey, setOpenCatalogRowKey] = useState<string | null>(null);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogCategory, setCatalogCategory] = useState<'All' | 'Finished Feeds' | 'Chicks' | 'Equipment & Vet Meds'>('All');
+  const [catalogPricedOnly, setCatalogPricedOnly] = useState(true);
 
   // Persistent In-Progress Draft (survives tab close, refresh, and logout/login)
   const draftStorageKey = useMemo(() => {
@@ -553,9 +558,24 @@ export default function QuotationsPage() {
     return map;
   }, [sagePrices, selectedPriceListId]);
 
-  // Unified catalog: Chicks + Formulations + ALL live Sage selling-price products (feeds, vet meds, equipment)
+  // Unified catalog: Branch-sellable Chicks + Finished Feeds + Equipment & Vet Meds ONLY
+  // (excludes internal raw materials, premixes, macro packs, maxipacks, farm-mix & free stocks).
   const unifiedCatalog = useMemo<CatalogItem[]>(() => {
-    const EXCLUDED_NON_PRODUCTS = new Set(['DIS0001', 'DIS0002', 'CIF0001', 'SERVICE ITEM', 'BSC/50']);
+    const EXCLUDED_NON_PRODUCTS = new Set([
+      'DIS0001', 'DIS0002', 'CIF0001', 'SERVICE ITEM', 'BSC/50',
+      'BFA P-30', 'GMP001', 'LMP002', 'MP-RRS50', 'BGF0001', 'DPR0001',
+      'FFS0001', 'BFPMAX', 'BFP(FM)', 'ASHI-BH',
+    ]);
+    const isNonBranchSellable = (code: string, desc: string): boolean => {
+      const upperCode = code.trim().toUpperCase();
+      const lowerDesc = desc.toLowerCase();
+      if (EXCLUDED_NON_PRODUCTS.has(upperCode)) return true;
+      if (/\b(macro\s*pack|macropack|maxipack|premix|free\s*stocks?)\b/i.test(lowerDesc)) return true;
+      if (/^(?:MP-|GMP|LMP)/i.test(upperCode) || /P-30$/i.test(upperCode) || /\(FM\)$/i.test(upperCode)) return true;
+      // Internal raw material / premix 4-digit codes (e.g. FFS0001, MAW0001, BGF0001, DPR0001)
+      if (/^[A-Z]{3}000\d$/i.test(upperCode) && !/^DOC000\d$/i.test(upperCode)) return true;
+      return false;
+    };
     const classifySageItem = (code: string, desc: string): CatalogItem['category'] => {
       const upperCode = code.toUpperCase();
       const lowerDesc = desc.toLowerCase();
@@ -586,7 +606,7 @@ export default function QuotationsPage() {
     const formulationByCode = new Map<string, { id: string; name: string }>();
     for (const f of feedProducts) {
       const code = String(f.sage_code || f.code).trim().toUpperCase();
-      if (code && !formulationByCode.has(code)) {
+      if (code && !isNonBranchSellable(code, f.name) && !formulationByCode.has(code)) {
         formulationByCode.set(code, { id: f.id, name: f.name });
       }
     }
@@ -604,10 +624,10 @@ export default function QuotationsPage() {
       }
     }
 
-    // 2. Active formulations (Finished Feeds)
+    // 2. Active Finished Feed formulations (excluding raw materials / premixes / macro packs)
     for (const f of feedProducts) {
       const code = String(f.sage_code || f.code).trim().toUpperCase();
-      if (!code || seenCodes.has(code) || EXCLUDED_NON_PRODUCTS.has(code)) continue;
+      if (!code || seenCodes.has(code) || isNonBranchSellable(code, f.name)) continue;
       seenCodes.add(code);
       const fullDescription = ensurePackSizeInDescription(
         f.name,
@@ -625,10 +645,10 @@ export default function QuotationsPage() {
       });
     }
 
-    // 3. ALL live Sage selling-price products (STP100, STREXP100, vet meds, concentrates, equipment, etc.)
+    // 3. ALL live Sage selling-price products (feeds, vet meds, chemicals, equipment)
     const sageItemEntries = Array.from(sageDescriptionByCode.entries()).sort((a, b) => a[0].localeCompare(b[0]));
     for (const [code, sageDesc] of sageItemEntries) {
-      if (!code || seenCodes.has(code) || EXCLUDED_NON_PRODUCTS.has(code)) continue;
+      if (!code || seenCodes.has(code) || isNonBranchSellable(code, sageDesc)) continue;
       seenCodes.add(code);
       const linkedFormulation = formulationByCode.get(code);
       const category = linkedFormulation ? 'Finished Feeds' : classifySageItem(code, sageDesc);
@@ -651,7 +671,7 @@ export default function QuotationsPage() {
     for (const s of STATIC_SALES_ITEMS) {
       if (s.category !== 'Chicks') {
         const code = s.item_code.toUpperCase();
-        if (seenCodes.has(code)) continue;
+        if (seenCodes.has(code) || isNonBranchSellable(code, s.description)) continue;
         seenCodes.add(code);
         items.push({ ...s, key: `static-${code}` });
       }
@@ -3021,7 +3041,7 @@ export default function QuotationsPage() {
                         </div>
 
                         {/* Qty */}
-                        <div className="col-span-4 sm:col-span-1">
+                        <div className="col-span-5 sm:col-span-1">
                           <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
                             Qty *
                           </label>
@@ -3046,7 +3066,7 @@ export default function QuotationsPage() {
                           const isPriceLocked = !isFinanceOrAdmin;
                           const hasNoPriceYet = isPriceLocked && !(Number(line.unit_price_raw || 0) > 0);
                           return (
-                            <div className="col-span-4 sm:col-span-2">
+                            <div className="col-span-7 sm:col-span-2">
                               <label className="mb-1 flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                                 <span>Price ({currency})</span>
                                 {isPriceLocked && (
@@ -3089,7 +3109,7 @@ export default function QuotationsPage() {
                         })()}
 
                         {/* Discount Figure (per unit) — system auto-calculates Disc % */}
-                        <div className="col-span-7 sm:col-span-2">
+                        <div className="col-span-10 sm:col-span-2">
                           <label className="mb-1 flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                             <span title="Amount OFF per unit (NOT the final price)">Disc Off ({currency}/u)</span>
                             {line.discPct > 0 && (
@@ -3141,7 +3161,7 @@ export default function QuotationsPage() {
                         </div>
 
                         {/* Line Total + Delete */}
-                        <div className="col-span-1 flex items-center justify-end gap-1">
+                        <div className="col-span-2 sm:col-span-1 flex items-center justify-end gap-1">
                           <button
                             type="button"
                             onClick={() =>
@@ -3149,7 +3169,7 @@ export default function QuotationsPage() {
                                 prev.length <= 1 ? [makeEmptyDraftLine()] : prev.filter((r) => r.rowKey !== line.rowKey)
                               )
                             }
-                            className="flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 shrink-0"
+                            className="flex h-10 w-full sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 shrink-0"
                             title="Remove line"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -3426,224 +3446,358 @@ export default function QuotationsPage() {
         </div>
       )}
 
-      {/* Sleek Compact Material Picker — bottom sheet on phone, compact centered list on tablet/desktop */}
-      {openCatalogRowKey && (
+      {/* Signature Hyperfeeds Product Picker — matches GRNMaterialPicker aesthetic, compact on phone/tablet/desktop */}
+      {openCatalogRowKey && (() => {
+        const resolveDisplayPrice = (item: CatalogItem) => {
+          const codeKey = item.item_code.toUpperCase();
+          const liveSage = activeSagePriceMap.get(codeKey);
+          const baseUsd = priceMemory[codeKey] ?? item.default_price;
+          const price =
+            liveSage !== undefined
+              ? liveSage.incl
+              : baseUsd !== undefined
+                ? currency === 'ZWG'
+                  ? Math.round(baseUsd * usdToZwgRate * 100) / 100
+                  : baseUsd
+                : undefined;
+          return { price, vatPct: liveSage?.vatPct || 0 };
+        };
+
+        const groupOrder: Array<{
+          cat: 'Finished Feeds' | 'Chicks' | 'Equipment & Vet Meds';
+          label: string;
+          Icon: typeof Wheat;
+          iconWrap: string;
+          headingColor: string;
+        }> = [
+          {
+            cat: 'Finished Feeds',
+            label: 'Finished Feeds',
+            Icon: Wheat,
+            iconWrap: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+            headingColor: 'text-emerald-800',
+          },
+          {
+            cat: 'Chicks',
+            label: 'Day-Old Chicks',
+            Icon: Sparkles,
+            iconWrap: 'bg-amber-50 text-amber-700 border border-amber-200/80',
+            headingColor: 'text-amber-800',
+          },
+          {
+            cat: 'Equipment & Vet Meds',
+            label: 'Equipment & Vet Meds',
+            Icon: Package,
+            iconWrap: 'bg-sky-50 text-sky-700 border border-sky-200/80',
+            headingColor: 'text-sky-800',
+          },
+        ];
+
+        const visibleFiltered = catalogPricedOnly
+          ? filteredCatalog.filter((item) => {
+              const p = resolveDisplayPrice(item).price;
+              return p !== undefined && p > 0;
+            })
+          : filteredCatalog;
+
+        const pricedCountTotal = filteredCatalog.filter((item) => {
+          const p = resolveDisplayPrice(item).price;
+          return p !== undefined && p > 0;
+        }).length;
+
+        const groupedItems = groupOrder
+          .map((g) => {
+            const rows = visibleFiltered
+              .filter((item) => item.category === g.cat)
+              .sort((a, b) => {
+                const pa = resolveDisplayPrice(a).price ?? 0;
+                const pb = resolveDisplayPrice(b).price ?? 0;
+                const aPriced = pa > 0 ? 0 : 1;
+                const bPriced = pb > 0 ? 0 : 1;
+                if (aPriced !== bPriced) return aPriced - bPriced;
+                return a.description.localeCompare(b.description);
+              });
+            return { ...g, rows };
+          })
+          .filter((g) => g.rows.length > 0);
+
+        return (
         <div
-          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/65 sm:p-4 backdrop-blur-xs overflow-hidden overscroll-contain"
+          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/60 sm:p-4 backdrop-blur-[2px] overflow-hidden overscroll-contain"
           role="dialog"
           aria-modal="true"
           onClick={() => setOpenCatalogRowKey(null)}
         >
           <div
-            className="flex h-[82dvh] sm:h-[min(560px,78vh)] w-full sm:max-w-xl flex-col overflow-hidden bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl overscroll-contain"
+            className="flex h-[84dvh] sm:h-[min(600px,80vh)] w-full sm:w-[min(94vw,640px)] flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overscroll-contain"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Mobile grab bar */}
-            <div className="sm:hidden shrink-0 flex justify-center pt-2 pb-1 bg-[#0a1829]">
-              <span className="h-1 w-10 rounded-full bg-white/30" />
-            </div>
-
-            {/* Compact Header */}
-            <div className="shrink-0 bg-[#0a1829] px-4 py-2.5 text-white border-b-2 border-[#f39200] flex items-center justify-between gap-2">
-              <div className="min-w-0 flex items-center gap-2">
-                <h3 className="text-sm font-extrabold tracking-tight truncate">
-                  Pick Material
-                </h3>
-                <span className="rounded-md bg-amber-400/20 border border-amber-300/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 shrink-0">
-                  {currency}
-                </span>
+            {/* Solid Glossy Header matching Hyperfeeds ERP Hero & GRNMaterialPicker */}
+            <div className="shrink-0 bg-gradient-to-r from-[#061423] via-[#0b2339] to-[#083b46] px-4 py-3 text-white border-b border-teal-400/25">
+              <div className="sm:hidden flex justify-center pb-2">
+                <span className="h-1 w-10 rounded-full bg-white/25" />
               </div>
-              <button
-                type="button"
-                onClick={() => setOpenCatalogRowKey(null)}
-                className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white shrink-0"
-                aria-label="Close material picker"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-500/20 border border-orange-400/35 text-orange-300">
+                    <Package className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-extrabold tracking-tight truncate">
+                      Product Catalogue
+                    </h3>
+                    <p className="text-[11px] text-slate-300 truncate">
+                      Tap any product to add · Live <strong className="text-amber-300">{currency}</strong> prices
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="rounded-md bg-orange-400/15 border border-orange-400/30 px-2 py-0.5 font-mono text-[11px] font-bold text-orange-200">
+                    {visibleFiltered.length} items
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOpenCatalogRowKey(null)}
+                    className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+                    aria-label="Close product catalogue"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
             </div>
 
-            {/* Slim Sticky Search + Short Category Chips (all 4 fit cleanly on 1 phone row!) */}
-            <div className="shrink-0 border-b border-slate-200 bg-slate-50/90 px-3 sm:px-4 py-2.5 space-y-2">
+            {/* Clean Search Bar */}
+            <div className="shrink-0 border-b border-slate-200 bg-white px-3.5 sm:px-4 py-2.5">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-600" />
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   value={catalogQuery}
                   onChange={(e) => setCatalogQuery(e.target.value)}
-                  placeholder="Search SKU or name (e.g. BSC50, DOC, Feeder)..."
-                  className="h-10 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-9 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20"
+                  placeholder="Search product name or SKU (e.g. Starter, BSC50, DOC)..."
+                  className="h-10 sm:h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-9 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-orange-500 focus:bg-white focus:ring-2 focus:ring-orange-500/20"
                 />
                 {catalogQuery && (
                   <button
                     type="button"
                     onClick={() => setCatalogQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                     title="Clear search"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-4 w-4" />
                   </button>
                 )}
               </div>
-
-              <div className="flex flex-nowrap overflow-x-auto items-center gap-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {(
-                  [
-                    { key: 'All', short: 'All' },
-                    { key: 'Finished Feeds', short: 'Feeds' },
-                    { key: 'Chicks', short: 'Chicks' },
-                    { key: 'Equipment & Vet Meds', short: 'Equip & Vet' },
-                  ] as const
-                ).map(({ key: cat, short }) => {
-                  const active = catalogCategory === cat;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCatalogCategory(cat)}
-                      className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition ${
-                        active
-                          ? 'bg-[#0a1829] text-white'
-                          : 'border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-800'
-                      }`}
-                    >
-                      <span>{short}</span>
-                      <span
-                        className={`rounded-full px-1 text-[9.5px] font-mono ${
-                          active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {catalogCategoryCounts[cat]}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
             </div>
 
-            {/* Sleek Compact Single-Column List Rows */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-white divide-y divide-slate-100">
-              {filteredCatalog.length > 0 ? (
-                filteredCatalog.map((item) => {
-                  const codeKey = item.item_code.toUpperCase();
-                  const liveSage = activeSagePriceMap.get(codeKey);
-                  const baseUsd = priceMemory[codeKey] ?? item.default_price;
-                  const displayPrice =
-                    liveSage !== undefined
-                      ? liveSage.incl
-                      : baseUsd !== undefined
-                      ? currency === 'ZWG'
-                        ? Math.round(baseUsd * usdToZwgRate * 100) / 100
-                        : baseUsd
-                      : undefined;
-                  const dotClass =
-                    item.category === 'Finished Feeds'
-                      ? 'bg-emerald-500'
-                      : item.category === 'Chicks'
-                      ? 'bg-amber-500'
-                      : 'bg-sky-500';
-
-                  const alreadyInQuote = draftLines.some(
-                    (r) => String(r.item_code || '').trim().toUpperCase() === codeKey && r.rowKey !== openCatalogRowKey
-                  );
-                  const isCurrentRowItem = draftLines.some(
-                    (r) => r.rowKey === openCatalogRowKey && String(r.item_code || '').trim().toUpperCase() === codeKey
-                  );
-
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => applyCatalogItemToRow(openCatalogRowKey, item)}
-                      className={`group w-full flex items-center justify-between gap-2.5 px-3 sm:px-4 py-2.5 sm:py-2 text-left transition ${
-                        isCurrentRowItem
-                          ? 'bg-teal-50/90'
-                          : 'hover:bg-teal-50/50 active:bg-teal-100/60'
+            {/* Warm Brand Category Filter Pills + Priced-Only Toggle */}
+            <div className="shrink-0 flex flex-nowrap overflow-x-auto items-center gap-1.5 border-b border-orange-200 bg-[#fff7ed] px-3.5 sm:px-4 py-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {(
+                [
+                  { key: 'All', short: 'All', Icon: Layers },
+                  { key: 'Finished Feeds', short: 'Feeds', Icon: Wheat },
+                  { key: 'Chicks', short: 'Chicks', Icon: Sparkles },
+                  { key: 'Equipment & Vet Meds', short: 'Equip & Vet', Icon: Package },
+                ] as const
+              ).map(({ key: cat, short, Icon }) => {
+                const active = catalogCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCatalogCategory(cat)}
+                    className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition ${
+                      active
+                        ? 'border-[#f97316] bg-[#f97316] text-white shadow-xs'
+                        : 'border-orange-200 bg-white text-[#09072c] hover:border-orange-400 hover:bg-orange-50'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{short}</span>
+                    <span
+                      className={`rounded-full px-1 font-mono text-[10px] ${
+                        active ? 'bg-white/25 text-white' : 'bg-orange-50 text-orange-800'
                       }`}
                     >
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <span
-                          className={`h-2 w-2 rounded-full shrink-0 ${dotClass}`}
-                          title={item.category}
-                        />
-                        <span className="w-[74px] sm:w-[82px] shrink-0 font-mono text-[11px] font-black text-[#0a1829] group-hover:text-teal-800 truncate">
-                          {item.item_code}
-                        </span>
-                        <span className="min-w-0 flex-1 text-xs font-semibold text-slate-700 group-hover:text-slate-900 truncate">
-                          {item.description}
-                        </span>
-                        {(isCurrentRowItem || alreadyInQuote) && (
-                          <span className="shrink-0 inline-flex items-center gap-0.5 rounded bg-teal-600 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
-                            <CheckCircle2 className="h-2.5 w-2.5" />
-                            <span className="hidden sm:inline">{isCurrentRowItem ? 'Selected' : 'Added'}</span>
-                          </span>
-                        )}
+                      {catalogCategoryCounts[cat]}
+                    </span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => setCatalogPricedOnly((v) => !v)}
+                className={`ml-auto shrink-0 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition ${
+                  catalogPricedOnly
+                    ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                    : 'border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50'
+                }`}
+                title="Hide items without a live price"
+              >
+                <DollarSign className="h-3 w-3" />
+                <span>Priced</span>
+                <span
+                  className={`rounded-full px-1 font-mono text-[10px] ${
+                    catalogPricedOnly ? 'bg-white/25 text-white' : 'bg-emerald-50 text-emerald-700'
+                  }`}
+                >
+                  {pricedCountTotal}
+                </span>
+              </button>
+            </div>
+
+            {/* Grouped, Icon-Led Product List (Product Name first, SKU badge below, Price pill right) */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-white p-2 sm:p-2.5">
+              {groupedItems.length === 0 ? (
+                <div className="py-10 px-4 text-center">
+                  <p className="text-sm font-extrabold text-slate-800">
+                    {catalogQuery.trim()
+                      ? `No products matched "${catalogQuery.trim()}"`
+                      : 'No priced products in this category'}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {catalogPricedOnly
+                      ? 'Turn off "Priced" to see all items, or add a custom material below.'
+                      : isFinanceOrAdmin
+                        ? 'Try another search term or add it as a custom material.'
+                        : 'Try another search term or add it as a custom item (POA for Finance).'}
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                    {catalogPricedOnly && (
+                      <button
+                        type="button"
+                        onClick={() => setCatalogPricedOnly(false)}
+                        className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                      >
+                        Show All Items
+                      </button>
+                    )}
+                    {catalogQuery.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const raw = catalogQuery.trim();
+                          setDraftLines((prev) =>
+                            prev.map((r) =>
+                              r.rowKey === openCatalogRowKey
+                                ? {
+                                    ...r,
+                                    formulation_id: null,
+                                    item_code: 'CUSTOM',
+                                    description: raw,
+                                    is_custom: true,
+                                  }
+                                : r
+                            )
+                          );
+                          setOpenCatalogRowKey(null);
+                          setCatalogQuery('');
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-indigo-700"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add &ldquo;{catalogQuery.trim()}&rdquo; as Custom
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {groupedItems.map(({ cat, label, Icon, iconWrap, headingColor, rows }) => (
+                    <div key={cat}>
+                      <div className={`sticky top-0 z-10 flex items-center gap-2 rounded-lg bg-slate-50/95 px-3 py-1.5 text-[10.5px] font-extrabold uppercase tracking-wider backdrop-blur-xs border border-slate-100 ${headingColor}`}>
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{label}</span>
+                        <span className="ml-auto font-mono text-[10px] text-slate-400">{rows.length}</span>
                       </div>
 
-                      <div className="shrink-0 text-right flex items-center gap-1.5">
-                        {displayPrice !== undefined ? (
-                          <div className="leading-tight">
-                            <span className="font-mono text-xs font-extrabold text-teal-700 tabular-nums">
-                              {currency === 'ZWG'
-                                ? `ZWG ${displayPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                                : `$${displayPrice.toFixed(2)}`}
-                            </span>
-                            {liveSage && liveSage.vatPct > 0 && (
-                              <span className="ml-1 text-[9px] font-bold text-slate-400">
-                                +{liveSage.vatPct}%
+                      <div className="mt-1 divide-y divide-slate-100">
+                        {rows.map((item) => {
+                          const codeKey = item.item_code.toUpperCase();
+                          const { price: displayPrice, vatPct } = resolveDisplayPrice(item);
+                          const alreadyInQuote = draftLines.some(
+                            (r) => String(r.item_code || '').trim().toUpperCase() === codeKey && r.rowKey !== openCatalogRowKey
+                          );
+                          const isCurrentRowItem = draftLines.some(
+                            (r) => r.rowKey === openCatalogRowKey && String(r.item_code || '').trim().toUpperCase() === codeKey
+                          );
+
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => applyCatalogItemToRow(openCatalogRowKey, item)}
+                              className={`group flex w-full items-center gap-2.5 sm:gap-3 rounded-xl px-2.5 sm:px-3 py-2 text-left transition ${
+                                isCurrentRowItem
+                                  ? 'bg-orange-50 ring-1 ring-orange-300'
+                                  : 'bg-white hover:bg-slate-50 active:bg-orange-50/60'
+                              }`}
+                            >
+                              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${iconWrap}`}>
+                                <Icon className="h-4 w-4" />
                               </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-[10px] font-semibold text-slate-400">
-                            {isFinanceOrAdmin ? 'Set price' : 'POA'}
-                          </span>
-                        )}
+
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[13px] font-bold text-slate-900 group-hover:text-[#0a1829]">
+                                  {item.description}
+                                </p>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                  <span className="rounded bg-slate-100 border border-slate-200/80 px-1.5 py-0.2 font-mono text-[10px] font-extrabold text-slate-600">
+                                    {item.item_code}
+                                  </span>
+                                  {vatPct > 0 && (
+                                    <span className="text-[9.5px] font-semibold text-slate-400">
+                                      incl. {vatPct}% VAT
+                                    </span>
+                                  )}
+                                  {(isCurrentRowItem || alreadyInQuote) && (
+                                    <span className="inline-flex items-center gap-0.5 rounded bg-teal-600 px-1.5 py-0.2 text-[9px] font-extrabold text-white">
+                                      <CheckCircle2 className="h-2.5 w-2.5" />
+                                      {isCurrentRowItem ? 'Selected' : 'In quote'}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="shrink-0 flex items-center gap-2">
+                                {displayPrice !== undefined && displayPrice > 0 ? (
+                                  <span className="rounded-lg bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 font-mono text-xs font-extrabold text-emerald-800 tabular-nums">
+                                    {currency === 'ZWG'
+                                      ? `ZWG ${displayPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                      : `$${displayPrice.toFixed(2)}`}
+                                  </span>
+                                ) : (
+                                  <span className="rounded-lg bg-slate-100 border border-slate-200/70 px-2 py-1 text-[10px] font-bold text-slate-400">
+                                    {isFinanceOrAdmin ? 'Set price' : 'POA'}
+                                  </span>
+                                )}
+                                <span
+                                  className={`hidden sm:flex h-7 w-7 items-center justify-center rounded-lg border transition ${
+                                    isCurrentRowItem
+                                      ? 'border-orange-400 bg-orange-500 text-white'
+                                      : 'border-slate-200 bg-white text-slate-400 group-hover:border-[#f97316] group-hover:bg-[#f97316] group-hover:text-white'
+                                  }`}
+                                >
+                                  {isCurrentRowItem ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
-                    </button>
-                  );
-                })
-              ) : (
-                <div className="p-6 text-center">
-                  <p className="text-sm font-extrabold text-slate-800">No match for &ldquo;{catalogQuery}&rdquo;</p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {isFinanceOrAdmin
-                      ? 'Add it as a custom item and enter the price manually.'
-                      : 'Add it as a custom item — price stays locked (POA) for Finance.'}
-                  </p>
-                  {catalogQuery.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const raw = catalogQuery.trim();
-                        setDraftLines((prev) =>
-                          prev.map((r) =>
-                            r.rowKey === openCatalogRowKey
-                              ? {
-                                  ...r,
-                                  formulation_id: null,
-                                  item_code: 'CUSTOM',
-                                  description: raw,
-                                  is_custom: true,
-                                }
-                              : r
-                          )
-                        );
-                        setOpenCatalogRowKey(null);
-                        setCatalogQuery('');
-                      }}
-                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-indigo-700"
-                    >
-                      <Plus className="h-3.5 w-3.5" /> Add &ldquo;{catalogQuery.trim()}&rdquo; as Custom
-                    </button>
-                  )}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
 
-            {/* Compact Footer */}
-            <div className="shrink-0 flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 sm:px-4 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] text-[11px] text-slate-500">
-              <span className="font-medium truncate">{filteredCatalog.length} items</span>
+            {/* Clean Footer */}
+            <div className="shrink-0 flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3.5 sm:px-4 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] text-[11px] text-slate-500">
+              <span className="truncate font-medium">
+                {visibleFiltered.length} product{visibleFiltered.length === 1 ? '' : 's'}
+                {catalogPricedOnly ? ' (priced)' : ''}
+              </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
@@ -3665,9 +3819,9 @@ export default function QuotationsPage() {
                     setOpenCatalogRowKey(null);
                     setCatalogQuery('');
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
                 >
-                  <Plus className="h-3.5 w-3.5" /> Custom
+                  <Plus className="h-3.5 w-3.5" /> Custom Material
                 </button>
                 <button
                   type="button"
@@ -3680,7 +3834,8 @@ export default function QuotationsPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Convert Quotation to Dispatch Confirmation Modal */}
       {dispatchTarget && (
